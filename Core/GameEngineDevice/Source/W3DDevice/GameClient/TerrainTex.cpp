@@ -70,8 +70,12 @@
 texture of the desired height and mip level. */
 //=============================================================================
 TerrainTextureClass::TerrainTextureClass(int height) :
-	TextureClass(TEXTURE_WIDTH, height,
-		WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_3 )
+	TerrainTextureClass(height, MIP_LEVELS_3)
+{
+}
+
+TerrainTextureClass::TerrainTextureClass(int height, MipCountType mipLevelCount) :
+	TextureClass(TEXTURE_WIDTH, height, WW3D_FORMAT_A1R5G5B5, mipLevelCount)
 {
 }
 
@@ -143,8 +147,6 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
             return 0;
     }
     if (!write.Finish())
-        return 0;
-    if (!Renderer::Filter_Terrain_Texture_Mips(*this, WW3D::Get_Texture_Reduction()))
         return 0;
     return height;
 }
@@ -312,7 +314,8 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 //=============================================================================
 void TerrainTextureClass::setLOD(Int LOD)
 {
-	if (Peek_D3D_Texture()) Peek_D3D_Texture()->SetLOD(LOD);
+	if (Get_Mip_Level_Count() != MIP_LEVELS_1 && Peek_D3D_Texture())
+		Peek_D3D_Texture()->SetLOD(LOD);
 }
 //=============================================================================
 // TerrainTextureClass::update
