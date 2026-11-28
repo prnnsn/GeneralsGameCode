@@ -134,7 +134,7 @@ public:
 	virtual void					closeAllArchiveFiles() = 0;								///< Close all Archive files currently open
 
 	// File operations
-	virtual File*					openFile( const Char *filename, Int access = 0, FileInstance instance = 0);	///< Search Archive files for specified file name and open it if found
+	virtual File*					openFile( const Char *filename, Int access = 0, FileInstance instance = 0, INIValidation::SourceFile* source = nullptr);	///< Search Archive files for specified file name and open it if found
 	virtual void					closeAllFiles() = 0;									///< Close all files associated with Archive files
 	virtual Bool					doesFileExist(const Char *filename, FileInstance instance = 0) const;	///< return true if that file exists in an archive file somewhere.
 

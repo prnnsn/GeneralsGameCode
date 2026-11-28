@@ -48,6 +48,7 @@
 #include "PreRTS.h"
 #include "Common/ArchiveFile.h"
 #include "Common/ArchiveFileSystem.h"
+#include "Common/INIValidationSource.h"
 #include "Common/AsciiString.h"
 #include "Common/PerfTimer.h"
 
@@ -261,14 +262,38 @@ ArchiveFileSystem::ArchivedDirectoryInfoResult ArchiveFileSystem::getArchivedDir
 	return result;
 }
 
-File * ArchiveFileSystem::openFile(const Char *filename, Int access, FileInstance instance)
+File * ArchiveFileSystem::openFile(const Char *filename, Int access, FileInstance instance, INIValidation::SourceFile* source)
 {
+	if (source)
+		*source = INIValidation::SourceFile::unknown(filename);
+
 	ArchiveFile* archive = getArchiveFile(filename, instance);
 
 	if (archive == nullptr)
 		return nullptr;
 
-	return archive->openFile(filename, access);
+	File* file = archive->openFile(filename, access);
+
+	// TheSuperHackers @feature Capture the selected archive, without a second VFS lookup.
+	// Write access can return a loose copy; leave that non-INI case unknown.
+	if (source && file && (access & File::WRITE) == 0)
+	{
+		try
+		{
+			const std::string archivePath = archive->getName().str();
+			const std::string::size_type separator = archivePath.find_last_of("/\\");
+			const std::string archiveName = separator == std::string::npos
+				? archivePath : archivePath.substr(separator + 1);
+			*source = INIValidation::SourceFile::big(filename, archiveName, archivePath);
+		}
+		catch (...)
+		{
+			file->close();
+			throw;
+		}
+	}
+
+	return file;
 }
 
 Bool ArchiveFileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, FileInstance instance) const

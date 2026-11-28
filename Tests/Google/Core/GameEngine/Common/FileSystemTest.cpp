@@ -24,6 +24,8 @@
 #include <vector>
 
 #include "Common/FileSystem.h"
+#include "Common/INI.h"
+#include "Common/INIValidationSource.h"
 #include "Common/STLTypedefs.h"
 
 #include "FileSystemTestFixture.h"
@@ -201,4 +203,106 @@ TEST_F(FileSystemTest, KnowsCreatedFileInAnySpelling)
 	EXPECT_TRUE(TheFileSystem->doesFileExist("Data\\INI\\Weapon.ini"));
 	EXPECT_TRUE(TheFileSystem->doesFileExist("data/ini/weapon.ini"));
 	EXPECT_TRUE(TheFileSystem->doesFileExist("DATA\\\\INI//WEAPON.INI"));
+}
+
+
+// A one-entry BIGF fixture; size is little endian, count and offsets are big endian.
+static void appendBigWord(std::string& bytes, unsigned int value, bool littleEndian)
+{
+	for (unsigned int i = 0; i < 4; ++i)
+	{
+		const unsigned int shift = 8 * (littleEndian ? i : 3 - i);
+		bytes += static_cast<char>((value >> shift) & 0xff);
+	}
+}
+
+static std::string oneEntryBig(const std::string& name, const std::string& contents)
+{
+	const unsigned int offset = static_cast<unsigned int>(16 + 8 + name.size() + 1);
+	std::string bytes("BIGF");
+	appendBigWord(bytes, offset + static_cast<unsigned int>(contents.size()), true);
+	appendBigWord(bytes, 1, false);
+	appendBigWord(bytes, offset, false);
+	appendBigWord(bytes, offset, false);
+	appendBigWord(bytes, static_cast<unsigned int>(contents.size()), false);
+	bytes += name;
+	bytes += '\0';
+	bytes += contents;
+	return bytes;
+}
+
+TEST_F(FileSystemTest, CapturesSelectedBigAndLooseSourceWithoutChangingFileSelection)
+{
+	using namespace INIValidation;
+	writeLooseFile("Base/Patch.big", oneEntryBig("Data/Test.ini", "base"));
+	writeLooseFile("Mod/Patch.big", oneEntryBig("Data/Test.ini", "mod"));
+	ASSERT_TRUE(TheArchiveFileSystem->loadArchiveFilesFromDirectory("Base", "*.big", FALSE));
+	ASSERT_TRUE(TheArchiveFileSystem->loadArchiveFilesFromDirectory("Mod", "*.big", TRUE));
+
+	SourceFile source;
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Data/Test.ini", File::READ)), "mod");
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Data/Test.ini", File::READ, File::BUFFERSIZE, 0, &source)), "mod");
+	EXPECT_EQ(source.type(), SOURCE_BIG);
+	EXPECT_EQ(source.archive(), "Patch.big");
+	const std::string modPath = source.archivePath();
+
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Data/Test.ini", File::READ, File::BUFFERSIZE, 1, &source)), "base");
+	EXPECT_EQ(source.type(), SOURCE_BIG);
+	EXPECT_EQ(source.archive(), "Patch.big");
+	EXPECT_NE(source.archivePath(), modPath);
+
+	writeLooseFile("Data/Test.ini", "loose");
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Data/Test.ini", File::READ, File::BUFFERSIZE, 0, &source)), "loose");
+	EXPECT_EQ(source.type(), SOURCE_LOOSE);
+	EXPECT_EQ(source.bigFileLabel(), "N/A");
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Data/Test.ini", File::READ, File::BUFFERSIZE, 1, &source)), "mod");
+	EXPECT_EQ(source.archivePath(), modPath);
+}
+
+TEST_F(FileSystemTest, FailedOpenDoesNotRetainPreviousSource)
+{
+	using namespace INIValidation;
+	writeLooseFile("Present.ini", "present");
+	SourceFile source;
+	EXPECT_EQ(readFile(TheFileSystem->openFile("Present.ini", File::READ, File::BUFFERSIZE, 0, &source)), "present");
+	EXPECT_EQ(source.type(), SOURCE_LOOSE);
+	File* missing = TheFileSystem->openFile("Missing.ini", File::READ, File::BUFFERSIZE, 0, &source);
+	EXPECT_EQ(missing, nullptr);
+	if (missing)
+		missing->close();
+	EXPECT_EQ(source.type(), SOURCE_UNKNOWN);
+	EXPECT_EQ(source.file(), "Missing.ini");
+	EXPECT_TRUE(source.archive().empty());
+}
+
+class SourceCaptureINI : public INI
+{
+public:
+	using INI::prepFile;
+	using INI::unPrepFile;
+};
+
+TEST_F(FileSystemTest, INISourceCaptureIsOptInAndClearsBetweenFiles)
+{
+	using namespace INIValidation;
+	writeLooseFile("Patch.big", oneEntryBig("Data/Test.ini", "test"));
+	ASSERT_TRUE(TheArchiveFileSystem->loadArchiveFilesFromDirectory("", "*.big", FALSE));
+	writeLooseFile("Loose.ini", "test");
+	SourceCaptureINI ini;
+	ini.prepFile("Data/Test.ini", INI_LOAD_OVERWRITE);
+	EXPECT_EQ(ini.getSourceFile().type(), SOURCE_UNKNOWN);
+	ini.unPrepFile();
+
+	ini.setCaptureSource(TRUE);
+	ini.prepFile("Data/Test.ini", INI_LOAD_OVERWRITE);
+	const SourceFile saved = ini.getSourceFile();
+	EXPECT_EQ(saved.type(), SOURCE_BIG);
+	EXPECT_EQ(saved.archive(), "Patch.big");
+	ini.unPrepFile();
+	EXPECT_EQ(ini.getSourceFile().type(), SOURCE_UNKNOWN);
+	ini.prepFile("Loose.ini", INI_LOAD_OVERWRITE);
+	EXPECT_EQ(ini.getSourceFile().type(), SOURCE_LOOSE);
+	EXPECT_EQ(saved.archive(), "Patch.big");
+	ini.unPrepFile();
+	EXPECT_EQ(ini.getSourceFile().type(), SOURCE_UNKNOWN);
 }
