@@ -48,6 +48,7 @@
 #include "PreRTS.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/INIValidationSource.h"
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/GameAudio.h"
@@ -204,10 +205,13 @@ void		FileSystem::reset()
 // FileSystem::open
 //============================================================================
 
-File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize, FileInstance instance )
+File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize, FileInstance instance, INIValidation::SourceFile* source )
 {
 	USE_PERF_TIMER(FileSystem)
 	File *file = nullptr;
+
+	if (source)
+		*source = INIValidation::SourceFile::unknown(filename);
 
 #if ENABLE_FILESYSTEM_EXISTENCE_CACHE
 	Char keyBuffer[_MAX_PATH];
@@ -250,7 +254,19 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	if ( (TheArchiveFileSystem != nullptr) && (file == nullptr) )
 	{
 		// TheSuperHackers @todo Pass 'access' here?
-		file = TheArchiveFileSystem->openFile( filename, 0, instance );
+		file = TheArchiveFileSystem->openFile( filename, 0, instance, source );
+	}
+	else if (source && file)
+	{
+		try
+		{
+			*source = INIValidation::SourceFile::loose(filename);
+		}
+		catch (...)
+		{
+			file->close();
+			throw;
+		}
 	}
 
 	return file;
