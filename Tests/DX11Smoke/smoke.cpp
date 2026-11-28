@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include <d3d11sdklayers.h>
 #include <dxgi.h>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,7 @@ struct Smoke
     UINT width = 0, height = 0;
     FailurePoint fail_at = FailurePoint::None;
     bool injected = false;
+    bool presented = false;
 
     bool Inject(FailurePoint point, const char* operation)
     {
@@ -44,7 +46,34 @@ struct Smoke
 
     bool HasViews() const { return rtv && dsv && width && height; }
 
-    ~Smoke() { if (context) { context->ClearState(); context->Flush(); } }
+    ~Smoke()
+    {
+        if (context) context->ClearState();
+        dsv.reset();
+        rtv.reset();
+        swap.reset();
+        if (context) context->Flush();
+        context.reset();
+
+        if (device && (device->GetCreationFlags() & D3D11_CREATE_DEVICE_DEBUG))
+        {
+            ID3D11Debug* debug = nullptr;
+            if (Check(device->QueryInterface(__uuidof(ID3D11Debug),
+                       reinterpret_cast<void**>(&debug)), "Query ID3D11Debug"))
+            {
+                const Com<ID3D11Debug> owner(debug);
+                const auto flags = static_cast<D3D11_RLDO_FLAGS>(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+                Check(owner->ReportLiveDeviceObjects(flags), "Report live D3D11 objects");
+            }
+        }
+    }
+
+    bool VerifyPresentation() const
+    {
+        if (presented) return true;
+        std::fputs("DX11 presentation not verified: no Present call returned S_OK\n", stderr);
+        return false;
+    }
 
     bool Init(HWND window, bool warp, bool debug)
     {
@@ -188,6 +217,7 @@ struct Smoke
         if (!ok) { std::fputs("Readback mismatch\n", stderr); return false; }
         if (Inject(FailurePoint::BeforePresent, "Injected failure before Present")) return false;
         HRESULT hr = swap->Present(0, 0);
+        if (hr == S_OK) presented = true;
         if (FAILED(hr)) std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(device->GetDeviceRemovedReason()));
         if (hr == DXGI_STATUS_OCCLUDED) std::puts("Present occluded (readback verified)");
         return Check(hr, "Present");
@@ -282,7 +312,7 @@ static bool VerifyInjectedFailures(HWND window, bool warp, bool debug)
         // can be created for this same window and completes a readback/present.
         Smoke fresh;
         if (!fresh.Init(window, warp, debug) || !ResizeClient(window, fresh, 320, 240) ||
-            !fresh.DrawAndVerify(true)) return false;
+            !fresh.DrawAndVerify(true) || !fresh.VerifyPresentation()) return false;
     }
     std::puts("Injected failure seams and fresh-device checks passed");
     return true;
@@ -314,7 +344,8 @@ int main(int argc, char** argv)
              ResizeClient(window,test,320,240) && test.DrawAndVerify() &&
              MinimizeRestore(window,test) && test.DrawAndVerify(true) &&
              ResizeClient(window,test,512,256) && test.DrawAndVerify() &&
-             ResizeClient(window,test,320,240) && test.DrawAndVerify(true);
+             ResizeClient(window,test,320,240) && test.DrawAndVerify(true) &&
+             test.VerifyPresentation();
     }
     if (ok && failures) ok = VerifyInjectedFailures(window, warp, debug);
     DestroyWindow(window);
