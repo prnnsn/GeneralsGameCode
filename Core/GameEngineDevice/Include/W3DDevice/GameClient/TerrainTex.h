@@ -49,12 +49,15 @@ public:
 		/// Create texture for a height map.
 		TerrainTextureClass(int height);
 
+		/// Create a terrain atlas with the specified number of mip levels.
+		TerrainTextureClass(int height, MipCountType mipLevelCount);
+
 		/// Create texture for a height map.
 		TerrainTextureClass(int height, int width);
 
 		// just use default destructor. ~TerrainTextureClass();
 public:
-	int update(WorldHeightMap *htMap); ///< Sets the pixels, and returns the actual height of the texture.
+	int update(WorldHeightMap *htMap); ///< Writes mip level zero and returns its height, or zero on failure.
 	Bool updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell); ///< Sets the pixels.
 	void setLOD(Int LOD);
 };

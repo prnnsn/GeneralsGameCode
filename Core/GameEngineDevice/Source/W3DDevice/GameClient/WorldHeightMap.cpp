@@ -34,6 +34,7 @@
 #include "Common/STLTypedefs.h"
 
 #include "Common/DataChunk.h"
+#include "Common/Errors.h"
 //#include "Common/GameFileSystem.h"
 #include "Common/FileSystem.h" // for LOAD_TEST_ASSETS
 #include "Common/GlobalData.h"
@@ -54,6 +55,7 @@
 
 #include "Common/file.h"
 #include "Utility/stringex.h"
+#include "WW3D2/Renderer.h"
 
 
 #define K_OBSOLETE_HEIGHT_MAP_VERSION 8
@@ -2243,9 +2245,24 @@ TextureClass *WorldHeightMap::getTerrainTexture()
 		while (pow2Height<height) {
 			pow2Height *=2;
 		}
-		REF_PTR_RELEASE(m_terrainTex);
-		m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height);
-		m_terrainTexHeight = m_terrainTex->update(this);
+		TerrainTextureClass *terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height);
+		Int terrainTexHeight = terrainTex->update(this);
+		if (terrainTexHeight > 0 &&
+			!Renderer::Filter_Terrain_Texture_Mips(*terrainTex, WW3D::Get_Texture_Reduction()))
+		{
+			// Some terrain passes set mip filtering directly. Use a texture with only
+			// level zero so those passes cannot sample an incomplete mip chain.
+			REF_PTR_RELEASE(terrainTex);
+			terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height, MIP_LEVELS_1);
+			terrainTexHeight = terrainTex->update(this);
+		}
+		if (terrainTexHeight <= 0)
+		{
+			REF_PTR_RELEASE(terrainTex);
+			throw ERROR_INVALID_D3D;
+		}
+		m_terrainTex = terrainTex;
+		m_terrainTexHeight = terrainTexHeight;
 		DEBUG_LOG(("Base tex height %d", pow2Height));
 		REF_PTR_RELEASE(m_alphaTerrainTex);
 		m_alphaTerrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") AlphaTerrainTextureClass(m_terrainTex);

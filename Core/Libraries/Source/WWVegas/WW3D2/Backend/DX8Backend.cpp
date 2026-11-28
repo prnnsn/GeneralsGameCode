@@ -34,6 +34,7 @@
 #include "WW3D2/formconv.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
+#include "d3dx8tex.h"
 #include "WWMath/vector3.h"
 #include "WWLib/thread.h"
 #include "WW3D2/lightenvironment.h"
@@ -965,4 +966,19 @@ void Renderer::Draw_Strip(unsigned short start_index, unsigned short polygon_cou
                           unsigned short min_vertex_index, unsigned short vertex_count)
 {
     DX8Wrapper::Draw_Strip(start_index,polygon_count,min_vertex_index,vertex_count);
+}
+
+bool Renderer::Filter_Terrain_Texture_Mips(const TextureClass & texture, unsigned reduction)
+{
+    DX8_THREAD_ASSERT();
+    auto *native = texture.Peek_D3D_Texture();
+    if (!native) return false;
+    const HRESULT result = D3DXFilterTexture(native, nullptr, 0, D3DX_FILTER_BOX);
+    if (FAILED(result))
+    {
+        Non_Fatal_Log_DX8_ErrorCode(result, __FILE__, __LINE__);
+        return false;
+    }
+    if (reduction) native->SetLOD(reduction);
+    return true;
 }
