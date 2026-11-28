@@ -175,6 +175,7 @@ Bool INI::isValidINIFilename( const char *filename )
 INI::INI()
 {
 
+	m_captureSource = FALSE;
 	m_readBuffer = nullptr;
 	m_readBufferNext = 0;
 	m_readBufferUsed = 0;
@@ -295,7 +296,9 @@ void INI::prepFile( AsciiString filename, INILoadType loadType )
 	}
 
 	// open the file
-	File* file = TheFileSystem->openFile(filename.str(), File::READ);
+	m_sourceFile = INIValidation::SourceFile();
+	File* file = TheFileSystem->openFile(filename.str(), File::READ, File::BUFFERSIZE, 0,
+		m_captureSource ? &m_sourceFile : nullptr);
 	if( file == nullptr )
 	{
 
@@ -326,6 +329,7 @@ void INI::unPrepFile()
 	m_readBufferUsed = 0;
 
 	m_filename = "None";
+	m_sourceFile = INIValidation::SourceFile();
 	m_loadType = INI_LOAD_INVALID;
 	m_lineNum = 0;
 	m_endOfFile = FALSE;
