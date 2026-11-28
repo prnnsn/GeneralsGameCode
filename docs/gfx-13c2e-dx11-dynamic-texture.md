@@ -9,3 +9,9 @@ Invalid input and failed native maps leave the live texture intact. If a map suc
 Build and run the standalone Win32 Release probe as described in [13c.2a](gfx-13c2a-dx11-immutable-buffers.md). It checks the initial 9×5 texture, the same pixels after rejected updates, and two full replacements with distinct row pitches. A GPU copy is queued after each replacement before either staging texture is mapped, so the two results are verified independently. The native texture identity must be preserved. The buffer, draw and immutable texture checks still run.
 
 Revert this slice to restore the immutable-only texture adapter. The game and editor targets continue using their existing texture paths.
+
+## Local validation
+
+Win32 Release at `91c0cf991931b1df100fd3fca0c19956b8c7caea` passed on NVIDIA hardware (vendor `0x10de`, device `0x2c02`) and Microsoft WARP at feature level 11_0. Both runs verified 180 active bytes at each of the four readback points. All five invalid operations were rejected. The two queued GPU copies preserved their own source image, and successful replacements kept the native object identity.
+
+Both runs also passed the buffer, indexed draw, and immutable texture cases. The installed game executable kept the same SHA-256.
