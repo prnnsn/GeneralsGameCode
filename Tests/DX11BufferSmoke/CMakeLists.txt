@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.20)
+project(GeneralsDX11BufferSmoke LANGUAGES CXX)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "DX11 buffer smoke requires Windows and the D3D11 SDK")
+endif()
+
+set(wwvegas "${CMAKE_CURRENT_SOURCE_DIR}/../../Core/Libraries/Source/WWVegas")
+add_executable(gfx_dx11_buffer_smoke
+    smoke.cpp
+    "${wwvegas}/WW3D2/Backend/DX11ImmutableBuffer.cpp"
+)
+target_compile_features(gfx_dx11_buffer_smoke PRIVATE cxx_std_17)
+target_compile_definitions(gfx_dx11_buffer_smoke PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(gfx_dx11_buffer_smoke PRIVATE "${wwvegas}")
+target_link_libraries(gfx_dx11_buffer_smoke PRIVATE d3d11)
