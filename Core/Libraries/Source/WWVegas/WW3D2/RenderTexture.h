@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "WW3D2/ww3dformat.h"
+#include "WW3D2/SurfaceFormat.h"
 
 namespace RenderTextures
 {
