@@ -2,6 +2,7 @@
 
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
+#include "IndexedDrawSmoke.h"
 
 #include <array>
 #include <cstddef>
@@ -230,7 +231,8 @@ int main(int argc, char **argv)
     if (!Check(D3D11CreateDevice(nullptr, warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
                                 nullptr, 0, &required, 1, D3D11_SDK_VERSION, device.GetAddressOf(),
                                 &level, context.GetAddressOf()), "Create D3D11 device") ||
-        !ReportAdapter(device, warp, level) || !RunBufferTests(*device.Get(), *context.Get()))
+        !ReportAdapter(device, warp, level) || !RunBufferTests(*device.Get(), *context.Get()) ||
+        !RunIndexedDrawTests(*device.Get(), *context.Get()))
         return 1;
 
     std::puts("DX11 buffer smoke passed");
