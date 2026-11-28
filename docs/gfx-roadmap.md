@@ -119,7 +119,7 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 
 Reassess each against matched DX8/DX11 traces. Only advance an item early if it is a demonstrated migration dependency or urgent defect/performance regression. Preserve #71/#75 diagnostics and keep both PRs open, but resume work only for a critical defect, severe regression, demonstrated migration dependency, or explicit owner reprioritization. Do not open DX8 optimization PRs solely from these profiles.
 
-## After compatible DX11 — remaining GFX roadmap
+## After compatible DX11 — visual features (GFX 14–29, #127)
 
 | ID | Task | C/R |
 | --- | --- | --- |
@@ -139,11 +139,34 @@ Reassess each against matched DX8/DX11 traces. Only advance an item early if it 
 | 27 | Weather | 4/3 |
 | 28 | Visual building destruction | 4/4 |
 | 29 | Battle marks | 3/2 |
-| 30 | Movement interpolation | 4/4 |
-| 31 | Independent render FPS | 5/4 |
-| 32 | SIM/render separation | 5/5 |
 
-These are planning candidates, not guarantees of donor feature availability or implementation compatibility. Revalidate scope and risk before starting. GFX 30–32 require a separate determinism design; never change the 30 Hz simulation or network/replay formats incidentally to a graphics migration.
+These are planning candidates, not guarantees of donor feature availability or implementation compatibility. Revalidate scope and risk before starting.
+
+## Independent early presentation lane — GFX 30–32 (#128)
+
+This lane may proceed before compatible DX11 when it is presentation-only, backend-independent and does not block #124/#125. Existing drafts retain independent acceptance gates.
+
+| ID | Scope | C/R | Status / dependency |
+| --- | --- | --- | --- |
+| 30a / 32a | Audit existing interpolation and SIM/presentation boundaries | 2/1 | #123 documentation draft |
+| 31a | SIM/GFX timing baseline, no pacing change | 1/1 | #121 code draft; capture baseline before #122 |
+| 30b.1 | Same-thread radar value capture | 2/2 | #122 code draft; no interpolation or threading yet |
+| 30b.2–3 | Radar history, interpolation, optional visual resolution | 3/2 | After #122 acceptance and visibility/lifetime review; no DX8-only path |
+| 30c–f / 31b–c | Presentation transform/timer audit and safe visual-only interpolation | 4/4 | Only after relevant ownership and timing review; no SIM/NET semantics changes |
+| 32b–c | Immutable snapshot contract and same-thread consumers | 4/3 | Design first; coordinate state ownership, visibility and lifetime through MAIN |
+
+### Later work — gated independent cadence and threading
+
+| ID | Scope | C/R | Gate |
+| --- | --- | --- | --- |
+| 31 remaining | Independent render cadence where not already supported | 5/4 | Stable compatible DX11 for broader changes, approved SIM/RNG/NET contracts, verified pause/stall/tick semantics |
+| 32d | Actual render thread and backend submission separation | 5/5 | Stable compatible DX11; ownership, lifetime, synchronization, reset, bounded queues and cross-direction review |
+
+Never change authoritative SIM tick behavior, RNG/CRC, network or replay formats incidentally to GFX. Verify per-tick replay CRC/RNG and multiplayer with differing render rates and hardware before accepting cross-direction changes.
+
+### Proposed GFX 13f — separate owner/MAIN decision
+
+Complete removal of DX8 is not approved or scheduled as implementation. After compatible DX11, evaluate remaining native SDK/resource dependencies, both editors, fallback and recovery requirements and compatibility evidence; obtain an explicit owner/MAIN decision before removing the legacy backend.
 
 ## Review workflow
 
@@ -164,7 +187,7 @@ Track requirements and acceptance separately from delivery PRs. [#124](https://g
 
 ## GFX Architect handoff — 2026-11-28
 
-Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordination document after integration; do not edit MAIN's cross-direction policy here. GFX owns renderer/resource lifetime, graphics performance and presentation-only snapshots/interpolation. SIM owns authoritative state and ticks; RNG owns deterministic streams, CRC and diagnostic recorder (#2/#4/#5, #131–134); NET owns pacing, command admission and transport (#1/#130, #3); PERF owns non-graphics optimization (coordinate #108/#114 for shared turret/model consumers); UI owns user-facing controls and HUD behavior (#69); INI owns resource validation (#63); ZH owns ZH-specific behavior. Coordinate actual contract changes through MAIN before implementing. Do not assume another agent has accepted a handoff. Preserve earlier DX11-first and deferred-optimization decisions.
+Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordination document after integration; do not edit MAIN's cross-direction policy here. GFX owns renderer/resource lifetime, graphics performance and presentation-only snapshots/interpolation. SIM owns authoritative state and ticks; RNG owns deterministic streams, CRC and diagnostic recorder (#2/#4/#5, #131–134); NET owns pacing, command admission and transport (#1/#130, #3); PERF owns non-graphics optimization (coordinate #108/#114 for shared turret/model consumers); UI is the future owner of user-facing controls and HUD behavior (#69); INI owns resource validation (#63); ZH is the future owner of ZH-specific behavior (#6). UI and ZH architects are not assigned; both directions and active development of #69/#6 remain deferred. Route relevant contract questions through MAIN, not an unassigned architect. Coordinate actual contract changes through MAIN before implementing. Do not assume another agent has accepted a handoff. Preserve earlier DX11-first and deferred-optimization decisions.
 
 ### Current work allocation and dependency gates
 
@@ -181,6 +204,6 @@ Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordi
 | #128 / broader 30–32 | Presentation boundary design only until SIM/RNG/NET/PERF agree on state ownership, ordering, visibility and lifetime | Cross-direction validation, multiplayer/replay, race and load tests | Do not split threads or alter pacing yet; 5/5 |
 | #126 / #127 | Preserve backlog; reassess after stable DX11 | Matched measurements and compatibility tests when authorized | Deferred; no new DX8-only optimization |
 
-#120 is the last confirmed integrated GFX batch at main 669bdff725182da2b279bc8f7787a55ddab2f837 (four successful builds, 294 tests per game, mod check reported). No new native validation is claimed here. #94 has reported terrain UV failure-path risk and needs reconciliation with the accepted batch; #95 needs stronger resize/failure checks (see docs/gfx-dx8-batch-validation.md). #118 is 0 commits ahead of main; never apply it again. #93/#100 remain superseded. #96 and #135 both touch AGENTS.md: MAIN must reconcile shared policy and proposed milestone assignments with current ownership (notably RNG diagnostics); do not apply the older table as authoritative or provision duplicate milestones. Keep #96 as the existing GFX roadmap review. Existing GFX issue labels/tracking references suffice.
+#120 is the last confirmed integrated GFX batch at main 669bdff725182da2b279bc8f7787a55ddab2f837 (four successful builds, 294 tests per game, mod check reported). No new native validation is claimed here. #94 has reported terrain UV failure-path risk and needs reconciliation with the accepted batch; #95 needs stronger resize/failure checks (see docs/gfx-dx8-batch-validation.md). #118 is 0 commits ahead of main; never apply it again. #93/#100 remain superseded. #96 and #135 both touch AGENTS.md. The coordination block matches #135 at 5120b83; the proposed milestone table uses RNG — Determinism/Diagnostics for #2/#4/#5/#131–134 and keeps OPT-D #37/#51/#52 outside the active plan. MAIN's coordination document remains authoritative; integrate #135 first or together with #96 under owner control and verify the resulting AGENTS.md retains the link and both sets of rules. No milestones provisioned. Keep #96 as the existing GFX roadmap review. Existing GFX issue labels/tracking references suffice.
 
 Early #128 work is an explicitly permitted parallel lane, not a prerequisite for #124/#125. The full removal of DX8 (proposed GFX 13f) is a decision gate after compatible DX11, including dependency audit, both editors, failure/recovery and compatibility tests; do not schedule removal as an approved implementation before owner/MAIN agreement. No builds, compilation, packaging or automatic merges without explicit owner permission. Remote implementation remains candidate code, with independent review and local validation; no upstream automated submissions. Record branch, scope, files, risks, actual tests and next local step before each handoff.
