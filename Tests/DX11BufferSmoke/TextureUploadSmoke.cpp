@@ -2,7 +2,7 @@
 
 #include "TextureUploadSmoke.h"
 
-#include "WW3D2/Backend/DX11ImmutableTexture.h"
+#include "WW3D2/Backend/DX11Texture2D.h"
 
 #include <array>
 #include <cstdio>
@@ -54,16 +54,58 @@ bool Check(HRESULT result, const char *operation)
     return false;
 }
 
-template <std::size_t N>
-bool VerifyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Texture2D &texture,
-                   const std::array<Image, N> &images, const char *name)
+bool QueueReadback(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Texture2D &texture,
+                   ComPtr<ID3D11Texture2D> &staging)
 {
     D3D11_TEXTURE2D_DESC native = {};
     texture.GetDesc(&native);
+    native.Usage = D3D11_USAGE_STAGING;
+    native.BindFlags = 0;
+    native.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (!Check(device.CreateTexture2D(&native, nullptr, staging.GetAddressOf()), "Create staging texture"))
+        return false;
+    context.CopyResource(staging.Get(), &texture);
+    return true;
+}
+
+template <std::size_t N>
+bool VerifyReadback(ID3D11DeviceContext &context, ID3D11Texture2D &staging,
+                    const std::array<Image, N> &images, const char *name)
+{
+    for (UINT level = 0; level < N; ++level)
+    {
+        const auto &image = images[level];
+        const UINT bytes = image.width * 4;
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (!Check(context.Map(&staging, level, D3D11_MAP_READ, 0, &mapped), "Map texture mip"))
+            return false;
+        const auto *pixels = static_cast<const unsigned char *>(mapped.pData);
+        bool matches = pixels && mapped.RowPitch >= bytes;
+        for (UINT y = 0; y < image.height && matches; ++y)
+            matches = std::memcmp(pixels + y * mapped.RowPitch, image.pixels.data() + y * image.pitch, bytes) == 0;
+        context.Unmap(&staging, level);
+        if (!matches)
+        {
+            std::fprintf(stderr, "%s: mip %u readback did not match\n", name, level);
+            return false;
+        }
+        std::printf("%s mip %u: verified %u bytes (source pitch %u, readback pitch %u)\n",
+                    name, level, bytes * image.height, image.pitch, mapped.RowPitch);
+    }
+    return true;
+}
+
+template <std::size_t N>
+bool VerifyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Texture2D &texture,
+                   const std::array<Image, N> &images, const char *name, D3D11_USAGE usage = D3D11_USAGE_IMMUTABLE)
+{
+    D3D11_TEXTURE2D_DESC native = {};
+    texture.GetDesc(&native);
+    const UINT cpuAccess = usage == D3D11_USAGE_DYNAMIC ? D3D11_CPU_ACCESS_WRITE : 0;
     if (native.Width != images[0].width || native.Height != images[0].height || native.MipLevels != N ||
         native.ArraySize != 1 || native.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
-        native.SampleDesc.Count != 1 || native.SampleDesc.Quality != 0 || native.Usage != D3D11_USAGE_IMMUTABLE ||
-        native.BindFlags != D3D11_BIND_SHADER_RESOURCE || native.CPUAccessFlags != 0 || native.MiscFlags != 0)
+        native.SampleDesc.Count != 1 || native.SampleDesc.Quality != 0 || native.Usage != usage ||
+        native.BindFlags != D3D11_BIND_SHADER_RESOURCE || native.CPUAccessFlags != cpuAccess || native.MiscFlags != 0)
     {
         std::fprintf(stderr, "%s: unexpected texture description\n", name);
         return false;
@@ -81,33 +123,64 @@ bool VerifyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Tex
         return false;
     }
 
-    native.Usage = D3D11_USAGE_STAGING;
-    native.BindFlags = 0;
-    native.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ComPtr<ID3D11Texture2D> staging;
-    if (!Check(device.CreateTexture2D(&native, nullptr, staging.GetAddressOf()), "Create staging texture"))
-        return false;
-    context.CopyResource(staging.Get(), &texture);
-    for (UINT level = 0; level < native.MipLevels; ++level)
+    return QueueReadback(device, context, texture, staging) &&
+           VerifyReadback(context, *staging.Get(), images, name);
+}
+
+bool VerifyDynamicTexture(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    const Texture2DDesc desc = {9, 5, 1, WW3D_FORMAT_A8R8G8B8};
+    const std::array<Image, 1> initial = {MakeImage(9, 5, 48, 31)};
+    const std::array<Image, 1> firstWrite = {MakeImage(9, 5, 56, 91)};
+    const std::array<Image, 1> secondWrite = {MakeImage(9, 5, 44, 191)};
+    DX11Textures::DynamicTexture2D texture;
+    if (texture.Replace(context, initial[0].Source()) != E_INVALIDARG || texture.Get() != nullptr)
     {
-        const auto &image = images[level];
-        const UINT bytes = image.width * 4;
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        if (!Check(context.Map(staging.Get(), level, D3D11_MAP_READ, 0, &mapped), "Map texture mip"))
-            return false;
-        const auto *pixels = static_cast<const unsigned char *>(mapped.pData);
-        bool matches = pixels && mapped.RowPitch >= bytes;
-        for (UINT y = 0; y < image.height && matches; ++y)
-            matches = std::memcmp(pixels + y * mapped.RowPitch, image.pixels.data() + y * image.pitch, bytes) == 0;
-        context.Unmap(staging.Get(), level);
-        if (!matches)
-        {
-            std::fprintf(stderr, "%s: mip %u readback did not match\n", name, level);
-            return false;
-        }
-        std::printf("%s mip %u: verified %u bytes (source pitch %u, readback pitch %u)\n",
-                    name, level, bytes * image.height, image.pitch, mapped.RowPitch);
+        std::fputs("Update of an unallocated dynamic texture was accepted\n", stderr);
+        return false;
     }
+    if (!Check(texture.Create(device, desc, initial[0].Source()), "Create dynamic texture") ||
+        !VerifyTexture(device, context, *texture.Get(), initial, "Dynamic initial texture", D3D11_USAGE_DYNAMIC))
+        return false;
+
+    const ComPtr<ID3D11Texture2D> original(texture.Get());
+    auto multiMip = desc;
+    multiMip.mip_levels = 2;
+    auto invalidPitch = firstWrite[0].Source();
+    invalidPitch.rowPitch = 32;
+    auto shortSource = firstWrite[0].Source();
+    --shortSource.byteCount;
+    auto missingData = firstWrite[0].Source();
+    missingData.data = nullptr;
+    if (texture.Create(device, multiMip, initial[0].Source()) != E_INVALIDARG ||
+        texture.Replace(context, invalidPitch) != E_INVALIDARG ||
+        texture.Replace(context, shortSource) != E_INVALIDARG ||
+        texture.Replace(context, missingData) != E_INVALIDARG ||
+        texture.Get() != original.Get())
+    {
+        std::fputs("Invalid dynamic texture operation changed the resource\n", stderr);
+        return false;
+    }
+    if (!VerifyTexture(device, context, *texture.Get(), initial, "Dynamic after rejected updates", D3D11_USAGE_DYNAMIC))
+        return false;
+
+    ComPtr<ID3D11Texture2D> firstCopy;
+    ComPtr<ID3D11Texture2D> secondCopy;
+    if (!Check(texture.Replace(context, firstWrite[0].Source()), "First dynamic texture update") ||
+        !QueueReadback(device, context, *texture.Get(), firstCopy) ||
+        !Check(texture.Replace(context, secondWrite[0].Source()), "Second dynamic texture update") ||
+        !QueueReadback(device, context, *texture.Get(), secondCopy))
+        return false;
+    if (texture.Get() != original.Get())
+    {
+        std::fputs("Dynamic texture update replaced the native texture\n", stderr);
+        return false;
+    }
+    if (!VerifyReadback(context, *firstCopy.Get(), firstWrite, "Dynamic first queued copy") ||
+        !VerifyReadback(context, *secondCopy.Get(), secondWrite, "Dynamic second queued copy"))
+        return false;
+    std::puts("Dynamic texture updates, queued copies and invalid inputs verified");
     return true;
 }
 }
@@ -168,5 +241,6 @@ bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
 
     return Check(DX11Textures::CreateImmutableTexture2D(device, chainDesc, chainSources.data(), chainSources.size(),
                                                        texture), "Upload NPOT mip chain") &&
-           VerifyTexture(device, context, *texture.Get(), chain, "Mip chain");
+           VerifyTexture(device, context, *texture.Get(), chain, "Mip chain") &&
+           VerifyDynamicTexture(device, context);
 }

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <cstddef>
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include "WW3D2/RenderTexture.h"
+
+namespace DX11Textures
+{
+struct MipSource
+{
+    const void *data;
+    std::uint32_t rowPitch;
+    std::uint32_t byteCount;
+};
+
+// Supply every declared mip in order, starting with level zero. The source is
+// borrowed for this call, and the previous output is retained on failure.
+HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const MipSource *sources, std::size_t sourceCount,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+
+// A single-level texture whose entire content is replaced on the render thread.
+// Replace uses the creating device's immediate context.
+class DynamicTexture2D
+{
+public:
+    DynamicTexture2D() = default;
+    DynamicTexture2D(const DynamicTexture2D &) = delete;
+    DynamicTexture2D &operator=(const DynamicTexture2D &) = delete;
+
+    HRESULT Create(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, const MipSource &source);
+    HRESULT Replace(ID3D11DeviceContext &context, const MipSource &source);
+
+    // Borrowed until replacement by Create, retirement, or destruction.
+    ID3D11Texture2D *Get() const { return texture.Get(); }
+
+private:
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    RenderTextures::MipLayout layout = {};
+};
+}

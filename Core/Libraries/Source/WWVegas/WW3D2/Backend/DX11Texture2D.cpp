@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "WW3D2/Backend/DX11Texture2D.h"
+
+#include <array>
+#include <cstring>
+#include <utility>
+
+namespace DX11Textures
+{
+namespace
+{
+bool SupportedTexture(const RenderTextures::Texture2DDesc &desc)
+{
+    return desc.format == WW3D_FORMAT_A8R8G8B8 && desc.mip_levels && desc.mip_levels <= D3D11_REQ_MIP_LEVELS &&
+           desc.width <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION && desc.height <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+}
+
+bool ValidSource(const RenderTextures::MipLayout &layout, const MipSource &source)
+{
+    std::uint32_t span;
+    return source.data && RenderTextures::TryRowSpan(layout, source.rowPitch, source.byteCount, span);
+}
+
+HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, D3D11_USAGE usage,
+                            const D3D11_SUBRESOURCE_DATA *initialization,
+                            Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    D3D11_TEXTURE2D_DESC native = {};
+    native.Width = desc.width;
+    native.Height = desc.height;
+    native.MipLevels = desc.mip_levels;
+    native.ArraySize = 1;
+    native.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    native.SampleDesc.Count = 1;
+    native.Usage = usage;
+    native.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    native.CPUAccessFlags = usage == D3D11_USAGE_DYNAMIC ? D3D11_CPU_ACCESS_WRITE : 0;
+
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> created;
+    const HRESULT result = device.CreateTexture2D(&native, initialization, created.GetAddressOf());
+    if (SUCCEEDED(result))
+        output = std::move(created);
+    return result;
+}
+}
+
+HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const MipSource *sources, std::size_t sourceCount,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    if (!SupportedTexture(desc) || !sources || sourceCount != desc.mip_levels)
+        return E_INVALIDARG;
+
+    std::array<D3D11_SUBRESOURCE_DATA, D3D11_REQ_MIP_LEVELS> initialization = {};
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        const auto &source = sources[level];
+        RenderTextures::MipLayout mip;
+        if (!RenderTextures::TryMipLayout(desc, level, mip) || !ValidSource(mip, source))
+            return E_INVALIDARG;
+
+        initialization[level].pSysMem = source.data;
+        initialization[level].SysMemPitch = source.rowPitch;
+    }
+
+    return CreateNativeTexture(device, desc, D3D11_USAGE_IMMUTABLE, initialization.data(), output);
+}
+
+HRESULT DynamicTexture2D::Create(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, const MipSource &source)
+{
+    RenderTextures::MipLayout mip;
+    if (!SupportedTexture(desc) || desc.mip_levels != 1 || !RenderTextures::TryMipLayout(desc, 0, mip) ||
+        !ValidSource(mip, source))
+        return E_INVALIDARG;
+
+    const D3D11_SUBRESOURCE_DATA initialization = {source.data, source.rowPitch, 0};
+    const HRESULT result = CreateNativeTexture(device, desc, D3D11_USAGE_DYNAMIC, &initialization, texture);
+    if (SUCCEEDED(result))
+        layout = mip;
+    return result;
+}
+
+HRESULT DynamicTexture2D::Replace(ID3D11DeviceContext &context, const MipSource &source)
+{
+    if (!texture || !ValidSource(layout, source))
+        return E_INVALIDARG;
+
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    const HRESULT result = context.Map(texture.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    if (FAILED(result))
+        return result;
+
+    std::uint32_t span;
+    if (!mapped.pData || !RenderTextures::TryRowSpan(layout, mapped.RowPitch, UINT32_MAX, span))
+    {
+        context.Unmap(texture.Get(), 0);
+        // A successful DISCARD can have invalidated the old texture contents.
+        texture.Reset();
+        layout = {};
+        return E_FAIL;
+    }
+
+    const auto *input = static_cast<const unsigned char *>(source.data);
+    auto *output = static_cast<unsigned char *>(mapped.pData);
+    for (std::uint32_t row = 0; row < layout.row_count; ++row)
+    {
+        std::memcpy(output + std::size_t(row) * mapped.RowPitch,
+                    input + std::size_t(row) * source.rowPitch, layout.row_bytes);
+    }
+    context.Unmap(texture.Get(), 0);
+    return result;
+}
+}
