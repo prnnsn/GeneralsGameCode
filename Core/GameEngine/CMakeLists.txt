@@ -550,6 +550,7 @@ set(GAMEENGINE_SRC
 #    Include/GameNetwork/GUIUtil.h
     Include/GameNetwork/IPEnumeration.h
     Include/GameNetwork/LANInterfacePolicy.h
+    Include/GameNetwork/LANAdapterMetadata.h
     Include/GameNetwork/LANAPI.h
     Include/GameNetwork/LANAPICallbacks.h
     Include/GameNetwork/LANGameInfo.h
@@ -1155,6 +1156,7 @@ set(GAMEENGINE_SRC
     Source/GameNetwork/GameSpyOverlay.cpp
 #    Source/GameNetwork/GUIUtil.cpp
     Source/GameNetwork/IPEnumeration.cpp
+    Source/GameNetwork/LANAdapterMetadata.cpp
     Source/GameNetwork/LANAPI.cpp
     Source/GameNetwork/LANAPICallbacks.cpp
     Source/GameNetwork/LANAPIhandlers.cpp
@@ -1188,6 +1190,10 @@ target_include_directories(corei_gameengine_private INTERFACE
 target_link_libraries(corei_gameengine_private INTERFACE
     corei_always
 )
+
+if(WIN32)
+    target_link_libraries(corei_gameengine_private INTERFACE iphlpapi)
+endif()
 
 target_compile_definitions(corei_gameengine_private INTERFACE
     IG_DEBUG_STACKTRACE

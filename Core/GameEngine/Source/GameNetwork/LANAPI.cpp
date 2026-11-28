@@ -29,6 +29,7 @@
 #include "Common/Registry.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/networkutil.h"
+#include "GameNetwork/LANAdapterMetadata.h"
 #include "Common/GlobalData.h"
 #include "Common/RandomValue.h"
 #include "GameClient/GameText.h"
@@ -1276,6 +1277,15 @@ Bool LANAPI::SetLocalIP( UnsignedInt localIP )
 	m_transport->reset();
 	retval = m_transport->init(m_localIP, lobbyPort);
 	m_transport->allowBroadcasts(true);
+
+#if defined(DEBUG_LOGGING)
+	// TheSuperHackers @info NET 04b: inspect the selected adapter without changing discovery traffic.
+	if (retval)
+	{
+		const UnsignedInt candidate = LANInterfacePolicy::querySelectedBroadcast(m_localIP);
+		DEBUG_LOG(("LAN adapter diagnostic: selected=%08X candidate=%08X (not used for send)", m_localIP, candidate));
+	}
+#endif
 
 	return retval;
 }
