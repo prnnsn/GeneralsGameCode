@@ -10,6 +10,14 @@ Invalid input and native map failure leave the cursor and the append output unch
 
 Build the standalone `gfx_dx11_buffer_smoke` target with the Win32 Release commands in [13c.2a](gfx-13c2a-dx11-immutable-buffers.md). Run it on hardware and again with `--warp`.
 
-Both buffer types must preserve earlier data after an append, fill the exact capacity, reject an empty append and overflow, retain the filled buffer after an invalid restart, and append from the expected offset after a successful restart. Readback compares the entire filled buffer and the four written elements after restarting. The immutable tests run in the same process. Win32 build and device results are pending for this stage.
+Both buffer types must preserve earlier data after an append, fill the exact capacity, reject an empty append and overflow, retain the filled buffer after an invalid restart, and append from the expected offset after a successful restart. Readback compares the entire filled buffer and the four written elements after restarting. The immutable tests run in the same process.
 
 Revert this slice to restore the immutable-only test. Input-layout binding, drawing, management of outstanding reservations, and device-loss recovery remain separate work.
+
+## Local validation
+
+Win32 Release was built at `a27a9ae799ad49884c7524e5c6c3fee1de77b28f`. Both NVIDIA hardware (vendor `0x10de`, device `0x2c02`) and Microsoft WARP (vendor `0x1414`, device `0x008c`) passed at feature level 11_0.
+
+- Readback matched 4,160 vertex bytes and 12 index bytes after appending to exact capacity. After restart and a second append, the 64 written vertex bytes and 8 index bytes also matched.
+- Empty and overflowing appends and invalid restart requests were rejected. The checks verified that rejected operations preserved the cursor, the append offset, and the previously written bytes.
+- Both immutable buffer cases and all seven immutable input rejections still passed. The installed mod executable kept the same SHA-256.
