@@ -70,7 +70,8 @@ bool TryFormatLayout(WW3DFormat format, FormatLayout & out)
     default:
         if (format < WW3D_FORMAT_R8G8B8 || format > WW3D_FORMAT_X8L8V8U8)
             return false;
-        out = { 1, 1, Get_Bytes_Per_Pixel(format), Has_Alpha(format) ? Alpha::Unspecified : Alpha::None };
+        out = { 1, 1, WW3DSurfaceFormat::UncompressedBytesPerPixel(format),
+                Has_Alpha(format) ? Alpha::Unspecified : Alpha::None };
         return true;
     }
 }
