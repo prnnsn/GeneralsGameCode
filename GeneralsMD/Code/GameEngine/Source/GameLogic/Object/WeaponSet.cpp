@@ -285,7 +285,11 @@ void WeaponSet::xfer( Xfer *xfer )
 		{
 			if (xfer->getXferMode() == XFER_LOAD && m_weapons[i] == nullptr)
 			{
+				if (version >= 4 && m_curWeaponTemplateSet == nullptr)
+					throw XFER_READ_ERROR;
 				const WeaponTemplate* wt = m_curWeaponTemplateSet->getNth((WeaponSlotType)i);
+				if (version >= 4 && wt == nullptr)
+					throw XFER_READ_ERROR;
 				if (wt==nullptr) {
 					DEBUG_CRASH(("xfer backwards compatibility code - old save file??? jba."));
 					wt = m_curWeaponTemplateSet->getNth((WeaponSlotType)0);
@@ -293,11 +297,32 @@ void WeaponSet::xfer( Xfer *xfer )
 				m_weapons[i] = TheWeaponStore->allocateNewWeapon(wt, (WeaponSlotType)i);
 			}
 			xfer->xferSnapshot(m_weapons[i]);
+			if (version >= 4 && xfer->getXferMode() == XFER_LOAD && m_weapons[i]->getWeaponSlot() != (WeaponSlotType)i)
+				throw XFER_READ_ERROR;
+		}
+		else if (version >= 4 && xfer->getXferMode() == XFER_LOAD)
+		{
+			// The saved presence flag is authoritative for expanded snapshots.
+			deleteInstance(m_weapons[i]);
+			m_weapons[i] = nullptr;
 		}
 	}
 	xfer->xferUser(&m_curWeapon, sizeof(m_curWeapon));
 	xfer->xferUser(&m_curWeaponLockedStatus, sizeof(m_curWeaponLockedStatus));
 	xfer->xferUnsignedInt(&m_filledWeaponSlotMask);
+	if (version >= 4 && xfer->getXferMode() == XFER_LOAD)
+	{
+		// Reject inconsistent expanded snapshots before indexed access or mask iteration.
+		// An empty current slot is legal (e.g. spell-only weapons); only its index is checked.
+		UnsignedInt loadedMask = 0;
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		{
+			if (m_weapons[i] != nullptr)
+				loadedMask |= (1u << i);
+		}
+		if (static_cast<UnsignedInt>(m_curWeapon) >= WEAPONSLOT_COUNT || loadedMask != m_filledWeaponSlotMask)
+			throw XFER_READ_ERROR;
+	}
 	xfer->xferInt(&m_totalAntiMask);
 
 #if RTS_GENERALS
