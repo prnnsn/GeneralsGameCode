@@ -19,6 +19,10 @@ static bool Check(HRESULT hr, const char* operation)
     return false;
 }
 
+// Test seams deliberately return E_FAIL at specific boundaries; they do not
+// pretend to reproduce an actual driver/device removal error.
+enum class FailurePoint { None, AfterDevice, AfterColorView, BeforeResize, AfterResize, BeforePresent };
+
 struct Smoke
 {
     Com<ID3D11Device> device;
@@ -27,6 +31,18 @@ struct Smoke
     Com<ID3D11RenderTargetView> rtv;
     Com<ID3D11DepthStencilView> dsv;
     UINT width = 0, height = 0;
+    FailurePoint fail_at = FailurePoint::None;
+    bool injected = false;
+
+    bool Inject(FailurePoint point, const char* operation)
+    {
+        if (fail_at != point || injected) return false;
+        injected = true;
+        Check(E_FAIL, operation);
+        return true;
+    }
+
+    bool HasViews() const { return rtv && dsv && width && height; }
 
     ~Smoke() { if (context) { context->ClearState(); context->Flush(); } }
 
@@ -63,6 +79,7 @@ struct Smoke
             hr = create(0);
         }
         if (!Check(hr, "CreateDeviceAndSwapChain") || !device || !context || !swap) return false;
+        if (Inject(FailurePoint::AfterDevice, "Injected failure after device creation")) return false;
         std::printf("Driver: %s; feature level: 0x%x\n", warp ? "WARP" : "hardware", unsigned(selected));
         IDXGIDevice* dxgi_raw = nullptr;
         if (!Check(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi_raw)), "Query IDXGIDevice")) return false;
@@ -76,19 +93,26 @@ struct Smoke
         UINT support = 0;
         if (!Check(device->CheckFormatSupport(DXGI_FORMAT_D24_UNORM_S8_UINT, &support), "Check depth format") ||
             !(support & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL)) return false;
-        return CreateViews();
+        return CreateViews(desc.BufferDesc.Width, desc.BufferDesc.Height);
     }
 
-    bool CreateViews()
+    bool CreateViews(UINT expected_width, UINT expected_height)
     {
         ID3D11Texture2D* raw = nullptr;
         if (!Check(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "GetBuffer")) return false;
         Com<ID3D11Texture2D> back(raw);
         D3D11_TEXTURE2D_DESC bd = {};
         back->GetDesc(&bd);
+        if (bd.Width != expected_width || bd.Height != expected_height ||
+            bd.Format != DXGI_FORMAT_R8G8B8A8_UNORM || bd.SampleDesc.Count != 1)
+        {
+            std::fputs("Unexpected swap-chain buffer description\n", stderr);
+            return false;
+        }
         ID3D11RenderTargetView* color = nullptr;
         if (!Check(device->CreateRenderTargetView(back.get(), nullptr, &color), "CreateRTV")) return false;
         Com<ID3D11RenderTargetView> next_rtv(color);
+        if (Inject(FailurePoint::AfterColorView, "Injected failure after RTV creation")) return false;
         D3D11_TEXTURE2D_DESC dd = {};
         dd.Width = bd.Width; dd.Height = bd.Height;
         dd.MipLevels = 1; dd.ArraySize = 1;
@@ -111,20 +135,27 @@ struct Smoke
         context->OMSetRenderTargets(0, nullptr, nullptr);
         context->ClearState();
         rtv.reset(); dsv.reset();
+        width = height = 0;
         context->Flush();
-        if (!Check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers")) return false;
-        return CreateViews();
+        if (Inject(FailurePoint::BeforeResize, "Injected failure before ResizeBuffers")) return false;
+        if (!Check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers"))
+        {
+            std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(device->GetDeviceRemovedReason()));
+            return false;
+        }
+        if (Inject(FailurePoint::AfterResize, "Injected failure after ResizeBuffers")) return false;
+        return CreateViews(w, h);
     }
 
-    bool DrawAndVerify()
+    bool DrawAndVerify(bool green = false)
     {
-        if (!rtv || !dsv) return false;
+        if (!HasViews()) return false;
         ID3D11RenderTargetView* target = rtv.get();
         context->OMSetRenderTargets(1, &target, dsv.get());
         D3D11_VIEWPORT vp = {};
         vp.Width = float(width); vp.Height = float(height); vp.MaxDepth = 1.0f;
         context->RSSetViewports(1, &vp);
-        const float color[] = {1, 0, 0, 1};
+        const float color[] = {green ? 0.0f : 1.0f, green ? 1.0f : 0.0f, 0, 1};
         context->ClearRenderTargetView(rtv.get(), color);
         context->ClearDepthStencilView(dsv.get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
         ID3D11Texture2D* raw = nullptr;
@@ -141,7 +172,8 @@ struct Smoke
         context->CopyResource(read.get(), back.get());
         D3D11_MAPPED_SUBRESOURCE map = {};
         if (!Check(context->Map(read.get(), 0, D3D11_MAP_READ, 0, &map), "Map readback")) return false;
-        const unsigned char expected[] = {255, 0, 0, 255};
+        const unsigned char expected[] = {static_cast<unsigned char>(green ? 0 : 255),
+            static_cast<unsigned char>(green ? 255 : 0), 0, 255};
         bool ok = map.pData && map.RowPitch >= width * 4u;
         if (ok)
         {
@@ -154,6 +186,7 @@ struct Smoke
         }
         context->Unmap(read.get(), 0);
         if (!ok) { std::fputs("Readback mismatch\n", stderr); return false; }
+        if (Inject(FailurePoint::BeforePresent, "Injected failure before Present")) return false;
         HRESULT hr = swap->Present(0, 0);
         if (FAILED(hr)) std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(device->GetDeviceRemovedReason()));
         if (hr == DXGI_STATUS_OCCLUDED) std::puts("Present occluded (readback verified)");
@@ -186,30 +219,83 @@ static bool ResizeClient(HWND window, Smoke& smoke, UINT w, UINT h)
                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) ||
         !PumpMessages() || !GetClientRect(window,&rect))
         return false;
-    return rect.right > 0 && rect.bottom > 0 &&
-           smoke.Resize(static_cast<UINT>(rect.right),static_cast<UINT>(rect.bottom));
+    if (rect.right != static_cast<LONG>(w) || rect.bottom != static_cast<LONG>(h))
+    {
+        std::fputs("Requested client dimensions not obtained\n", stderr);
+        return false;
+    }
+    return smoke.Resize(w, h) && smoke.HasViews() && smoke.width == w && smoke.height == h;
 }
 
 static bool MinimizeRestore(HWND window, Smoke& smoke)
 {
+    if (!smoke.HasViews()) return false;
+    const UINT w = smoke.width, h = smoke.height;
+    const auto* color = smoke.rtv.get();
+    const auto* depth = smoke.dsv.get();
     ShowWindow(window,SW_MINIMIZE);
-    if (!PumpMessages() || !IsIconic(window) || !smoke.Resize(0,0))
+    if (!PumpMessages() || !IsIconic(window) || !smoke.Resize(0,0) ||
+        smoke.width != w || smoke.height != h || smoke.rtv.get() != color || smoke.dsv.get() != depth)
         return false;
     ShowWindow(window,SW_RESTORE);
     if (!PumpMessages() || IsIconic(window))
         return false;
     RECT rect = {};
     return GetClientRect(window,&rect) && rect.right > 0 && rect.bottom > 0 &&
-           smoke.Resize(static_cast<UINT>(rect.right),static_cast<UINT>(rect.bottom));
+           smoke.Resize(static_cast<UINT>(rect.right),static_cast<UINT>(rect.bottom)) &&
+           smoke.HasViews() && smoke.width == static_cast<UINT>(rect.right) &&
+           smoke.height == static_cast<UINT>(rect.bottom);
+}
+
+static bool VerifyInjectedFailures(HWND window, bool warp, bool debug)
+{
+    const FailurePoint points[] = {FailurePoint::AfterDevice, FailurePoint::AfterColorView,
+        FailurePoint::BeforeResize, FailurePoint::AfterResize, FailurePoint::BeforePresent};
+    for (FailurePoint point : points)
+    {
+        {
+            Smoke test;
+            bool rejected = false;
+            if (point == FailurePoint::AfterDevice || point == FailurePoint::AfterColorView)
+            {
+                test.fail_at = point;
+                rejected = !test.Init(window, warp, debug) && !test.rtv && !test.dsv;
+            }
+            else
+            {
+                if (!test.Init(window, warp, debug)) return false;
+                test.fail_at = point;
+                if (point == FailurePoint::BeforePresent)
+                    rejected = !test.DrawAndVerify();
+                else
+                    rejected = !test.Resize(512, 256) && !test.rtv && !test.dsv &&
+                               test.width == 0 && test.height == 0 && !test.DrawAndVerify();
+            }
+            // Unexpected real API failure before the seam must not count as a passed test.
+            if (!rejected || !test.injected)
+            {
+                std::fputs("Injected failure not reached or invalid state published\n", stderr);
+                return false;
+            }
+        }
+        // The failed instance has been destroyed. Check that a fresh device/swap chain
+        // can be created for this same window and completes a readback/present.
+        Smoke fresh;
+        if (!fresh.Init(window, warp, debug) || !ResizeClient(window, fresh, 320, 240) ||
+            !fresh.DrawAndVerify(true)) return false;
+    }
+    std::puts("Injected failure seams and fresh-device checks passed");
+    return true;
 }
 
 int main(int argc, char** argv)
 {
-    bool warp = false, debug = false;
+    bool warp = false, debug = false, failures = false;
     for (int i = 1; i < argc; ++i)
     {
         if (!std::strcmp(argv[i], "--warp")) warp = true;
         else if (!std::strcmp(argv[i], "--debug")) debug = true;
+        else if (!std::strcmp(argv[i], "--failures")) failures = true;
         else { std::fprintf(stderr, "Unknown argument: %s\n", argv[i]); return 2; }
     }
     HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -226,10 +312,11 @@ int main(int argc, char** argv)
         Smoke test;
         ok = test.Init(window, warp, debug) &&
              ResizeClient(window,test,320,240) && test.DrawAndVerify() &&
-             MinimizeRestore(window,test) && test.DrawAndVerify() &&
+             MinimizeRestore(window,test) && test.DrawAndVerify(true) &&
              ResizeClient(window,test,512,256) && test.DrawAndVerify() &&
-             ResizeClient(window,test,320,240) && test.DrawAndVerify();
+             ResizeClient(window,test,320,240) && test.DrawAndVerify(true);
     }
+    if (ok && failures) ok = VerifyInjectedFailures(window, warp, debug);
     DestroyWindow(window);
     UnregisterClassW(wc.lpszClassName, instance);
     std::puts(ok ? "DX11 smoke passed" : "DX11 smoke failed");
