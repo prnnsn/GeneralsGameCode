@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "IndexedDrawSmoke.h"
+
+#include "WW3D2/Backend/DX11ImmutableBuffer.h"
+#include "WW3D2/Backend/DX11InputLayout.h"
+#include "WW3D2/Backend/DX11StreamingBuffer.h"
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <d3dcompiler.h>
+
+namespace
+{
+using Microsoft::WRL::ComPtr;
+using namespace RenderBuffers;
+
+constexpr UINT TargetSize = 32;
+constexpr std::array<unsigned char, 4> ClearPixel = {0, 0, 0, 255};
+constexpr std::array<unsigned char, 4> TrianglePixel = {0x25, 0xa6, 0xeb, 0xb3};
+
+struct Vertex
+{
+    std::uint32_t color;
+    float position[3];
+    std::uint32_t padding;
+};
+static_assert(sizeof(Vertex) == 20 && offsetof(Vertex, position) == 4);
+
+constexpr char ShaderSource[] = R"(
+struct Output {
+    float4 position : SV_Position;
+    float4 color : COLOR0;
+};
+Output VertexMain(float3 position : POSITION, float4 diffuse : COLOR0)
+{
+    Output result;
+    result.position = float4(position, 1);
+    result.color = diffuse.bgra;
+    return result;
+}
+float4 PixelMain(Output input) : SV_Target0
+{
+    return input.color;
+}
+)";
+
+struct Pipeline
+{
+    ComPtr<ID3D11VertexShader> vertexShader;
+    ComPtr<ID3D11PixelShader> pixelShader;
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11RasterizerState> rasterizer;
+    ComPtr<ID3D11Texture2D> color;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11Texture2D> staging;
+};
+
+struct UploadedGeometry
+{
+    ID3D11Buffer *vertices;
+    ID3D11Buffer *indices;
+    std::uint32_t vertexCount;
+    std::uint32_t indexCount;
+};
+
+bool Check(HRESULT result, const char *operation)
+{
+    if (SUCCEEDED(result))
+        return true;
+    std::fprintf(stderr, "%s failed: 0x%08lx\n", operation, static_cast<unsigned long>(result));
+    return false;
+}
+
+bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode)
+{
+    ComPtr<ID3DBlob> errors;
+    const HRESULT result = D3DCompile(ShaderSource, sizeof(ShaderSource) - 1, "DX11BufferSmoke", nullptr, nullptr,
+                                      entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
+                                      bytecode.GetAddressOf(), errors.GetAddressOf());
+    if (errors)
+        std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
+    return Check(result, entry);
+}
+
+bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &pipeline)
+{
+    ComPtr<ID3DBlob> vertexBytecode;
+    ComPtr<ID3DBlob> pixelBytecode;
+    if (!CompileShader("VertexMain", "vs_5_0", vertexBytecode) ||
+        !CompileShader("PixelMain", "ps_5_0", pixelBytecode))
+        return false;
+
+    const void *vertexCode = vertexBytecode->GetBufferPointer();
+    const auto vertexCodeBytes = vertexBytecode->GetBufferSize();
+    if (!Check(DX11Input::CreatePositionDiffuseLayout(device, layout, vertexCode, vertexCodeBytes, pipeline.layout),
+               "Create POSITION/COLOR input layout") ||
+        !Check(device.CreateVertexShader(vertexCode, vertexCodeBytes, nullptr, pipeline.vertexShader.GetAddressOf()),
+               "Create vertex shader") ||
+        !Check(device.CreatePixelShader(pixelBytecode->GetBufferPointer(), pixelBytecode->GetBufferSize(),
+                                        nullptr, pipeline.pixelShader.GetAddressOf()), "Create pixel shader"))
+        return false;
+
+    const ComPtr<ID3D11InputLayout> original = pipeline.layout;
+    auto unsupported = layout;
+    unsupported.attributes[0].semantic = Semantic::Specular;
+    if (DX11Input::CreatePositionDiffuseLayout(device, unsupported, vertexCode, vertexCodeBytes, pipeline.layout) !=
+        E_INVALIDARG || pipeline.layout.Get() != original.Get())
+    {
+        std::fputs("Unsupported input layout replaced the valid layout\n", stderr);
+        return false;
+    }
+
+    D3D11_RASTERIZER_DESC rasterizer = {};
+    rasterizer.FillMode = D3D11_FILL_SOLID;
+    rasterizer.CullMode = D3D11_CULL_NONE;
+    rasterizer.DepthClipEnable = TRUE;
+    if (!Check(device.CreateRasterizerState(&rasterizer, pipeline.rasterizer.GetAddressOf()), "Create rasterizer"))
+        return false;
+
+    D3D11_TEXTURE2D_DESC texture = {};
+    texture.Width = TargetSize;
+    texture.Height = TargetSize;
+    texture.MipLevels = 1;
+    texture.ArraySize = 1;
+    texture.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    texture.SampleDesc.Count = 1;
+    texture.Usage = D3D11_USAGE_DEFAULT;
+    texture.BindFlags = D3D11_BIND_RENDER_TARGET;
+    if (!Check(device.CreateTexture2D(&texture, nullptr, pipeline.color.GetAddressOf()), "Create offscreen target") ||
+        !Check(device.CreateRenderTargetView(pipeline.color.Get(), nullptr, pipeline.target.GetAddressOf()),
+               "Create offscreen target view"))
+        return false;
+    texture.Usage = D3D11_USAGE_STAGING;
+    texture.BindFlags = 0;
+    texture.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    return Check(device.CreateTexture2D(&texture, nullptr, pipeline.staging.GetAddressOf()), "Create readback texture");
+}
+
+bool Submit(ID3D11DeviceContext &context, const UploadedGeometry &geometry, const DrawOffsets &offsets)
+{
+    if (!ValidIndexedDraw(offsets, Topology::TriangleList, 1, geometry.indexCount, 0, 3, geometry.vertexCount))
+        return false;
+    const UINT stride = sizeof(Vertex);
+    const UINT byteOffset = 0;
+    context.IASetVertexBuffers(0, 1, &geometry.vertices, &stride, &byteOffset);
+    context.IASetIndexBuffer(geometry.indices, DXGI_FORMAT_R16_UINT, 0);
+    context.DrawIndexed(3, offsets.first_index, offsets.base_vertex);
+    return true;
+}
+
+bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const UploadedGeometry &geometry,
+                  const DrawOffsets &offsets, const std::array<unsigned char, 4> &center, const char *name)
+{
+    const float clear[] = {0, 0, 0, 1};
+    context.ClearRenderTargetView(pipeline.target.Get(), clear);
+    auto *target = pipeline.target.Get();
+    context.OMSetRenderTargets(1, &target, nullptr);
+    const bool submitted = Submit(context, geometry, offsets);
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!submitted)
+    {
+        std::fprintf(stderr, "%s: valid indexed draw was rejected\n", name);
+        return false;
+    }
+
+    context.CopyResource(pipeline.staging.Get(), pipeline.color.Get());
+    D3D11_MAPPED_SUBRESOURCE data = {};
+    if (!Check(context.Map(pipeline.staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Map indexed draw readback"))
+        return false;
+    bool matches = false;
+    if (data.pData && data.RowPitch >= TargetSize * 4)
+    {
+        const auto *pixels = static_cast<const unsigned char *>(data.pData);
+        const auto *middle = pixels + (TargetSize / 2) * data.RowPitch + (TargetSize / 2) * 4;
+        matches = std::memcmp(middle, center.data(), center.size()) == 0 &&
+                  std::memcmp(pixels, ClearPixel.data(), ClearPixel.size()) == 0;
+        if (!matches)
+            std::fprintf(stderr, "%s: unexpected center RGBA %u,%u,%u,%u\n", name,
+                         unsigned(middle[0]), unsigned(middle[1]), unsigned(middle[2]), unsigned(middle[3]));
+    }
+    context.Unmap(pipeline.staging.Get(), 0);
+    return matches;
+}
+
+bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipeline,
+                            const UploadedGeometry &geometry, const char *name)
+{
+    DrawOffsets offsets = {};
+    if (!TryDrawOffsets(1, 2, 2, 1, offsets))
+        return false;
+
+    const DrawOffsets unwrittenVertices = {offsets.base_vertex + 1, offsets.first_index};
+    const DrawOffsets unwrittenIndices = {offsets.base_vertex, offsets.first_index + 1};
+    if (Submit(context, geometry, unwrittenVertices) || Submit(context, geometry, unwrittenIndices))
+    {
+        std::fprintf(stderr, "%s: an indexed span outside the uploaded range was accepted\n", name);
+        return false;
+    }
+
+    const DrawOffsets indexDecoy = {offsets.base_vertex, 0};
+    const DrawOffsets vertexDecoy = {0, offsets.first_index};
+    if (!VerifyPixels(context, pipeline, geometry, indexDecoy, ClearPixel, "Index offset decoy") ||
+        !VerifyPixels(context, pipeline, geometry, vertexDecoy, ClearPixel, "Base vertex decoy") ||
+        !VerifyPixels(context, pipeline, geometry, offsets, TrianglePixel, name))
+        return false;
+    std::printf("%s: pixels, nonzero offsets and invalid ranges verified\n", name);
+    return true;
+}
+}
+
+bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    const std::array<Vertex, 6> vertices = {{
+        {0xffff0000u, {0, 0, 0}, 0},
+        {0xffff0000u, {0, 0, 0}, 0},
+        {0xffff0000u, {0, 0, 0}, 0},
+        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0},
+        {0xb325a6ebu, {0, 0.75f, 0}, 0},
+        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0}
+    }};
+    const std::array<std::uint16_t, 6> indices = {0, 0, 0, 0, 1, 2};
+    const VertexLayout layout = {sizeof(Vertex), 2, {
+        {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(Vertex, color)},
+        {Semantic::Position, 0, ElementType::Float3, offsetof(Vertex, position)}
+    }};
+    const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                                   6, sizeof(Vertex), IndexFormat::Absent, layout};
+    const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                                  6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    Pipeline pipeline;
+    if (!CreatePipeline(device, layout, pipeline))
+        return false;
+
+    ComPtr<ID3D11Buffer> vertexBuffer;
+    ComPtr<ID3D11Buffer> indexBuffer;
+    if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices.data(), sizeof(Vertex) * vertices.size(),
+                                                 vertexBuffer), "Create indexed immutable vertex buffer") ||
+        !Check(DX11Buffers::CreateImmutableBuffer(device, indexDesc, indices.data(), sizeof(indices[0]) * indices.size(),
+                                                 indexBuffer), "Create indexed immutable index buffer"))
+        return false;
+
+    const auto uploadStreaming = [&](DX11Buffers::StreamingBuffer &buffer, BufferDesc desc, const void *source)
+    {
+        desc.update = Update::Streaming;
+        desc.element_count += 2;
+        const std::size_t bytes = 3 * desc.stride_bytes;
+        std::uint32_t first = 0;
+        return Check(buffer.Create(device, desc), "Create indexed streaming buffer") &&
+               Check(buffer.Append(context, 3, source, bytes, first), "Upload indexed decoy range") && first == 0 &&
+               Check(buffer.Append(context, 3, static_cast<const unsigned char *>(source) + bytes, bytes, first),
+                     "Upload indexed visible range") && first == 3;
+    };
+
+    DX11Buffers::StreamingBuffer streamingVertices;
+    DX11Buffers::StreamingBuffer streamingIndices;
+    if (!uploadStreaming(streamingVertices, vertexDesc, vertices.data()) ||
+        !uploadStreaming(streamingIndices, indexDesc, indices.data()))
+        return false;
+
+    const D3D11_VIEWPORT viewport = {0, 0, float(TargetSize), float(TargetSize), 0, 1};
+    context.RSSetViewports(1, &viewport);
+    context.RSSetState(pipeline.rasterizer.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    const UploadedGeometry immutable = {vertexBuffer.Get(), indexBuffer.Get(), vertexDesc.element_count,
+                                        indexDesc.element_count};
+    const UploadedGeometry streaming = {streamingVertices.Get(), streamingIndices.Get(),
+                                        streamingVertices.WrittenElements(), streamingIndices.WrittenElements()};
+    const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
+                        VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw");
+    context.ClearState();
+    return passed;
+}
