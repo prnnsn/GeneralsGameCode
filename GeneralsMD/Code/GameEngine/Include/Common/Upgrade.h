@@ -262,6 +262,7 @@ protected:
 	// Lookup index only; the original list controls enumeration and ownership.
 	typedef std::map<NameKeyType, UpgradeTemplate*> UpgradeNameMap;
 	UpgradeNameMap m_upgradeByKey;
+	void rebuildUpgradeNameIndex();
 	UpgradeTemplate *m_upgradeList;										///< list of all upgrades we can have
 	Int m_nextTemplateMaskBit;												///< Each instantiated UpgradeTemplate will be given a Int64 bit as an identifier
 	Bool buttonImagesCached;

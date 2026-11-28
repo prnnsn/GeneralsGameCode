@@ -268,12 +268,15 @@ void UpgradeCenter::init()
 
 	up = newUpgrade("");
 	up->friend_makeVeterancyUpgrade(LEVEL_VETERAN);
+	rebuildUpgradeNameIndex();
 
 	up = newUpgrade("");
 	up->friend_makeVeterancyUpgrade(LEVEL_ELITE);
+	rebuildUpgradeNameIndex();
 
 	up = newUpgrade("");
 	up->friend_makeVeterancyUpgrade(LEVEL_HEROIC);
+	rebuildUpgradeNameIndex();
 
 }
 
@@ -305,6 +308,15 @@ const UpgradeTemplate *UpgradeCenter::findVeterancyUpgrade( VeterancyLevel level
 //-------------------------------------------------------------------------------------------------
 /** Find upgrade by name key */
 //-------------------------------------------------------------------------------------------------
+void UpgradeCenter::rebuildUpgradeNameIndex()
+{
+	// Veterancy templates receive their final name key after linkUpgrade().
+	// Rebuild in list order so duplicate keys keep the original first match.
+	m_upgradeByKey.clear();
+	for (UpgradeTemplate* item = m_upgradeList; item; item = item->friend_getNext())
+		m_upgradeByKey.insert(std::make_pair(item->getUpgradeNameKey(), item));
+}
+
 UpgradeTemplate *UpgradeCenter::findNonConstUpgradeByKey( NameKeyType key )
 {
 	UpgradeNameMap::const_iterator it = m_upgradeByKey.find(key);
