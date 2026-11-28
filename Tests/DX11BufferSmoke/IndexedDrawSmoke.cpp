@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <d3dcompiler.h>
+#include <initializer_list>
 
 namespace
 {
@@ -63,6 +64,13 @@ struct UploadedGeometry
     ID3D11Buffer *indices;
     std::uint32_t vertexCount;
     std::uint32_t indexCount;
+};
+
+struct ExpectedPixel
+{
+    UINT x;
+    UINT y;
+    std::array<unsigned char, 4> rgba;
 };
 
 bool Check(HRESULT result, const char *operation)
@@ -150,13 +158,46 @@ bool Submit(ID3D11DeviceContext &context, const UploadedGeometry &geometry, cons
     return true;
 }
 
-bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const UploadedGeometry &geometry,
-                  const DrawOffsets &offsets, const std::array<unsigned char, 4> &center, const char *name)
+void BindClearedTarget(ID3D11DeviceContext &context, const Pipeline &pipeline)
 {
     const float clear[] = {0, 0, 0, 1};
     context.ClearRenderTargetView(pipeline.target.Get(), clear);
     auto *target = pipeline.target.Get();
     context.OMSetRenderTargets(1, &target, nullptr);
+}
+
+bool VerifyTarget(ID3D11DeviceContext &context, const Pipeline &pipeline,
+                  std::initializer_list<ExpectedPixel> expected, const char *name)
+{
+    context.CopyResource(pipeline.staging.Get(), pipeline.color.Get());
+    D3D11_MAPPED_SUBRESOURCE data = {};
+    if (!Check(context.Map(pipeline.staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Map indexed draw readback"))
+        return false;
+    bool matches = data.pData && data.RowPitch >= TargetSize * 4;
+    if (!matches)
+        std::fprintf(stderr, "%s: invalid pixel readback layout\n", name);
+    else
+    {
+        const auto *pixels = static_cast<const unsigned char *>(data.pData);
+        for (const auto &pixel : expected)
+        {
+            const auto *actual = pixels + pixel.y * data.RowPitch + pixel.x * 4;
+            if (std::memcmp(actual, pixel.rgba.data(), pixel.rgba.size()) == 0)
+                continue;
+            std::fprintf(stderr, "%s: unexpected RGBA %u,%u,%u,%u at (%u,%u)\n", name,
+                         unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]),
+                         pixel.x, pixel.y);
+            matches = false;
+        }
+    }
+    context.Unmap(pipeline.staging.Get(), 0);
+    return matches;
+}
+
+bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const UploadedGeometry &geometry,
+                  const DrawOffsets &offsets, const std::array<unsigned char, 4> &center, const char *name)
+{
+    BindClearedTarget(context, pipeline);
     const bool submitted = Submit(context, geometry, offsets);
     context.OMSetRenderTargets(0, nullptr, nullptr);
     if (!submitted)
@@ -164,24 +205,7 @@ bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const 
         std::fprintf(stderr, "%s: valid indexed draw was rejected\n", name);
         return false;
     }
-
-    context.CopyResource(pipeline.staging.Get(), pipeline.color.Get());
-    D3D11_MAPPED_SUBRESOURCE data = {};
-    if (!Check(context.Map(pipeline.staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Map indexed draw readback"))
-        return false;
-    bool matches = false;
-    if (data.pData && data.RowPitch >= TargetSize * 4)
-    {
-        const auto *pixels = static_cast<const unsigned char *>(data.pData);
-        const auto *middle = pixels + (TargetSize / 2) * data.RowPitch + (TargetSize / 2) * 4;
-        matches = std::memcmp(middle, center.data(), center.size()) == 0 &&
-                  std::memcmp(pixels, ClearPixel.data(), ClearPixel.size()) == 0;
-        if (!matches)
-            std::fprintf(stderr, "%s: unexpected center RGBA %u,%u,%u,%u\n", name,
-                         unsigned(middle[0]), unsigned(middle[1]), unsigned(middle[2]), unsigned(middle[3]));
-    }
-    context.Unmap(pipeline.staging.Get(), 0);
-    return matches;
+    return VerifyTarget(context, pipeline, {{TargetSize / 2, TargetSize / 2, center}, {0, 0, ClearPixel}}, name);
 }
 
 bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipeline,
@@ -206,6 +230,54 @@ bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipelin
         !VerifyPixels(context, pipeline, geometry, offsets, TrianglePixel, name))
         return false;
     std::printf("%s: pixels, nonzero offsets and invalid ranges verified\n", name);
+    return true;
+}
+
+bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeline,
+                            DX11Buffers::StreamingBuffer &vertices, DX11Buffers::StreamingBuffer &indices,
+                            const UploadedGeometry &before)
+{
+    DrawOffsets offsets = {};
+    if (!TryDrawOffsets(1, 2, 2, 1, offsets))
+        return false;
+
+    constexpr float HalfWidth = float(TargetSize) / 2;
+    D3D11_VIEWPORT viewport = {0, 0, HalfWidth, float(TargetSize), 0, 1};
+    context.RSSetViewports(1, &viewport);
+    BindClearedTarget(context, pipeline);
+    const bool firstDraw = Submit(context, before, offsets);
+    if (!firstDraw)
+    {
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        std::fputs("Streaming draw before DISCARD was rejected\n", stderr);
+        return false;
+    }
+
+    constexpr std::uint32_t newColor = 0x9dc84117u;
+    const Vertex replacement[] = {
+        {newColor, {-0.75f, -0.75f, 0}, 0},
+        {newColor, {0, 0.75f, 0}, 0},
+        {newColor, {0.75f, -0.75f, 0}, 0}
+    };
+    const std::uint16_t newIndices[] = {0, 1, 2};
+    // No readback or flush between the old draw and the two DISCARD writes.
+    const bool restarted = Check(vertices.Restart(context, 3, replacement, sizeof(replacement)), "Restart drawn vertices") &&
+                           Check(indices.Restart(context, 3, newIndices, sizeof(newIndices)), "Restart drawn indices");
+    viewport.TopLeftX = HalfWidth;
+    context.RSSetViewports(1, &viewport);
+    const UploadedGeometry after = {vertices.Get(), indices.Get(), vertices.WrittenElements(), indices.WrittenElements()};
+    const bool secondDraw = restarted && Submit(context, after, {0, 0});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!secondDraw)
+    {
+        std::fputs("Streaming draw after DISCARD was rejected\n", stderr);
+        return false;
+    }
+    if (!VerifyTarget(context, pipeline, {{TargetSize / 4, TargetSize / 2, TrianglePixel},
+                                         {3 * TargetSize / 4, TargetSize / 2, {0xc8, 0x41, 0x17, 0x9d}},
+                                         {0, 0, ClearPixel}}, "Streaming restart"))
+        return false;
+    std::puts("Streaming restart: draws before and after DISCARD verified");
     return true;
 }
 }
@@ -272,7 +344,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     const UploadedGeometry streaming = {streamingVertices.Get(), streamingIndices.Get(),
                                         streamingVertices.WrittenElements(), streamingIndices.WrittenElements()};
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
-                        VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw");
+                        VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
+                        VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming);
     context.ClearState();
     return passed;
 }
