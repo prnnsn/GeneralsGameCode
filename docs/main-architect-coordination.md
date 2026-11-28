@@ -1,0 +1,62 @@
+# MAIN — development coordination and ownership
+
+Owner-directed internal fork planning, 2026-11-28. Applies to this fork only; upstream CONTRIBUTING.md and AI_POLICY.md remain unchanged. Main Architect coordinates with the owner; no autonomous upstream submissions. This is a planning snapshot, not a runtime validation report.
+
+## Roles and scope
+
+Owner → MAIN → one specialist architect per active direction → its local agent. The specialist plans, audits, prepares focused changes where remotely possible, and directs its local agent. Local agent reviews, adapts, and performs authorized local builds/tests. Agents must not independently change another direction. MAIN resolves dependencies and cross-direction decisions with the owner; it does not replace specialist owners. GitHub is the shared handoff record, not a mechanism to automatically launch separate chats.
+
+| Direction | Status | Primary scope | Excluded / consult |
+|---|---|---|---|
+| MAIN | Active | Cross-direction roadmap, dependencies, review coordination, integration policy | Owner decides strategy, merges and builds |
+| GFX | Active | Renderer, graphics resources, DX11, presentation snapshots, visual effects, render performance | SIM owns authoritative simulation; RNG and NET review invariants |
+| PERF | Active | Measured non-graphics optimization preserving semantics | GFX owns graphics optimization; SIM owns feature changes |
+| NET | Active | Transport, pacing, LAN, sessions, host authority, network compatibility | RNG owns deterministic behavior and mismatch diagnosis |
+| INI | Active | IIV/MIV, provenance including BIG archive, schema/reference diagnostics, validator tests | Rule semantics owned by relevant specialist |
+| SIM | Active (new) | Authoritative simulation, mechanics, weapon/armor features, gameplay data contracts | No behavior-preserving PERF duplicate; no presentation ownership |
+| RNG | Active (new) | Determinism, RNG streams, CRC invariants, replay/mismatch diagnostics | NET owns protocol and transport; SIM owns gameplay semantics |
+| UI | Active (new) | User-facing menu, controls, HUD, lobby QoL | NET owns host authorization/commands; GFX owns rendering infrastructure |
+| ZH | Active (new) | Zero Hour-specific behavior, faction/Challenge compatibility and fixes | ZH target alone is not an ownership category; SIM/NET/UI retain domain ownership |
+| AI / CORE / TOOLS | Future | AI gameplay; x64/core; developer tools respectively | No new implementation queue until owner approves activation |
+
+One primary owner per task. Secondary directions are required reviewers when their contracts change. Preserve existing task IDs and issue/PR history; do not create replacement issues solely to change owner. A label can denote a target or concern rather than ownership. Reuse existing labels/milestones after verifying them; do not invent duplicates.
+
+## Initial work allocation (existing tickets)
+
+| Work | Primary | Consult / acceptance |
+|---|---|---|
+| #124, #125, #126, #127, #128 and GFX PRs | GFX | #128 SIM/RNG/NET/PERF; presentation-only first |
+| #1 / PR #130, #3 | NET | RNG for CRC, SIM for cadence; LAN independently |
+| #53–68 and INI PRs #76–78, #129 | INI | #61 SIM/PERF; #63 GFX; #67 PERF/SIM; #66 relevant mechanic owner |
+| PR #32, #34–52, #104, #106, #108–114 | PERF | #32 SIM; RNG for any simulation optimization |
+| PR #33 (eight WeaponSlots) | SIM | PERF, RNG, INI, ZH; keep independent of #32 |
+| #2, #4, #5, #131–134 | RNG | NET for network/replay integration, PERF for bounded logging, ZH for faction pool |
+| #69 | UI | NET validates host authority and slot commands; ZH validates faction selection |
+| #6 | ZH | RNG, NET, UI, INI; preserve stable identifiers, Challenge flag, map/script compatibility |
+
+RNG assumes planning ownership of NET 10a–10c diagnostics (#131–134, parent #5); legacy stage names remain. NET remains responsible for network interfaces and participates in mismatch testing. Do not introduce a second logger, RNG audit, faction-selection implementation or presentation snapshot.
+
+## Critical path and parallel lanes
+
+- GFX: DX11-first remains the project decision in AGENTS.md. #124 → #125 → compatible DX11 gate → #127 visual features; #126 nonurgent DX8-only optimization deferred. #128 early same-thread value capture and timing can proceed if independent of GFX13; broader renderer threading gated by ownership/lifetime and SIM/RNG/NET contracts. Review #94, #95, #118 against main and actual merged batch #120. No duplicate state abstraction.
+- INI: #53 core → #54–56 stage boundaries/provenance → #57–64 rule families in dependency order → #65 modes, #68 integration; #66 runtime behavior separate; #67 cache optional after measurement and stable reference lifecycle. PRs #77 and #78 overlap by title; compare actual diffs, choose one implementation path.
+- RNG: #131 schema, baseline and comparator → #132 bounded writer/recorder → #133 compression and #134 diagnostic CRC can proceed independently after prerequisites. #2 audit may run in parallel; any sequence-changing implementation requires an explicitly versioned deterministic baseline and owner approval. #4 and #6 coordinate stable faction eligibility and IDs; no assumption of legacy compatibility.
+- NET: #130 pacing review and #3 LAN discovery are separate changes; share test matrix but not a combined semantic patch. Coordinate any timing changes with #128. Network protocol changes require explicit compatibility decision.
+- PERF: prefer already prepared combined stacks (#106, #111, #112) after rebase, conflict audit, and review. #106 replaces the implementation path of #35/#36/#39/#40; #111 covers #42/#43; #112 covers #44/#45/#46/#48. Compare #108–110/#113/#114 with corresponding original PRs #41/#49/#38/#47/#50. Do not apply both versions; keep originals until owner approves disposition. OPT-D excluded from active work by owner; #51/#52 remain outside active plan. #32 and #33 independent; test both merge orders and combined behavior on current main. #34 independent subject to current diff.
+- SIM: initial task #33; inventory hardcoded slot counts, save/Xfer, CRC, replay, INI, AI and World Builder. No new weapon/armor mechanics until scope approved.
+- UI: #69 layout and local UI can be planned independently; host actions must use NET-reviewed authoritative interfaces, not duplicate network paths.
+- ZH: #6 design/audit can proceed in parallel with #4; no independent incompatible random faction mapping. Preserve Challenge/World Builder/map scripts and ZH-first contribution policy.
+
+### Review and integration gates
+
+Every work item states primary owner, related directions, existing issue/PR, dependency state, scope, non-goals, C/R (1–5), files/contracts changed, acceptance tests, actual test status and next local step. Review actual main/branch/diff before implementation. Shared files are not exclusive ownership: coordinate overlapping functions and data contracts with MAIN before changing them. One implementation path per goal; existing original PRs stay available for provenance until verified replacement and authorized closure.
+
+Use low-risk compatible stacks to reduce build/test overhead when changes share a test matrix and do not hide regressions; keep separate commits and rollback boundaries. Do not bundle independent protocol, simulation, save-schema or renderer-lifetime changes just to reduce build count. Rebase or reconcile stacked branches before integration.
+
+Common gates where applicable: stock ZH and Invasion Panel, shared Core consumers/base Generals, World Builder; INI/map overrides, saves and replays; golden replay per-tick CRC/RNG, multiplayer with differing render FPS and hardware, pause/reset/map reload; performance baselines with identical workload and instrumentation. Compatibility claims require evidence; intentional changes to deterministic behavior or schema need an explicit migration/version policy. No new builds/compiles/packages without explicit owner command; no automatic merge. Local agent supplies actual results, not assumed pass.
+
+## Reporting / handoff
+
+Each architect maintains its own roadmap and issues; MAIN maintains this cross-direction index, reconciles priorities with owner, and checks main/open PRs before updating. Handoff fields: direction, checked commit/branch, completed with links, active PR and dependencies, next actions, blocker/risk, local tests needed/results, decision requested. Keep current GitHub issue IDs, use existing labels where verified, and update only the responsible direction's records. New directions need owner approval and a distinct scope.
+
+Initial audit: GitHub open search returned 32 issues and 46 PRs on 2026-11-28. Search metadata omitted labels/milestones/state fields; counts are returned results, not verified repository-wide totals. Title/body review is not exhaustive diff or runtime audit. Existing GFX roadmap in main lags merged PRs; refresh against current main and specialist docs rather than treating old status text as authoritative. No engine changes or tests in this planning step.
