@@ -18,7 +18,7 @@ Baseline: main 1ca0688fb2ba8b04f45720f9fc37ad3e952c4061. Issues #53–68. Initia
 | INI 01a | Diagnostic stage, severity, record formatting and unit tests | #53 | 1 | 1 | — | Included in combined draft #78; #77 reference |
 | INI 01b.1 | Isolated session collector, counts, sorted records | #53 | 2 | 1 | 01a | Combined draft #78 |
 | INI 01b.2 | Report writer, BIGFile and source metadata, session counters; provenance-aware deduplication | #53 | 2 | 1 | 01b.1,04a | Planned |
-| INI 02a | Classify resolution timing and map-repairability per field | #54 | 2 | 1 | 01a | Planned |
+| INI 02a | Classify resolution timing and map-repairability per field | #54 | 2 | 1 | — (standalone policy; integrate after 01a) | Draft #129 |
 | INI 04a | Source location, actual BIG/loose VFS provenance and typed reference registration | #56 | 3 | 2 | 01a | Planned |
 | INI 04b | Effective reference tracking, per-field archive provenance, override removal and lifetime | #56 | 3 | 2 | 04a | Planned |
 | INI 05a | Unknown fields and fatal parse diagnostic capture, no behavior change | #57 | 2 | 1 | 01b.2 | Planned |
@@ -47,7 +47,11 @@ Baseline: main 1ca0688fb2ba8b04f45720f9fc37ad3e952c4061. Issues #53–68. Initia
 
 ## Current draft review order
 
-Review #76 as documentation; review 01a and 01b.1 commits within cumulative #78 (now targeting main). #77 remains a component-level reference/fallback, not a separate delivery. #78 includes four original commits and three files; main has advanced 86 commits at audit 669bdff. A repeated GitHub check after retargeting reports mergeable=true; INITest.cpp on main has the same blob SHA as the original merge base. Refresh against current main and inspect the integration before building; no engine hooks are active and no test result is claimed. No automatic merge. Continue with 02a and 04a after the core contract review.
+Review #76 as documentation; review 01a and 01b.1 commits within cumulative #78 (now targeting main). #77 remains a component-level reference/fallback, not a separate delivery. #78 includes four original commits and three files; main has advanced 86 commits at audit 669bdff. A repeated GitHub check after retargeting reports mergeable=true; INITest.cpp on main has the same blob SHA as the original merge base. Refresh against current main and inspect the integration before building; no engine hooks are active and no test result is claimed. No automatic merge. INI 02a is independently prepared in draft #129 against main 669bdff: first-pass field matrix and standalone policy/test cases, not integrated. Review in parallel with #78; continue with 04a after agreeing the source/repairability contract.
+
+## INI 02a audit gate
+
+See the matrix in draft #129 (docs/ini-reference-resolution-matrix.md). Distinguish actual target-only refresh, explicit source-field reparse/removal, early parse failure and unverified repairability. Unknown coverage is not ERROR or VALID. Upgrade map-definition lifetime/mask cleanup and cached consumer refresh are unresolved; do not assume adding a target repairs a cached null. The standalone policy takes verified facts, never performs lookup or mutates engine state. Four policy tests registered, not executed.
 
 ## Review gates
 
