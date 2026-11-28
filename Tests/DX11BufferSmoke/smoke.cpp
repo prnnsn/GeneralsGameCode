@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
+#include "WW3D2/Backend/DX11StreamingBuffer.h"
 
 #include <array>
 #include <cstddef>
@@ -45,13 +46,14 @@ bool ReportAdapter(const ComPtr<ID3D11Device> &device, bool warp, D3D_FEATURE_LE
 }
 
 bool VerifyBuffer(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Buffer &buffer,
-                  UINT binding, const void *expected, std::size_t expectedBytes, const char *name)
+                  const D3D11_BUFFER_DESC &expectedDesc, const void *expected,
+                  std::size_t expectedBytes, const char *name)
 {
     D3D11_BUFFER_DESC desc = {};
     buffer.GetDesc(&desc);
-    if (desc.ByteWidth != expectedBytes || desc.Usage != D3D11_USAGE_IMMUTABLE ||
-        desc.BindFlags != binding || desc.CPUAccessFlags != 0 || desc.MiscFlags != 0 ||
-        desc.StructureByteStride != 0)
+    if (expectedBytes > desc.ByteWidth || desc.ByteWidth != expectedDesc.ByteWidth ||
+        desc.Usage != expectedDesc.Usage || desc.BindFlags != expectedDesc.BindFlags ||
+        desc.CPUAccessFlags != expectedDesc.CPUAccessFlags || desc.MiscFlags != 0 || desc.StructureByteStride != 0)
     {
         std::fprintf(stderr, "%s: unexpected native buffer description\n", name);
         return false;
@@ -81,6 +83,58 @@ bool VerifyBuffer(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Buff
     return true;
 }
 
+template <typename T, std::size_t N>
+bool VerifyStreaming(ID3D11Device &device, ID3D11DeviceContext &context, RenderBuffers::BufferDesc desc,
+                     const std::array<T, N> &data, UINT binding, const char *name)
+{
+    static_assert(N >= 4 && N <= RenderBuffers::MaxElements);
+    constexpr auto count = static_cast<std::uint32_t>(N);
+    constexpr auto split = count / 2;
+    constexpr std::uint32_t unset = UINT32_MAX;
+    const D3D11_BUFFER_DESC expected = {sizeof(T) * N, D3D11_USAGE_DYNAMIC, binding, D3D11_CPU_ACCESS_WRITE, 0, 0};
+    desc.update = RenderBuffers::Update::Streaming;
+    DX11Buffers::StreamingBuffer buffer;
+    if (!Check(buffer.Create(device, desc), "Create streaming buffer"))
+        return false;
+
+    std::uint32_t first = unset;
+    if (buffer.Append(context, 0, data.data(), 0, first) != E_INVALIDARG ||
+        first != unset || buffer.WrittenElements() != 0)
+    {
+        std::fprintf(stderr, "%s: empty append changed the buffer state\n", name);
+        return false;
+    }
+    if (!Check(buffer.Append(context, split, data.data(), split * sizeof(T), first), "Initial DISCARD write") ||
+        first != 0 || buffer.WrittenElements() != split ||
+        !Check(buffer.Append(context, count - split, data.data() + split, (count - split) * sizeof(T), first),
+               "Append NO_OVERWRITE write") || first != split || buffer.WrittenElements() != count)
+    {
+        std::fprintf(stderr, "%s: unexpected append range\n", name);
+        return false;
+    }
+
+    first = unset;
+    if (buffer.Append(context, 1, data.data(), sizeof(T), first) != E_INVALIDARG || first != unset ||
+        buffer.Restart(context, 2, data.data(), sizeof(T)) != E_INVALIDARG || buffer.WrittenElements() != count)
+    {
+        std::fprintf(stderr, "%s: rejected write changed the buffer state\n", name);
+        return false;
+    }
+    if (!VerifyBuffer(device, context, *buffer.Get(), expected, data.data(), sizeof(T) * N, name))
+        return false;
+
+    if (!Check(buffer.Restart(context, 2, data.data() + N - 2, 2 * sizeof(T)), "Restart DISCARD write") ||
+        buffer.WrittenElements() != 2 ||
+        !Check(buffer.Append(context, 2, data.data(), 2 * sizeof(T), first), "Append after restart") ||
+        first != 2 || buffer.WrittenElements() != 4)
+    {
+        std::fprintf(stderr, "%s: unexpected write range after restart\n", name);
+        return false;
+    }
+    const std::array<T, 4> restarted = {data[N - 2], data[N - 1], data[0], data[1]};
+    return VerifyBuffer(device, context, *buffer.Get(), expected, restarted.data(), restarted.size() * sizeof(T), name);
+}
+
 bool RunBufferTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
     using namespace RenderBuffers;
@@ -106,18 +160,22 @@ bool RunBufferTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                    static_cast<std::uint32_t>(vertices.size()), sizeof(Vertex), IndexFormat::Absent, layout};
     const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                   static_cast<std::uint32_t>(indices.size()), sizeof(indices[0]), IndexFormat::UInt16, {}};
+    const D3D11_BUFFER_DESC expectedVertex = {static_cast<UINT>(vertexBytes), D3D11_USAGE_IMMUTABLE,
+                                             D3D11_BIND_VERTEX_BUFFER, 0, 0, 0};
+    const D3D11_BUFFER_DESC expectedIndex = {static_cast<UINT>(indexBytes), D3D11_USAGE_IMMUTABLE,
+                                            D3D11_BIND_INDEX_BUFFER, 0, 0, 0};
 
     ComPtr<ID3D11Buffer> vertexBuffer;
     if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices.data(), vertexBytes, vertexBuffer),
                "Create immutable vertex buffer") ||
-        !VerifyBuffer(device, context, *vertexBuffer.Get(), D3D11_BIND_VERTEX_BUFFER,
+        !VerifyBuffer(device, context, *vertexBuffer.Get(), expectedVertex,
                       vertices.data(), vertexBytes, "Vertex buffer"))
         return false;
 
     ComPtr<ID3D11Buffer> indexBuffer;
     if (!Check(DX11Buffers::CreateImmutableBuffer(device, indexDesc, indices.data(), indexBytes, indexBuffer),
                "Create immutable index buffer") ||
-        !VerifyBuffer(device, context, *indexBuffer.Get(), D3D11_BIND_INDEX_BUFFER,
+        !VerifyBuffer(device, context, *indexBuffer.Get(), expectedIndex,
                       indices.data(), indexBytes, "UInt16 index buffer"))
         return false;
 
@@ -149,6 +207,10 @@ bool RunBufferTests(ID3D11Device &device, ID3D11DeviceContext &context)
         return false;
 
     std::puts("Invalid inputs rejected and existing buffer preserved");
+    if (!VerifyStreaming(device, context, vertexDesc, vertices, D3D11_BIND_VERTEX_BUFFER, "Streaming vertex buffer") ||
+        !VerifyStreaming(device, context, indexDesc, indices, D3D11_BIND_INDEX_BUFFER, "Streaming UInt16 index buffer"))
+        return false;
+    std::puts("Streaming append, overflow and restart checks passed");
     return true;
 }
 }
@@ -171,6 +233,6 @@ int main(int argc, char **argv)
         !ReportAdapter(device, warp, level) || !RunBufferTests(*device.Get(), *context.Get()))
         return 1;
 
-    std::puts("DX11 immutable buffer smoke passed");
+    std::puts("DX11 buffer smoke passed");
     return 0;
 }
