@@ -17,13 +17,14 @@ Baseline: main 1ca0688fb2ba8b04f45720f9fc37ad3e952c4061. Issues #53–68. Initia
 |---|---|---|---|---|---|---|
 | INI 01a | Diagnostic stage, severity, record formatting and unit tests | #53 | 1 | 1 | — | Included in combined draft #78; #77 reference |
 | INI 01b.1 | Isolated session collector, counts, sorted records | #53 | 2 | 1 | 01a | Combined draft #78 |
-| INI 01b.2 | Report writer, BIGFile and source metadata, session counters; provenance-aware deduplication | #53 | 2 | 1 | 01b.1,04a | Planned |
+| INI 01b.2 | Report writer, BIGFile and source metadata, session counters; provenance-aware deduplication | #53 | 2 | 1 | 01b.1,04a.2 | Planned |
 | INI 02a | Classify resolution timing and map-repairability per field | #54 | 2 | 1 | — (standalone policy; integrate after 01a) | Draft #129 |
-| INI 04a | Source location, actual BIG/loose VFS provenance and typed reference registration | #56 | 3 | 2 | 01a | Planned |
-| INI 04b | Effective reference tracking, per-field archive provenance, override removal and lifetime | #56 | 3 | 2 | 04a | Planned |
+| INI 04a.1 | Owned source metadata and typed reference observations | #56 | 2 | 1 | 02a | Draft #137 (stacked on #129) |
+| INI 04a.2 | Actual VFS open provenance, INI parser capture, binding registration | #56 | 3 | 2 | 04a.1,01a | Planned |
+| INI 04b | Effective reference tracking, per-field archive provenance, override removal and lifetime | #56 | 3 | 2 | 04a.2 | Planned |
 | INI 05a | Unknown fields and fatal parse diagnostic capture, no behavior change | #57 | 2 | 1 | 01b.2 | Planned |
 | INI 05b | Numeric/duplicate rules with retail compatibility fixtures | #57 | 3 | 2 | 05a | Planned |
-| INI 02b | Startup IIV entry/exit and deferred classification | #54 | 3 | 2 | 01b.2,02a,04a | Planned |
+| INI 02b | Startup IIV entry/exit and deferred classification | #54 | 3 | 2 | 01b.2,02a,04a.2 | Planned |
 | INI 03a | MIV map-load context and lifecycle (A→B→A) | #55 | 3 | 2 | 01b.2,04b | Planned |
 | INI 03b | Effective validation boundary before use/simulation | #55 | 3 | 2 | 02b,03a | Planned |
 | INI 06a | GrantUpgradeCreate and explicit Upgrade references | #58 | 2 | 1 | 02b,03b,04b | Planned |
@@ -47,11 +48,15 @@ Baseline: main 1ca0688fb2ba8b04f45720f9fc37ad3e952c4061. Issues #53–68. Initia
 
 ## Current draft review order
 
-Review #76 as documentation; review 01a and 01b.1 commits within cumulative #78 (now targeting main). #77 remains a component-level reference/fallback, not a separate delivery. #78 includes four original commits and three files; main has advanced 86 commits at audit 669bdff. A repeated GitHub check after retargeting reports mergeable=true; INITest.cpp on main has the same blob SHA as the original merge base. Refresh against current main and inspect the integration before building; no engine hooks are active and no test result is claimed. No automatic merge. INI 02a is independently prepared in draft #129 against main 669bdff: first-pass field matrix and standalone policy/test cases, not integrated. Review in parallel with #78; continue with 04a after agreeing the source/repairability contract.
+Review #76 as documentation; review 01a and 01b.1 commits within cumulative #78 (now targeting main). #77 remains a component-level reference/fallback, not a separate delivery. #78 includes four original commits and three files; main has advanced 86 commits at audit 669bdff. A repeated GitHub check after retargeting reports mergeable=true; INITest.cpp on main has the same blob SHA as the original merge base. Refresh against current main and inspect the integration before building; no engine hooks are active and no test result is claimed. No automatic merge. INI 02a is independently prepared in draft #129 against main 669bdff: first-pass field matrix and standalone policy/test cases, not integrated. Review in parallel with #78; 04a.1 is prepared in draft #137, stacked on #129 to reuse policy types; review the incremental diff and retarget after #129 integration. Actual VFS capture 04a.2 and effective-field tracking 04b remain separate.
 
 ## INI 02a audit gate
 
 See the matrix in draft #129 (docs/ini-reference-resolution-matrix.md). Distinguish actual target-only refresh, explicit source-field reparse/removal, early parse failure and unverified repairability. Unknown coverage is not ERROR or VALID. Upgrade map-definition lifetime/mask cleanup and cached consumer refresh are unresolved; do not assume adding a target repairs a cached null. The standalone policy takes verified facts, never performs lookup or mutates engine state. Four policy tests registered, not executed.
+
+## INI 04a.1 handoff — 2026-11-28
+
+Primary INI, local agent reviews and tests only after owner authorization. Draft #137 adds SourceFile/SourceLocation (BIG/LOOSE/UNKNOWN, actual supplied archive name/path, virtual file, source line and load layer) and caller-owned ReferenceRegistry (raw observations, field/token/binding/timing/requirement/repairability, list index). It deliberately does not resolve names, infer archive origin, deduplicate observations, or compute effective fields. Six new GoogleTest cases registered, not executed. 04a.2 must capture the actual selected VFS file at successful open without changing priority or performing a second lookup; 04b owns inherited/overridden/removed field resolution. 01b.2 consumes the same source metadata in diagnostics, not a second provenance model. Review #129 → #137; #78 remains the separate cumulative diagnostic/session draft. No engine integration or build claim.
 
 ## Review gates
 
