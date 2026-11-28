@@ -15,6 +15,10 @@ cmake --build build-dx11-buffers --config Release --target gfx_dx11_buffer_smoke
 .\build-dx11-buffers\Release\gfx_dx11_buffer_smoke.exe --warp
 ```
 
-Both runs should report feature level 11_0, verify 4,160 vertex bytes and 12 index bytes, reject every invalid request, and exit with code zero. Record actual results per adapter. At this revision the code has been reviewed statically. Win32 compilation and device tests are pending.
+Both runs should report feature level 11_0, verify 4,160 vertex bytes and 12 index bytes, reject every invalid request, and exit with code zero.
 
 The standalone target has no window and is independent of #95's swap-chain smoke. The game, editors, INI, assets, and replay formats keep their existing paths. Streaming, input layout binding, draw calls, and device-loss recovery are separate slices. To roll back this slice, revert the commit that adds the adapter and its standalone test.
+
+## Local validation
+
+Win32 Release was built at `b5b658bb330940d7fe7a5f12a4ecf5558eb29515`. The executable was verified as x86. NVIDIA hardware (vendor `0x10de`, device `0x2c02`) and Microsoft WARP (vendor `0x1414`, device `0x008c`) both passed at feature level 11_0. Both runs verified all 4,172 bytes and all seven invalid requests, including retention of the existing vertex buffer. An unknown command-line option returned exit code 2. The installed mod executable kept the same SHA-256.
