@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "WW3D2/RenderTexture.h"
+#include "WW3D2/ww3dformat.h"
 
 using namespace RenderTextures;
 
