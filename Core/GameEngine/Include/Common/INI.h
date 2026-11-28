@@ -34,6 +34,7 @@
 #include "Common/STLTypedefs.h"
 #include "Common/AsciiString.h"
 #include "Common/GameCommon.h"
+#include "Common/INIValidationSource.h"
 
 //-------------------------------------------------------------------------------------------------
 class INI;
@@ -259,6 +260,9 @@ public:
 	static void parseChallengeModeDefinition( INI* ini );
 
 	AsciiString getFilename() const { return m_filename; }
+	// Opt in before loading. Copy provenance during parsing; it resets on unPrepFile().
+	void setCaptureSource(Bool enabled) { m_captureSource = enabled; }
+	const INIValidation::SourceFile& getSourceFile() const { return m_sourceFile; }
 	INILoadType getLoadType() const { return m_loadType; }
 	UnsignedInt getLineNum() const { return m_lineNum; }
 	Bool isEOF() const { return m_endOfFile; }
@@ -409,6 +413,8 @@ protected:
 	unsigned m_readBufferNext;                ///< next char in read buffer
 	unsigned m_readBufferUsed;                ///< number of bytes in read buffer
 
+	Bool m_captureSource;
+	INIValidation::SourceFile m_sourceFile;
 	AsciiString m_filename;										///< filename of file currently loading
 	INILoadType m_loadType;										///< load type for current file
 	UnsignedInt m_lineNum;										///< current line number that's been read
