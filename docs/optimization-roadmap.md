@@ -39,3 +39,39 @@ Independent code candidates: #110 (LocomotorSet/#38), #108 (TurretAI/#41), #113 
 ## Classification convention
 
 `SIM` identifies the affected simulation subsystem, `Perf`/`Feature` the purpose of the change, `OPT-*` the performance roadmap group, and `ZH` the Zero Hour target scope rather than a thematic category. PR #33 is `[SIM][Feature][ZH]`; it is not part of OPT-E. Preserve independent review and serialization/network/replay compatibility gates. Shared Core changes still require relevant base Generals regression coverage.
+
+## PERF Architect handoff — 2026-11-28
+
+Audited main `669bdff725182da2b279bc8f7787a55ddab2f837`; coordination proposal #135 at `5e17833` is open, not yet integrated. Owner → MAIN → PERF Architect → PERF local agent. This section supersedes outdated planning/status text above; no change to project-wide priorities or other directions' ownership.
+
+**Scope:** measured non-graphics performance improvements preserving gameplay. PERF prepares remote code and static reviews; local agent reviews/adapts and performs builds/tests only with explicit owner authorization. RNG reviews deterministic invariants; SIM reviews mechanic contracts; MAIN resolves cross-direction changes. No automatic merge or closure.
+
+**Status:** #32/#34/#106/#108–114 are ten open implementation/diagnostic drafts, no merge or local review result found in their PR discussions. #104 is planning only. #106, #111, #112 are the combined delivery paths; #108/#109/#110/#113/#114 correspond respectively to #41/#49/#38/#47/#50. Do not apply original and replacement implementation paths together. Preserve original history until owner-approved disposition. OPT-D (#37/#51/#52) is excluded from active work. #33 belongs to SIM, not PERF. #114 remains profiling-only; ask MAIN/GFX to confirm primary ownership of further model-state/render optimization before further changes.
+
+### Integration queue and local-agent handoff
+
+| Wave | Candidate | Gate / scope |
+| --- | --- | --- |
+| 1 | #106, #110, #109 | Individual static review; check override/reset and copy/load lifetime. Locomotor fast paths only; do not introduce query cache without measured need. |
+| 2 | #32, #34 | Independently review; coordinate #33 with SIM. Shared regression fixtures; reconcile #34 against #106 in ThingTemplate before combined build. |
+| 3 | #108, #111 | Review active turret membership and dynamic script command overrides. Reconcile shared AIUpdate.cpp; consult UI on command contracts. |
+| 4 | #112, then #113 | Review stable interface/name membership, mutable module-array access, construction, teardown and save/load. Preserve callback order and test memory overhead; sequential integration. |
+| Diagnostic | #114 | Existing Tracy cache-hit and transition profiling only; coordinate with GFX and #128 timing work, avoid duplicated instrumentation. |
+
+Wave ordering is a proposed PERF review order, not a merge authorization. Parallel static review is allowed; independent patches may share a local build/test session only after owner authorization and compatibility checks, with individual regression attribution and rollback. No combined A/B/C mega-PR.
+
+### Cross-direction overlap audit
+
+Changed-filename intersection of existing PRs (not a textual conflict or runtime compatibility result):
+- #32/#33: WeaponSet.h, WeaponSet.cpp, Object.cpp. SIM owns expansion; retain independent behavior-preserving #32, verify both orders and combined behavior.
+- #32/#112/#113: Object.h/Object.cpp; #33 also touches Object.cpp. Reconcile lifecycle and slot paths, consult SIM/RNG.
+- #34/#106: ThingTemplate.h/.cpp. Review combined copy, inheritance and cache invalidation.
+- #108/#111: AIUpdate.cpp. Independent functions must remain independently reviewable.
+- #112/#113: Object.h/.cpp. Sequential integration; common lifecycle and cache invalidation.
+- #33/#114: W3DModelDraw.cpp. Coordinate SIM/GFX; no backend or feature work by PERF.
+
+INI #59/#61/#62 and #67: coordinate validation and reference-cache contracts, no duplicate implementation. GFX #128: PERF may provide measurement requirements, not own renderer/presentation separation. RNG #131–134: PERF consults on logging overhead and bounded memory, not a second logger. NET consult for network/replay regression testing.
+
+**Remote next work:** static audit of candidate diffs against current main, pairwise shared-function review, cache lifecycle/invalidation and memory-cost inventory, preparation of deterministic comparison and profiling test matrix. Fix verified defects in existing PERF branches rather than creating duplicate delivery PRs; coordinate with MAIN where contracts cross directions. Do not expand unmeasured caches or new optimization backlog while existing candidates await baseline evidence.
+
+**Local gates:** owner-authorized builds, stock ZH and Invasion Panel, shared Core/base Generals and World Builder where relevant, map overrides and reset, save/load, golden replay per-tick CRC/RNG and multiplayer, matched CPU timing and memory baseline. No new build, compile, package, engine change or measured speedup claimed in this coordination update.
