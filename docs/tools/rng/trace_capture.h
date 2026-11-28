@@ -11,7 +11,20 @@ namespace RngTrace {
 typedef unsigned int Word;
 typedef char Require32BitWord[(UINT_MAX == 0xffffffffU && CHAR_BIT == 8) ? 1 : -1];
 enum { RecordBytes = 48, Basic = 1, Rng = 2, RngEvent = 1, CrcEvent = 2, SeedEvent = 3 };
-enum { Unchanged = 1, Consumed = 2, RealBits = 4, Cumulative = 8, NoFrame = 16 };
+enum { Unchanged = 1, Consumed = 2, RealBits = 4, Cumulative = 8, NoFrame = 16,
+       HashBefore = 32, HashAfter = 64 };
+// Diagnostic FNV-1a over six little-endian words, never the engine's CRC.
+inline Word seedHash(const Word (&words)[6]) {
+    Word hash = 2166136261U;
+    for (unsigned i = 0; i < 6; ++i) {
+        Word word = words[i];
+        for (unsigned j = 0; j < 4; ++j) {
+            hash = (hash ^ (word & 255U)) * 16777619U;
+            word >>= 8;
+        }
+    }
+    return hash;
+}
 inline void putWord(unsigned char* out, Word n) {
     for (unsigned i = 0; i < 4; ++i) { out[i] = (unsigned char)(n & 255U); n >>= 8; }
 }
