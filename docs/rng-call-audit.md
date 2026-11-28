@@ -1,0 +1,39 @@
+# RNG call audit — continuation of #2
+
+Static source review against main 669bdff725182da2b279bc8f7787a55ddab2f837; ZH focus. Not a full call graph or asset inventory. Links use the pinned baseline. No sequence or INI edits. Object INI may be split across files/overrides; physical file and concrete entity names must be resolved from effective stock + Invasion data (not available to this audit). Entries below identify parser entity/field and runtime condition, not proof of a specific mod instance.
+
+Source prefix ZH = GeneralsMD/Code/GameEngine/Source/GameLogic/Object/. Core RNG = Core/GameEngine/Source/Common/RandomValue.cpp. All logic calls share the six-word logic state unless noted.
+
+| Entity / logical INI | Fields | Call and condition | Classification |
+| --- | --- | --- | --- |
+| Weapon (Weapon.ini/overrides) | DelayBetweenShots | Weapon.cpp:503–510; only when parsed min != max | Already skips fixed delay; do not optimize twice |
+| Weapon | ScatterRadius, ScatterRadiusVsInfantry | Weapon.cpp:980–1006; positive general radius or positive infantry radius with infantry victim; radius and angle | Real gameplay, not optional |
+| Weapon | ScatterTarget, ScatterTargetScalar | Weapon.cpp:2702–2727; nonempty unused scatter vector, swap/pop after selection | Singleton integer candidate; scalar affects result, not call count |
+| Object / SlowDeathBehavior | SinkDelay, SinkDelayVariance, DestructionDelay, DestructionDelayVariance | Behavior/SlowDeathBehavior.cpp:239–259; non-instant/non-hulk-override branch; 3 integer draws including derived midpoint | Zero variance & derived singleton candidates, version gate |
+| Object / SlowDeathBehavior | FlingForce, FlingForceVariance, FlingPitch, FlingPitchVariance | Behavior/SlowDeathBehavior.cpp:190–193, 265+; positive force branch | Real range/angle; equal real ranges already skip |
+| Object / SlowDeathBehavior | FX, OCL, Weapon phase entries | Behavior/SlowDeathBehavior.cpp:331–373; each nonempty phase list draws independently | Singleton integer candidate; OCL/Weapon may be authoritative |
+| Object / SlowDeathBehavior | ProbabilityModifier, ModifierBonusPerOverkillPercent | Behavior/SlowDeathBehavior.cpp:473–521; applicable modules, weighted total then roll 1..total | Weight=1 total is fixed; one applicable module with larger weight still consumes state; verify invalid weights and semantics |
+| Object / OCLUpdate | MinDelay, MaxDelay, FactionTriggered | Update/OCLUpdate.cpp:89–97, 152–187, 231–254; schedule/reset and periodic creation | Fixed integer candidate; owner and timer changes influence number of draws |
+| Object / LifetimeUpdate | min/max lifetime (verify parser spelling), script hulk lifetime override | Update/LifetimeUpdate.cpp:43–79; constructor or setLifetimeRange; minimum result clamped to 1 | Fixed integer candidate; even hulk override calls RNG |
+| Object / BoneFXUpdate | logic/client random delays, bone-index selection (exact field map pending) | Update/BoneFXUpdate.cpp:140–267, 355–478 | Logic delay/selection separate from client delay; audit side effects before changing |
+| CrateData / CreateCrateDie | creation probability, weighted crate entries | Die/CreateCrateDie.cpp:129–181,235–237; probability test, weighted pick, successful creation orientation | Probability boundaries and missing total weight matter; not safe singleton assumption |
+| ObjectCreationList / DeliverPayload | WeaponErrorRadius, DelayDeliveryMax | ObjectCreationList.cpp:352–355,389–390,538–539; delivery scatter and delay branches | Real simulation; fixed delay candidate only after branch audit |
+| ObjectCreationList / GenericObjectCreationNugget | MinForceMagnitude, MaxForceMagnitude, MinForcePitch, MaxForcePitch, SpinRate | ObjectCreationList.cpp:589–592,634–636,832–839; force/spin | Real ranges, preserve physics; client-only status unproven |
+| ObjectCreationList / GenericObjectCreationNugget | MinHealth, MaxHealth; animation selection | ObjectCreationList.cpp:960–962,995–997; animation set and health on creation | Integer singleton candidate; health simulation |
+| ObjectCreationList / GenericObjectCreationNugget | Disposition, DispositionIntensity, YawRate, RollRate, PitchRate | ObjectCreationList.cpp:1082–1222,823–832; disposition branches | Orientation/physics, preserve |
+| ObjectCreationList | object-name list; SpreadFormation, MinDistanceAFormation, MinDistanceBFormation | ObjectCreationList.cpp:1345–1346,1392–1394; random name and formation radius | Integer singleton candidate; formation real |
+
+## Non-INI inputs / call-count modifiers
+- Retail flag: Core RNG lines 267–378. Integer lo==hi advances in retail, non-retail returns early. Real fixed/reversed bounds already early-return. Unchanged delegates in retail; non-retail copies seed. Reversed/overflow integer bounds are separate correctness problems, not fixed-range optimization. No global flag flip.
+- SlowDeathBehavior:239–259 uses TheGameLODManager->getSlowDeathScale(), hasNonLodEffects() and hulk script override before drawing. High-priority SIM/GFX/RNG review: if LOD varies between peers, the instant-delete or time-scale branch may influence authoritative state/draw count. Source establishes dependency, **not** observed mismatch or proof that MP uses different scales. Trace same death under different graphics settings and verify LOD policy in MP; do not move to client RNG blindly.
+- Weapon.cpp:2680–2735 checks ready/ammo, client Drawable barrel count and scatter list depletion; changes to firing cadence/target/branch influence draw ordering. Drawable dependency needs SIM/GFX review, not unilateral change.
+- OCLUpdate.cpp:152–187 ownership/faction-trigger transitions and timer scheduling affect draws; script reset at 231. LifetimeUpdate:43–79 hulk lifetime override and externally set range. Crate onDie applicability and object creation success change count.
+- GameLogic.cpp:706–795 lobby random sides and colors: seed-dependent warmup, retry loop for colors, slot order, pool size; 1313–1314 start-position resolution follows. Owned by #4/NET for shared start contract. Do not optimize as ordinary gameplay calls.
+- Core ChallengeGenerals.h: getRandomTauntSound uses C rand()%3; distinct from game logic RNG, classify callers and any feedback before making assumptions.
+- Audit outstanding: script RNG/conditions, AI, logical audio, FX and all indirect wrappers (GameLogicRandomVariable, virtual RNG adapters), all seed resets, direct rand/srand and iteration/timing influences, base Generals shared consumers. Code search returned no matches despite known calls, so direct file evidence only; local full-tree search required.
+- Suggested local inventory: rg -n 'GameLogicRandomValue|GetGameLogicRandom|GameLogicRandomVariable|LogicRandomValueClass|GetRandomValue(Int|Real)|InitRandom|rand\\(|srand\\(' Core Generals GeneralsMD, then resolve wrappers/callers and parser fields; review each result, include macro/conditional branches. Export source+line, entity, physical resolved INI, field, condition, stream, count, result usage, version gate. Use INI validator provenance if available, not a new parser.
+
+## Priority candidates (no edits)
+1. Zero-variance/fixed int in Lifetime, OCL, SlowDeath timings; phase lists of size 1; scatter list last item. Need per-site call frequencies and golden trace. A saved draw changes every later authoritative draw in retail, even if the immediate output is identical.
+2. Weighted choices (SlowDeath, crates): prove probability/side effects and invalid inputs before proposing skip. Real equal ranges are not an optimization target already.
+3. Investigate LOD/client dependencies before altering RNG streams; tests for mass deaths, artillery, OCL, scripts, graphics/audio settings. #131 baseline before any semantics patch; explicitly version new sequence. No performance estimate or desync reduction claim without evidence.
