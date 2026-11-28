@@ -9,7 +9,10 @@ set(wwvegas "${CMAKE_CURRENT_SOURCE_DIR}/../../Core/Libraries/Source/WWVegas")
 add_executable(gfx_dx11_buffer_smoke
     smoke.cpp
     IndexedDrawSmoke.cpp
+    TextureUploadSmoke.cpp
+    "${wwvegas}/WW3D2/RenderTexture.cpp"
     "${wwvegas}/WW3D2/Backend/DX11ImmutableBuffer.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11ImmutableTexture.cpp"
     "${wwvegas}/WW3D2/Backend/DX11InputLayout.cpp"
     "${wwvegas}/WW3D2/Backend/DX11StreamingBuffer.cpp"
 )

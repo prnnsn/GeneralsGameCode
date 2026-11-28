@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "TextureUploadSmoke.h"
+
+#include "WW3D2/Backend/DX11ImmutableTexture.h"
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+using Microsoft::WRL::ComPtr;
+using DX11Textures::MipSource;
+using RenderTextures::Texture2DDesc;
+
+struct Image
+{
+    UINT width;
+    UINT height;
+    UINT pitch;
+    std::vector<unsigned char> pixels;
+
+    MipSource Source() const
+    {
+        return {pixels.data(), pitch, static_cast<std::uint32_t>(pixels.size())};
+    }
+};
+
+Image MakeImage(UINT width, UINT height, UINT pitch, unsigned seed)
+{
+    // Deliberately omit trailing padding after the final row.
+    Image image = {width, height, pitch, std::vector<unsigned char>((height - 1) * pitch + width * 4, 0xcc)};
+    for (UINT y = 0; y < height; ++y)
+    {
+        for (UINT x = 0; x < width; ++x)
+        {
+            auto *pixel = image.pixels.data() + y * pitch + x * 4;
+            pixel[0] = static_cast<unsigned char>(seed + x * 3 + y * 7);
+            pixel[1] = static_cast<unsigned char>(seed + x * 11 + y * 13 + 19);
+            pixel[2] = static_cast<unsigned char>(seed + x * 17 + y * 23 + 37);
+            pixel[3] = static_cast<unsigned char>(seed + x * 29 + y * 31 + 61);
+        }
+    }
+    return image;
+}
+
+bool Check(HRESULT result, const char *operation)
+{
+    if (SUCCEEDED(result))
+        return true;
+    std::fprintf(stderr, "%s failed: 0x%08lx\n", operation, static_cast<unsigned long>(result));
+    return false;
+}
+
+template <std::size_t N>
+bool VerifyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Texture2D &texture,
+                   const std::array<Image, N> &images, const char *name)
+{
+    D3D11_TEXTURE2D_DESC native = {};
+    texture.GetDesc(&native);
+    if (native.Width != images[0].width || native.Height != images[0].height || native.MipLevels != N ||
+        native.ArraySize != 1 || native.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
+        native.SampleDesc.Count != 1 || native.SampleDesc.Quality != 0 || native.Usage != D3D11_USAGE_IMMUTABLE ||
+        native.BindFlags != D3D11_BIND_SHADER_RESOURCE || native.CPUAccessFlags != 0 || native.MiscFlags != 0)
+    {
+        std::fprintf(stderr, "%s: unexpected texture description\n", name);
+        return false;
+    }
+
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (!Check(device.CreateShaderResourceView(&texture, nullptr, view.GetAddressOf()), "Create texture view"))
+        return false;
+    D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc = {};
+    view->GetDesc(&viewDesc);
+    if (viewDesc.Format != native.Format || viewDesc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D ||
+        viewDesc.Texture2D.MostDetailedMip != 0 || viewDesc.Texture2D.MipLevels != native.MipLevels)
+    {
+        std::fprintf(stderr, "%s: unexpected texture view format or mip range\n", name);
+        return false;
+    }
+
+    native.Usage = D3D11_USAGE_STAGING;
+    native.BindFlags = 0;
+    native.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> staging;
+    if (!Check(device.CreateTexture2D(&native, nullptr, staging.GetAddressOf()), "Create staging texture"))
+        return false;
+    context.CopyResource(staging.Get(), &texture);
+    for (UINT level = 0; level < native.MipLevels; ++level)
+    {
+        const auto &image = images[level];
+        const UINT bytes = image.width * 4;
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (!Check(context.Map(staging.Get(), level, D3D11_MAP_READ, 0, &mapped), "Map texture mip"))
+            return false;
+        const auto *pixels = static_cast<const unsigned char *>(mapped.pData);
+        bool matches = pixels && mapped.RowPitch >= bytes;
+        for (UINT y = 0; y < image.height && matches; ++y)
+            matches = std::memcmp(pixels + y * mapped.RowPitch, image.pixels.data() + y * image.pitch, bytes) == 0;
+        context.Unmap(staging.Get(), level);
+        if (!matches)
+        {
+            std::fprintf(stderr, "%s: mip %u readback did not match\n", name, level);
+            return false;
+        }
+        std::printf("%s mip %u: verified %u bytes (source pitch %u, readback pitch %u)\n",
+                    name, level, bytes * image.height, image.pitch, mapped.RowPitch);
+    }
+    return true;
+}
+}
+
+bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    const Texture2DDesc singleDesc = {7, 3, 1, WW3D_FORMAT_A8R8G8B8};
+    const std::array<Image, 1> single = {MakeImage(7, 3, 40, 5)};
+    const auto singleSource = single[0].Source();
+    ComPtr<ID3D11Texture2D> texture;
+    if (!Check(DX11Textures::CreateImmutableTexture2D(device, singleDesc, &singleSource, 1, texture),
+               "Upload single-mip texture") || !VerifyTexture(device, context, *texture.Get(), single, "Single texture"))
+        return false;
+
+    const Texture2DDesc chainDesc = {13, 9, 4, WW3D_FORMAT_A8R8G8B8};
+    const std::array<Image, 4> chain = {
+        MakeImage(13, 9, 68, 13), MakeImage(6, 4, 36, 53), MakeImage(3, 2, 20, 101), MakeImage(1, 1, 8, 151)
+    };
+    const std::array<MipSource, 4> chainSources = {chain[0].Source(), chain[1].Source(), chain[2].Source(), chain[3].Source()};
+    const ComPtr<ID3D11Texture2D> original = texture;
+    const auto rejects = [&](const char *name, const Texture2DDesc &desc, const MipSource *sources, std::size_t count)
+    {
+        if (DX11Textures::CreateImmutableTexture2D(device, desc, sources, count, texture) == E_INVALIDARG &&
+            texture.Get() == original.Get())
+            return true;
+        std::fprintf(stderr, "%s: expected rejection while retaining the texture\n", name);
+        return false;
+    };
+
+    auto empty = chainDesc;
+    empty.mip_levels = 0;
+    auto excessive = chainDesc;
+    excessive.mip_levels = 5;
+    const std::array<MipSource, 5> extraMip = {
+        chainSources[0], chainSources[1], chainSources[2], chainSources[3], chainSources[3]
+    };
+    auto unsupported = singleDesc;
+    unsupported.format = WW3D_FORMAT_DXT1;
+    auto zeroWidth = singleDesc;
+    zeroWidth.width = 0;
+    auto invalidPitch = chainSources;
+    invalidPitch[2].rowPitch = 8;
+    auto missingMip = chainSources;
+    missingMip[3].data = nullptr;
+    auto shortMip = chainSources;
+    --shortMip[3].byteCount;
+    if (!rejects("No source array", chainDesc, nullptr, chainSources.size()) ||
+        !rejects("Missing mip", chainDesc, chainSources.data(), chainSources.size() - 1) ||
+        !rejects("Zero mip count", empty, chainSources.data(), 0) ||
+        !rejects("Mip count beyond full chain", excessive, extraMip.data(), extraMip.size()) ||
+        !rejects("Unsupported format", unsupported, &singleSource, 1) ||
+        !rejects("Zero width", zeroWidth, &singleSource, 1) ||
+        !rejects("Short row pitch", chainDesc, invalidPitch.data(), invalidPitch.size()) ||
+        !rejects("Null source bytes", chainDesc, missingMip.data(), missingMip.size()) ||
+        !rejects("Missing final byte", chainDesc, shortMip.data(), shortMip.size()))
+        return false;
+    std::puts("Invalid texture uploads rejected and existing texture preserved");
+
+    return Check(DX11Textures::CreateImmutableTexture2D(device, chainDesc, chainSources.data(), chainSources.size(),
+                                                       texture), "Upload NPOT mip chain") &&
+           VerifyTexture(device, context, *texture.Get(), chain, "Mip chain");
+}
