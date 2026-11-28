@@ -2,6 +2,8 @@
 
 First 2D upload slice under #125. The adapter reuses the checked mip and row-span rules from `RenderTexture`. It maps legacy A8R8G8B8 to native B8G8R8A8_UNORM, preserving the bytes and alpha. It validates every supplied mip before calling the driver and replaces the caller's texture only after successful allocation. Source rows may be padded, and the last row needs only its pixel bytes.
 
+The adapter lives in `DX11Texture2D` after the [dynamic texture follow-up](gfx-13c2e-dx11-dynamic-texture.md).
+
 `SurfaceFormat.h` holds the existing format enums, alpha query and uncompressed byte-size table without DX8 header dependencies. The original `Get_Bytes_Per_Pixel` entry point and its invalid-format assertion remain available.
 
 ## Verify and roll back
