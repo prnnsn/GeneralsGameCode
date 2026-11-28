@@ -11,3 +11,7 @@ A separate test draws the original streamed geometry into the left viewport, res
 From the repository root, use the standalone Win32 Release commands in [13c.2a](gfx-13c2a-dx11-immutable-buffers.md). Run the resulting executable on hardware and with `--warp`. The target now links the Windows SDK shader compiler. Compare the pixel checks, both sets of nonzero offsets, range rejections, and the existing buffer upload results.
 
 Revert this slice to restore the buffer-only smoke. This work leaves the shipping renderer, editor targets, assets and replay formats on their existing paths. A general vertex declaration and the game's shader migration remain later work.
+
+## Local validation
+
+Win32 Release at `9ccde8e6a031ed985adb32c22ecb3b5bd9d3dde2` passed on NVIDIA hardware (vendor `0x10de`, device `0x2c02`) and Microsoft WARP at feature level 11_0. Both runs checked the center and corner pixels, each zero-offset decoy, rejected draws outside the uploaded range, and the two queued draws on either side of DISCARD. The existing immutable and streaming upload cases also passed. The installed game executable kept the same SHA-256.
