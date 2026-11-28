@@ -4,6 +4,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md).
 The following project-owner-approved planning rule applies to graphics (GFX)
 work in this fork. It does not replace upstream contribution policies.
 
+## Cross-direction coordination
+
+For the owner-approved direction hierarchy, primary ownership, shared contracts,
+review gates and internal handoffs, read [MAIN coordination](docs/main-architect-coordination.md).
+Keep work within the assigned direction; coordinate cross-direction changes through MAIN.
+The existing GFX priority and upstream contribution policies remain in force.
+
 ## GFX priority: DX11 first
 
 See [the GFX roadmap](docs/gfx-roadmap.md) for stage dependencies and review gates.
