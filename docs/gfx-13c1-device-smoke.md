@@ -25,3 +25,13 @@ Run with `--failures` in addition to ordinary hardware/WARP runs (e.g. `gfx_dx11
 ## Local review follow-up
 
 Each normal pass and each fresh device created after an injected failure require at least one `Present` result of `S_OK`. An occluded attempt can verify readback, but a series of only occluded attempts leaves presentation unverified. When the debug layer is active, teardown reports live objects to the debugger after releasing the views, swap chain, and context. Inspect that output separately from the smoke executable's exit code.
+
+## Local Windows validation
+
+Win32 Release built the standalone `gfx_dx11_smoke` target at `417e0695a47b14b407baf436dac4e12fc5365efa`. The executable was verified as x86. NVIDIA hardware (vendor `0x10de`, device `0x2c02`) and Microsoft WARP (vendor `0x1414`, device `0x008c`) selected feature level `11_0`.
+
+- Ordinary runs passed on NVIDIA and WARP. Every presentation completed without reporting occlusion. Back-buffer dimensions, depth/stencil creation, readback, minimize/restore, and repeated device creation were verified by the test.
+- Both `--failures` runs reached all five injection points and verified a fresh device and presentation after each one.
+- Both `--debug --failures` runs reported that the debug layer was unavailable, then passed with the ordinary runtime. Live-object reporting and real driver/device-removal failures remain unverified.
+
+The game executable was unchanged. To roll back the local test follow-up, rebuild the standalone target at `1aa823d69bc4bb71f1c2fe7b98ecac3020617325`.
