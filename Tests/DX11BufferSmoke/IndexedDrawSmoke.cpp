@@ -728,6 +728,105 @@ bool VerifyStencilComposite(ID3D11DeviceContext &context, DX11States::Cache &sta
     return true;
 }
 
+bool VerifyScreenSpace(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                       const DX11Targets::TargetSet &targets, ID3D11Texture2D &staging)
+{
+    struct ScreenVertex
+    {
+        float xyzrhw[4];
+        std::uint32_t color;
+    };
+    constexpr std::uint32_t color = 0xb325a6ebu;
+    const ScreenVertex vertices[] = {
+        {{9.25f, 7.25f, 0.625f, 1.0f}, color}, {{15.25f, 7.25f, 0.625f, 0.5f}, color},
+        {{9.25f, 13.25f, 0.625f, 0.5f}, color}, {{15.25f, 13.25f, 0.625f, 2.0f}, color}
+    };
+    const std::uint16_t indices[] = {0, 1, 2, 2, 1, 3};
+    const VertexLayout layout = {sizeof(ScreenVertex), 2, {
+        {Semantic::TransformedPosition, 0, ElementType::Float4, offsetof(ScreenVertex, xyzrhw)},
+        {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(ScreenVertex, color)}
+    }};
+    const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                                   4, sizeof(ScreenVertex), IndexFormat::Absent, layout};
+    const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                                  6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    ComPtr<ID3D11Buffer> vb;
+    ComPtr<ID3D11Buffer> ib;
+    if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices, sizeof(vertices), vb), "Create XYZRHW buffer") ||
+        !Check(DX11Buffers::CreateImmutableBuffer(device, indexDesc, indices, sizeof(indices), ib), "Create XYZRHW indices"))
+        return false;
+
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11VertexShader> shader;
+    ComPtr<ID3D11InputLayout> input;
+    if (!CompileShader("TransformScreenDiffuse", "vs_5_0", code) ||
+        !Check(DX11Input::CreateTransformedPositionDiffuseLayout(device, layout, code->GetBufferPointer(),
+               code->GetBufferSize(), input), "Create XYZRHW input layout") ||
+        !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                         shader.GetAddressOf()), "Create XYZRHW vertex shader"))
+        return false;
+    const auto checked = input;
+    auto xyz = layout;
+    xyz.attributes[0].semantic = Semantic::Position;
+    xyz.attributes[0].type = ElementType::Float3;
+    if (DX11Input::CreateTransformedPositionDiffuseLayout(device, xyz, code->GetBufferPointer(),
+        code->GetBufferSize(), input) != E_INVALIDARG || input.Get() != checked.Get())
+        return false;
+
+    auto viewport = targets.viewport;
+    viewport.MinDepth = 0.25f;
+    viewport.MaxDepth = 0.75f;
+    const DX11FixedFunction::ScreenSpaceConstants screen = {
+        {viewport.TopLeftX, viewport.TopLeftY}, {1.0f / viewport.Width, 1.0f / viewport.Height},
+        viewport.MinDepth, 1.0f / (viewport.MaxDepth - viewport.MinDepth), {}
+    };
+    D3D11_BUFFER_DESC constantsDesc = {};
+    constantsDesc.ByteWidth = sizeof(screen);
+    constantsDesc.Usage = D3D11_USAGE_IMMUTABLE;
+    constantsDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    const D3D11_SUBRESOURCE_DATA data = {&screen, 0, 0};
+    ComPtr<ID3D11Buffer> constants;
+    DX11States::DepthStencil depth;
+    depth.depthWrite = false;
+    depth.depthCompare = Renderer::Compare::Equal;
+    ComPtr<ID3D11DepthStencilState> equal;
+    if (!Check(device.CreateBuffer(&constantsDesc, &data, constants.GetAddressOf()), "Create XYZRHW viewport constants") ||
+        !Check(states.Get(depth, equal), "Create XYZRHW depth state"))
+        return false;
+
+    context.RSSetViewports(1, &viewport);
+    context.VSSetShader(shader.Get(), nullptr, 0);
+    auto *screenSlot = constants.Get();
+    context.VSSetConstantBuffers(4, 1, &screenSlot);
+    context.IASetInputLayout(input.Get());
+    const UINT stride = sizeof(ScreenVertex);
+    const UINT offset = 0;
+    auto *stream = vb.Get();
+    context.IASetVertexBuffers(0, 1, &stream, &stride, &offset);
+    context.IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R16_UINT, 0);
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    context.OMSetDepthStencilState(equal.Get(), 0);
+
+    const std::array<unsigned char, 4> bgra = {0xeb, 0xa6, 0x25, 0xb3};
+    const float clear[] = {0, 0, 0, 1};
+    auto *rtv = targets.rtv.Get();
+    for (const float z : {0.5f, 0.625f})
+    {
+        context.ClearRenderTargetView(rtv, clear);
+        context.ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH, z, 0);
+        context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
+        context.DrawIndexed(6, 0, 0);
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const auto &expected = z == 0.625f ? bgra : ClearPixel;
+        if (!VerifyTarget(context, *targets.color.Get(), staging,
+                          {{9, 9, ClearPixel}, {10, 9, expected}, {15, 13, expected},
+                           {16, 10, ClearPixel}, {12, 7, ClearPixel}}, "XYZRHW pixel centers and depth"))
+            return false;
+    }
+    std::puts("Transformed XYZRHW coverage, viewport offset and depth verified");
+    return true;
+}
+
 bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
                    const UploadedGeometry &geometry)
 {
@@ -830,7 +929,8 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11State
     }
     context.OMSetRenderTargets(0, nullptr, nullptr);
     std::puts("Depth and masked stencil re-read across passes verified");
-    return VerifyStencilComposite(context, states, targets, *staging.Get(), geometry);
+    return VerifyStencilComposite(context, states, targets, *staging.Get(), geometry) &&
+        VerifyScreenSpace(device, context, states, targets, *staging.Get());
 }
 }
 

@@ -9,7 +9,7 @@ namespace DX11Input
 namespace
 {
 HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout, unsigned uvCount,
-                     bool withNormal,
+                     bool withNormal, bool transformed,
                      const void *shader, std::size_t shaderBytes,
                      Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
@@ -25,8 +25,16 @@ HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &la
         switch (attribute.semantic)
         {
         case RenderBuffers::Semantic::Position:
+            if (transformed)
+                return E_INVALIDARG;
             element.SemanticName = "POSITION";
             element.Format = DXGI_FORMAT_R32G32B32_FLOAT;
+            break;
+        case RenderBuffers::Semantic::TransformedPosition:
+            if (!transformed)
+                return E_INVALIDARG;
+            element.SemanticName = "POSITION";
+            element.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
             break;
         case RenderBuffers::Semantic::Diffuse:
             element.SemanticName = "COLOR";
@@ -64,27 +72,34 @@ HRESULT CreatePositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::V
                                     const void *shader, std::size_t shaderBytes,
                                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 0, false, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 0, false, false, shader, shaderBytes, output);
 }
 
 HRESULT CreatePositionDiffuseUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                       const void *shader, std::size_t shaderBytes,
                                       Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 1, false, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 1, false, false, shader, shaderBytes, output);
 }
 
 HRESULT CreatePositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                        const void *shader, std::size_t shaderBytes,
                                        Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 2, false, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 2, false, false, shader, shaderBytes, output);
 }
 
 HRESULT CreateLitPositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                           const void *shader, std::size_t shaderBytes,
                                           Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 2, true, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 2, true, false, shader, shaderBytes, output);
+}
+
+HRESULT CreateTransformedPositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                                               const void *shader, std::size_t shaderBytes,
+                                               Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 0, false, true, shader, shaderBytes, output);
 }
 }

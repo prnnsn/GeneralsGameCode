@@ -14,6 +14,17 @@ struct alignas(16) TransformConstants
 };
 static_assert(sizeof(TransformConstants) == 192);
 
+// Matches the bound viewport. For a collapsed depth range, use zero scale.
+struct alignas(16) ScreenSpaceConstants
+{
+    float topLeft[2];
+    float inverseSize[2];
+    float minDepth;
+    float inverseDepthRange;
+    float padding[2];
+};
+static_assert(sizeof(ScreenSpaceConstants) == 32);
+
 enum class DetailColor : std::uint32_t
 {
     Keep = 0, Select = 1, Scale = 2, AddSmooth = 3, Add = 4, Subtract = 5, ReverseSubtract = 6,
@@ -111,6 +122,28 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
     result.uv = uv;
     result.detailUV = detailUV;
     result.fog = FogFactor(viewPosition.xyz);
+    return result;
+}
+cbuffer ScreenSpace : register(b4)
+{
+    float2 viewportTopLeft;
+    float2 inverseViewportSize;
+    float viewportMinDepth;
+    float inverseViewportDepthRange;
+};
+VertexOutput TransformScreenDiffuse(float4 xyzrhw : POSITION, float4 diffuse : COLOR0)
+{
+    // DX8 screen coordinates place the pixel center at integer X/Y.
+    // DX11 places it half a pixel from the top-left corner.
+    const float2 fraction = (xyzrhw.xy + 0.5 - viewportTopLeft) * inverseViewportSize;
+    const float depth = (xyzrhw.z - viewportMinDepth) * inverseViewportDepthRange;
+    const float w = rcp(xyzrhw.w);
+    VertexOutput result;
+    result.position = float4((fraction * float2(2.0, -2.0) + float2(-1.0, 1.0)) * w, depth * w, w);
+    result.diffuse = diffuse.bgra;
+    result.uv = 0.0;
+    result.detailUV = 0.0;
+    result.fog = 1.0;
     return result;
 }
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
