@@ -816,6 +816,20 @@ void Renderer::Set_Blend_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHABLENDENABLE,value ? TRUE : FALSE,mode);
 }
+bool Renderer::Supports_Color_Write_Mask()
+{
+    return (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & D3DPMISCCAPS_COLORWRITEENABLE) != 0;
+}
+unsigned Renderer::Get_Color_Write_Mask(unsigned fallback)
+{
+    DWORD mask = fallback;
+    DX8Wrapper::_Get_D3D_Device8()->GetRenderState(D3DRS_COLORWRITEENABLE, &mask);
+    return mask;
+}
+void Renderer::Set_Color_Write_Mask(unsigned value)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE, value);
+}
 void Renderer::Set_Alpha_Test(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHATESTENABLE,value ? TRUE : FALSE,mode);

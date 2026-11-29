@@ -183,6 +183,10 @@ public:
     static void Set_Source_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Destination_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Blend_Enable(bool value, StateWrite mode = StateWrite::Cached);
+    // Bits 0 through 3 control writes to R, G, B and A respectively.
+    static bool Supports_Color_Write_Mask();
+    static unsigned Get_Color_Write_Mask(unsigned fallback);
+    static void Set_Color_Write_Mask(unsigned value);
     static void Set_Alpha_Test(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
