@@ -670,6 +670,35 @@ Bool W3DRadar::canRenderObject( const RadarObject *rObj, const Player *localPlay
 }
 
 //-------------------------------------------------------------------------------------------------
+// TheSuperHackers @info Candidate presentation gate; leave the legacy mutating
+// gate and all of its callers untouched. Safe same-thread phase is a precondition.
+Bool W3DRadar::canRenderObjectReadOnly( const RadarObject *rObj, const Player *localPlayer )
+{
+	if (!rObj || !localPlayer || !TheControlBar || !ThePlayerList)
+		return false;
+
+	const Object *obj = rObj->friend_getObject();
+	if (!obj || obj->isDestroyed() || rObj->isTemporarilyHidden())
+		return false;
+
+	if (!obj->isVisibleThroughShroudForRadar(localPlayer->getPlayerIndex()))
+		return false;
+
+	if (obj->getRadarPriority() == RADAR_PRIORITY_LOCAL_UNIT_ONLY &&
+		obj->getControllingPlayer() != localPlayer &&
+		localPlayer->isPlayerActive())
+		return false;
+
+	if (TheControlBar->getCurrentlyViewedPlayerRelationship(obj->getTeam()) == ENEMIES &&
+		obj->testStatus(OBJECT_STATUS_STEALTHED) &&
+		!obj->testStatus(OBJECT_STATUS_DETECTED) &&
+		!obj->testStatus(OBJECT_STATUS_DISGUISED))
+		return false;
+
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Render an object list into the mapped radar overlay */
 //-------------------------------------------------------------------------------------------------
 void W3DRadar::renderObjectList( const RadarObject *listHead, const RenderTextures::SurfaceWriteView &view )
