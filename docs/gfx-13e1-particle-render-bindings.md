@@ -19,7 +19,12 @@ DX8Wrapper, and sorting submission. This change preserves all of them.
 
 Static validation compares all 20 original binding calls against the
 Renderer callers and verifies the adapter signatures and forwards.
-Build and game validation are pending owner authorization.
+The Win32 Release build at `9e99b2a19` built both games and both
+World Builders. Both test executables passed 294 tests. The owner
+confirmed the particle and trail gameplay check in Contra Invasion 2023
+Online RC on the cumulative DX8 test build with executable SHA-256
+`355EE46869FF5AA66871DBF2BCAD4E180E6373D30CB28E57C29BC1898FA48B85`.
+Editor coverage consists of the two builds.
 
 Use the same battle or replay for the before and after comparison. In
 Contra Invasion 2023 Online RC, order «Пегас» from «Аэродром» as
