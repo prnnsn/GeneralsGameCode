@@ -47,6 +47,26 @@ struct alignas(16) TextureStageConstants
 };
 static_assert(sizeof(TextureStageConstants) == 32);
 
+enum class UVSource : std::uint32_t { StageDefault = 0, UV0 = 1, UV1 = 2 };
+
+struct alignas(16) TextureCoordinateTransform
+{
+    // Rows from the WW3D matrix. UV2 input is (u, v, 1, 0).
+    float u[4] = {};
+    float v[4] = {};
+    UVSource source = UVSource::StageDefault;
+    std::uint32_t enabled = 0;
+    std::uint32_t padding[2] = {};
+};
+static_assert(sizeof(TextureCoordinateTransform) == 48);
+
+struct alignas(16) TextureCoordinateConstants
+{
+    TextureCoordinateTransform primary;
+    TextureCoordinateTransform detail;
+};
+static_assert(sizeof(TextureCoordinateConstants) == 96);
+
 enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
 enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
 struct alignas(16) FogConstants
@@ -93,6 +113,18 @@ cbuffer Fog : register(b2)
     uint fogMode;
     uint fogDistance;
 };
+struct TextureCoordinateTransform
+{
+    float4 u;
+    float4 v;
+    uint source;
+    uint enabled;
+};
+cbuffer TextureCoordinates : register(b5)
+{
+    TextureCoordinateTransform primaryCoordinates;
+    TextureCoordinateTransform detailCoordinates;
+};
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -113,6 +145,13 @@ float4 ApplyFog(float4 color, float factor)
     const float3 target = fogMode == 2 ? 0.0 : (fogMode == 3 ? 1.0 : fogColor.rgb);
     return float4(lerp(target, color.rgb, factor), color.a);
 }
+float2 MapTextureCoordinates(TextureCoordinateTransform mapping, float2 uv0, float2 uv1, float2 stageDefault)
+{
+    const float2 selected = mapping.source == 1 ? uv0 : (mapping.source == 2 ? uv1 : stageDefault);
+    if (!mapping.enabled) return selected;
+    const float4 coordinates = float4(selected, 1.0, 0.0);
+    return float2(dot(mapping.u, coordinates), dot(mapping.v, coordinates));
+}
 VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
                                        float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
 {
@@ -121,8 +160,8 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
     VertexOutput result;
     result.position = mul(projection, viewPosition);
     result.diffuse = diffuse.bgra;
-    result.uv = uv;
-    result.detailUV = detailUV;
+    result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv);
+    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV);
     result.fog = FogFactor(viewPosition.xyz);
     return result;
 }

@@ -62,6 +62,7 @@ struct Pipeline
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11Buffer> transforms;
     ComPtr<ID3D11Buffer> fog;
+    ComPtr<ID3D11Buffer> textureCoordinates;
     ComPtr<ID3D11RasterizerState> rasterizer;
     ComPtr<ID3D11Texture2D> color;
     ComPtr<ID3D11RenderTargetView> target;
@@ -126,6 +127,13 @@ bool CreatePipeline(ID3D11Device &device, DX11States::Cache &states, const Verte
     const D3D11_SUBRESOURCE_DATA fogData = {&noFog, 0, 0};
     constantsDesc.ByteWidth = sizeof(noFog);
     if (!Check(device.CreateBuffer(&constantsDesc, &fogData, pipeline.fog.GetAddressOf()), "Create fog constants"))
+        return false;
+
+    const DX11FixedFunction::TextureCoordinateConstants noTextureTransform = {};
+    const D3D11_SUBRESOURCE_DATA coordinateData = {&noTextureTransform, 0, 0};
+    constantsDesc.ByteWidth = sizeof(noTextureTransform);
+    if (!Check(device.CreateBuffer(&constantsDesc, &coordinateData, pipeline.textureCoordinates.GetAddressOf()),
+               "Create texture coordinate constants"))
         return false;
 
     const void *vertexCode = vertexBytecode->GetBufferPointer();
@@ -549,6 +557,39 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         }
     }
 
+    const TextureStageConstants detailColor = {PrimaryColor::Select, DetailColor::Select, DetailAlpha::Keep,
+                                               AlphaTest::Disabled};
+    const TextureCoordinateConstants remapped = {
+        {{}, {}, UVSource::UV1}, {{}, {}, UVSource::UV0}
+    };
+    const TextureCoordinateConstants transformed = {
+        {{0.5f, 0, 0.5f, 0}, {0, 1, 0, 0}, UVSource::UV0, 1},
+        {{-1, 0, 1, 0}, {0, 1, 0, 0}, UVSource::UV1, 1}
+    };
+    const struct
+    {
+        TextureCoordinateConstants coordinates;
+        std::array<unsigned char, 4> left;
+        std::array<unsigned char, 4> right;
+    } coordinateCases[] = {
+        {remapped, {255, 97, 0, 96}, {100, 64, 255, 95}},
+        {transformed, {255, 97, 0, 96}, {100, 64, 255, 96}}
+    };
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    for (const auto &test : coordinateCases)
+    {
+        context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &test.coordinates, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{12, 21, test.left}, {20, 21, test.right}, {0, 0, ClearPixel}}, "Texture coordinates"))
+            return false;
+    }
+    const TextureCoordinateConstants defaults = {};
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
+
     ComPtr<ID3D11SamplerState> linear;
     auto linearSampler = descSampler;
     linearSampler.min = linearSampler.mag = Renderer::TextureFilter::Linear;
@@ -575,6 +616,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
     std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
+    std::puts("Texture UV source selection and independent affine transforms verified");
     std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
     return true;
 }
@@ -1004,6 +1046,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     auto *fog = pipeline.fog.Get();
     context.VSSetConstantBuffers(2, 1, &fog);
     context.PSSetConstantBuffers(2, 1, &fog);
+    auto *coordinates = pipeline.textureCoordinates.Get();
+    context.VSSetConstantBuffers(5, 1, &coordinates);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
     context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
