@@ -33,7 +33,7 @@ enum class DetailColor : std::uint32_t
 };
 enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
 enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3 };
-enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual60 = 1, LessEqual9F = 2 };
+enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 
 // These values are consumed by the constant buffer in the shader below.
 struct alignas(16) TextureStageConstants
@@ -42,8 +42,10 @@ struct alignas(16) TextureStageConstants
     DetailColor detail;
     DetailAlpha alpha;
     AlphaTest alphaTest;
+    std::uint32_t alphaReference = 0; // Legacy 8-bit alpha reference.
+    std::uint32_t padding[3] = {};
 };
-static_assert(sizeof(TextureStageConstants) == 16);
+static_assert(sizeof(TextureStageConstants) == 32);
 
 enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
 enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
@@ -195,6 +197,7 @@ cbuffer TextureStages : register(b1)
     uint detailMode;
     uint detailAlphaMode;
     uint alphaTestMode;
+    uint alphaReference;
 };
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
@@ -243,8 +246,9 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
         const float4 detail = detailTexture.Sample(detailSampler, input.detailUV);
         current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
     }
-    if (alphaTestMode == 1) clip(current.a - (96.0 / 255.0));
-    if (alphaTestMode == 2) clip((159.0 / 255.0) - current.a);
+    const float reference = (alphaReference & 0xffu) / 255.0;
+    if (alphaTestMode == 1) clip(current.a - reference);
+    if (alphaTestMode == 2) clip(reference - current.a);
     return ApplyFog(current, input.fog);
 }
 )";

@@ -510,12 +510,20 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
          {200, 11, 0, 95}, {0, 194, 0, 96}},
         {{PrimaryColor::Select, DetailColor::ModulateAlphaAddColor, DetailAlpha::Keep, AlphaTest::Disabled},
          {255, 45, 95, 95}, {96, 255, 128, 96}},
-        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Select, AlphaTest::LessEqual9F},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Select, AlphaTest::LessEqual, 0x9f},
          ClearPixel, {0, 255, 128, 159}},
-        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual60},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual, 0x60},
          ClearPixel, {0, 255, 128, 96}},
-        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Scale, AlphaTest::GreaterEqual60},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Scale, AlphaTest::GreaterEqual, 0x60},
          ClearPixel, ClearPixel},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual, 95},
+         {255, 21, 0, 95}, {0, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::LessEqual, 95},
+         {255, 21, 0, 95}, ClearPixel},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual, 255},
+         ClearPixel, ClearPixel},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled, 255},
+         {255, 21, 0, 95}, {0, 255, 128, 96}},
     };
     for (unsigned i = 0; i < std::size(cases); ++i)
     {
@@ -566,6 +574,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     context.PSSetConstantBuffers(1, 1, &buffer);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
+    std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
     std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
     return true;
 }
