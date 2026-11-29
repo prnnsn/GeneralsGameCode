@@ -2,6 +2,7 @@
 
 #include "IndexedDrawSmoke.h"
 
+#include "WW3D2/Backend/DX11FixedFunctionVertex.h"
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
 #include "WW3D2/Backend/DX11RenderTargets.h"
@@ -18,6 +19,7 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 using namespace RenderBuffers;
+using DX11FixedFunction::TransformConstants;
 
 constexpr UINT TargetSize = 32;
 constexpr std::array<unsigned char, 4> ClearPixel = {0, 0, 0, 255};
@@ -31,29 +33,28 @@ struct Vertex
 };
 static_assert(sizeof(Vertex) == 20 && offsetof(Vertex, position) == 4);
 
-constexpr char ShaderSource[] = R"(
-struct Output {
-    float4 position : SV_Position;
-    float4 color : COLOR0;
+constexpr float Identity[4][4] = {
+    {1, 0, 0, 0},
+    {0, 1, 0, 0},
+    {0, 0, 1, 0},
+    {0, 0, 0, 1}
 };
-Output VertexMain(float3 position : POSITION, float4 diffuse : COLOR0)
+
+TransformConstants IdentityTransforms()
 {
-    Output result;
-    result.position = float4(position, 1);
-    result.color = diffuse.bgra;
-    return result;
+    TransformConstants transforms;
+    std::memcpy(transforms.world, Identity, sizeof(Identity));
+    std::memcpy(transforms.view, Identity, sizeof(Identity));
+    std::memcpy(transforms.projection, Identity, sizeof(Identity));
+    return transforms;
 }
-float4 PixelMain(Output input) : SV_Target0
-{
-    return input.color;
-}
-)";
 
 struct Pipeline
 {
     ComPtr<ID3D11VertexShader> vertexShader;
     ComPtr<ID3D11PixelShader> pixelShader;
     ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11Buffer> transforms;
     ComPtr<ID3D11RasterizerState> rasterizer;
     ComPtr<ID3D11Texture2D> color;
     ComPtr<ID3D11RenderTargetView> target;
@@ -86,7 +87,8 @@ bool Check(HRESULT result, const char *operation)
 bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode)
 {
     ComPtr<ID3DBlob> errors;
-    const HRESULT result = D3DCompile(ShaderSource, sizeof(ShaderSource) - 1, "DX11BufferSmoke", nullptr, nullptr,
+    const auto &source = DX11FixedFunction::PositionDiffuseShader;
+    const HRESULT result = D3DCompile(source, sizeof(source) - 1, "DX11FixedFunctionVertex", nullptr, nullptr,
                                       entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
                                       bytecode.GetAddressOf(), errors.GetAddressOf());
     if (errors)
@@ -98,8 +100,18 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 {
     ComPtr<ID3DBlob> vertexBytecode;
     ComPtr<ID3DBlob> pixelBytecode;
-    if (!CompileShader("VertexMain", "vs_5_0", vertexBytecode) ||
-        !CompileShader("PixelMain", "ps_5_0", pixelBytecode))
+    if (!CompileShader("TransformPositionDiffuse", "vs_5_0", vertexBytecode) ||
+        !CompileShader("OutputDiffuse", "ps_5_0", pixelBytecode))
+        return false;
+
+    const auto identity = IdentityTransforms();
+    D3D11_BUFFER_DESC constantsDesc = {};
+    constantsDesc.ByteWidth = sizeof(identity);
+    constantsDesc.Usage = D3D11_USAGE_DEFAULT;
+    constantsDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    const D3D11_SUBRESOURCE_DATA constantsData = {&identity, 0, 0};
+    if (!Check(device.CreateBuffer(&constantsDesc, &constantsData, pipeline.transforms.GetAddressOf()),
+               "Create fixed-function vertex constants"))
         return false;
 
     const void *vertexCode = vertexBytecode->GetBufferPointer();
@@ -233,6 +245,52 @@ bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipelin
         !VerifyPixels(context, pipeline, geometry, offsets, TrianglePixel, name))
         return false;
     std::printf("%s: pixels, nonzero offsets and invalid ranges verified\n", name);
+    return true;
+}
+
+bool VerifyFixedFunctionTransforms(ID3D11DeviceContext &context, const Pipeline &pipeline,
+                                   const UploadedGeometry &geometry)
+{
+    // The camera fixture uses the same right-handed Direct3D depth projection
+    // as CameraClass with near = 1 and far = 5.
+    auto transforms = IdentityTransforms();
+    transforms.world[0][3] = 0.75f;
+    transforms.world[1][3] = 0.5f;
+    transforms.view[0][0] = 2.0f;
+    transforms.view[0][3] = -0.5f;
+    transforms.view[1][1] = 0.5f;
+    transforms.view[1][3] = -0.125f;
+    transforms.projection[0][0] = 0.5f;
+    transforms.projection[1][1] = 1.5f;
+    transforms.projection[2][2] = -1.25f;
+    transforms.projection[2][3] = -1.25f;
+    transforms.projection[3][2] = -1.0f;
+    transforms.projection[3][3] = 0.0f;
+
+    const struct { float z; std::array<unsigned char, 4> rgba; const char *name; } cases[] = {
+        {-2.0f, TrianglePixel, "World/view/projection order"},
+        {-0.5f, ClearPixel, "Near-plane clipping"},
+        {-6.0f, ClearPixel, "Far-plane clipping"}
+    };
+    const D3D11_VIEWPORT viewport = {0, 0, float(TargetSize), float(TargetSize), 0, 1};
+    context.RSSetViewports(1, &viewport);
+    for (const auto &test : cases)
+    {
+        transforms.world[2][3] = test.z;
+        context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &transforms, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        // The visible triangle projects to (14,19), (20,10), (26,19).
+        // (24,18) would also be clear if the world/view order were reversed.
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{20, 15, test.rgba}, {24, 18, test.rgba}, {15, 14, ClearPixel}}, test.name))
+            return false;
+    }
+    const auto identity = IdentityTransforms();
+    context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
+    std::puts("Fixed-function world/view/projection, clip depth and diffuse verified");
     return true;
 }
 
@@ -409,6 +467,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     context.RSSetViewports(1, &viewport);
     context.RSSetState(pipeline.rasterizer.Get());
     context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    auto *constants = pipeline.transforms.Get();
+    context.VSSetConstantBuffers(0, 1, &constants);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
     context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -419,6 +479,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                         streamingVertices.WrittenElements(), streamingIndices.WrittenElements()};
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
+                        VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, immutable);
     context.ClearState();
