@@ -288,7 +288,7 @@ bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
         chainSources[0], chainSources[1], chainSources[2], chainSources[3], chainSources[3]
     };
     auto unsupported = singleDesc;
-    unsupported.format = WW3D_FORMAT_DXT1;
+    unsupported.format = WW3D_FORMAT_P8;
     auto zeroWidth = singleDesc;
     zeroWidth.width = 0;
     auto invalidPitch = chainSources;

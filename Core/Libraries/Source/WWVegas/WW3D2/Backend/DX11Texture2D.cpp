@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "WW3D2/Backend/DX11Texture2D.h"
+#include "WW3D2/Backend/DX11TextureFormat.h"
 
 #include <array>
 #include <cstring>
@@ -12,7 +13,8 @@ namespace
 {
 bool SupportedTexture(const RenderTextures::Texture2DDesc &desc)
 {
-    return desc.format == WW3D_FORMAT_A8R8G8B8 && desc.mip_levels && desc.mip_levels <= D3D11_REQ_MIP_LEVELS &&
+    return NativeTextureFormat(desc.format) != DXGI_FORMAT_UNKNOWN && desc.mip_levels &&
+           desc.mip_levels <= D3D11_REQ_MIP_LEVELS &&
            desc.width <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION && desc.height <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 }
 
@@ -31,7 +33,7 @@ HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2
     native.Height = desc.height;
     native.MipLevels = desc.mip_levels;
     native.ArraySize = 1;
-    native.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    native.Format = NativeTextureFormat(desc.format);
     native.SampleDesc.Count = 1;
     native.Usage = usage;
     native.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -48,7 +50,10 @@ HRESULT CreateInitializedTexture(ID3D11Device &device, const RenderTextures::Tex
                                  const MipSource *sources, std::size_t sourceCount,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
-    if (!SupportedTexture(desc) || !sources || sourceCount != desc.mip_levels)
+    RenderTextures::FormatLayout storage;
+    if (!SupportedTexture(desc) || !sources || sourceCount != desc.mip_levels ||
+        !RenderTextures::TryFormatLayout(desc.format, storage) ||
+        desc.width % storage.block_width || desc.height % storage.block_height)
         return E_INVALIDARG;
 
     std::array<D3D11_SUBRESOURCE_DATA, D3D11_REQ_MIP_LEVELS> initialization = {};
@@ -74,10 +79,29 @@ HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Tex
     return CreateInitializedTexture(device, desc, D3D11_USAGE_IMMUTABLE, sources, sourceCount, output);
 }
 
+HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const unsigned char *payload, std::uint32_t payloadBytes,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    RenderTextures::PackedMipChain chain;
+    if (!payload || !SupportedTexture(desc) || !RenderTextures::TryPackedDDSMips(desc, payloadBytes, chain))
+        return E_INVALIDARG;
+
+    std::array<MipSource, D3D11_REQ_MIP_LEVELS> sources = {};
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        const auto &mip = chain[level];
+        sources[level] = {payload + mip.offset, mip.layout.row_bytes, mip.layout.row_bytes * mip.layout.row_count};
+    }
+    return CreateImmutableTexture2D(device, desc, sources.data(), desc.mip_levels, output);
+}
+
 HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
                                const MipSource *sources, std::size_t sourceCount,
                                Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
+    if (desc.format != WW3D_FORMAT_A8R8G8B8)
+        return E_INVALIDARG;
     return CreateInitializedTexture(device, desc, D3D11_USAGE_DEFAULT, sources, sourceCount, output);
 }
 
@@ -112,7 +136,8 @@ bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &textur
 HRESULT DynamicTexture2D::Create(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, const MipSource &source)
 {
     RenderTextures::MipLayout mip;
-    if (!SupportedTexture(desc) || desc.mip_levels != 1 || !RenderTextures::TryMipLayout(desc, 0, mip) ||
+    if (desc.format != WW3D_FORMAT_A8R8G8B8 || !SupportedTexture(desc) || desc.mip_levels != 1 ||
+        !RenderTextures::TryMipLayout(desc, 0, mip) ||
         !ValidSource(mip, source))
         return E_INVALIDARG;
 

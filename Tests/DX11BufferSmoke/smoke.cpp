@@ -4,6 +4,7 @@
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "IndexedDrawSmoke.h"
 #include "TextureUploadSmoke.h"
+#include "TextureStorageSmoke.h"
 
 #include <array>
 #include <cstddef>
@@ -234,7 +235,8 @@ int main(int argc, char **argv)
                                 &level, context.GetAddressOf()), "Create D3D11 device") ||
         !ReportAdapter(device, warp, level) || !RunBufferTests(*device.Get(), *context.Get()) ||
         !RunIndexedDrawTests(*device.Get(), *context.Get()) ||
-        !RunTextureUploadTests(*device.Get(), *context.Get()))
+        !RunTextureUploadTests(*device.Get(), *context.Get()) ||
+        !RunTextureStorageTests(*device.Get(), *context.Get()))
         return 1;
 
     std::puts("DX11 buffer and texture smoke passed");
