@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "WW3D2/Backend/DX11FixedFunctionStates.h"
+
+#include <cstddef>
+
+namespace DX11States
+{
+namespace
+{
+template <typename Enum, typename Native, std::size_t Size>
+Native Convert(Enum value, const Native (&table)[Size])
+{
+    const auto index = static_cast<std::size_t>(value);
+    return index < Size ? table[index] : Native{};
+}
+
+D3D11_COMPARISON_FUNC Compare(Renderer::Compare value)
+{
+    constexpr D3D11_COMPARISON_FUNC table[] = {
+        D3D11_COMPARISON_NEVER, D3D11_COMPARISON_LESS, D3D11_COMPARISON_EQUAL, D3D11_COMPARISON_LESS_EQUAL,
+        D3D11_COMPARISON_GREATER, D3D11_COMPARISON_NOT_EQUAL, D3D11_COMPARISON_GREATER_EQUAL, D3D11_COMPARISON_ALWAYS
+    };
+    return Convert(value, table);
+}
+
+D3D11_STENCIL_OP Stencil(Renderer::StencilOp value)
+{
+    constexpr D3D11_STENCIL_OP table[] = {
+        D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_ZERO, D3D11_STENCIL_OP_REPLACE, D3D11_STENCIL_OP_INCR_SAT,
+        D3D11_STENCIL_OP_DECR_SAT, D3D11_STENCIL_OP_INVERT, D3D11_STENCIL_OP_INCR, D3D11_STENCIL_OP_DECR
+    };
+    return Convert(value, table);
+}
+
+D3D11_TEXTURE_ADDRESS_MODE Address(Renderer::TextureAddress value)
+{
+    constexpr D3D11_TEXTURE_ADDRESS_MODE table[] = {
+        D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_MIRROR, D3D11_TEXTURE_ADDRESS_CLAMP,
+        D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_MIRROR_ONCE
+    };
+    return Convert(value, table);
+}
+
+struct BlendFactors
+{
+    D3D11_BLEND color;
+    D3D11_BLEND alpha;
+};
+
+BlendFactors Factors(Renderer::BlendFactor value)
+{
+    constexpr BlendFactors table[] = {
+        {D3D11_BLEND_ZERO, D3D11_BLEND_ZERO}, {D3D11_BLEND_ONE, D3D11_BLEND_ONE},
+        {D3D11_BLEND_SRC_COLOR, D3D11_BLEND_SRC_ALPHA}, {D3D11_BLEND_INV_SRC_COLOR, D3D11_BLEND_INV_SRC_ALPHA},
+        {D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_SRC_ALPHA}, {D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA},
+        {D3D11_BLEND_DEST_ALPHA, D3D11_BLEND_DEST_ALPHA}, {D3D11_BLEND_INV_DEST_ALPHA, D3D11_BLEND_INV_DEST_ALPHA},
+        {D3D11_BLEND_DEST_COLOR, D3D11_BLEND_DEST_ALPHA}, {D3D11_BLEND_INV_DEST_COLOR, D3D11_BLEND_INV_DEST_ALPHA},
+        {D3D11_BLEND_SRC_ALPHA_SAT, D3D11_BLEND_ONE}
+    };
+    return Convert(value, table);
+}
+
+template <typename Key, typename State, typename Create>
+HRESULT FindOrCreate(std::map<Key, Microsoft::WRL::ComPtr<State>> &cache, const Key &key,
+                     Microsoft::WRL::ComPtr<State> &result, Create create)
+{
+    auto found = cache.find(key);
+    if (found == cache.end())
+    {
+        Microsoft::WRL::ComPtr<State> state;
+        const HRESULT hr = create(state.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
+        found = cache.emplace(key, state).first;
+    }
+    result = found->second;
+    return S_OK;
+}
+}
+
+HRESULT Cache::Get(const DepthStencil &state, Microsoft::WRL::ComPtr<ID3D11DepthStencilState> &result)
+{
+    return FindOrCreate(depthStencil_, state, result, [&](ID3D11DepthStencilState **out)
+    {
+        D3D11_DEPTH_STENCIL_DESC desc = {};
+        desc.DepthEnable = state.depthTest;
+        desc.DepthWriteMask = state.depthWrite ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
+        desc.DepthFunc = Compare(state.depthCompare);
+        desc.StencilEnable = state.stencilTest;
+        desc.StencilReadMask = state.stencilReadMask;
+        desc.StencilWriteMask = state.stencilWriteMask;
+        desc.FrontFace = {Stencil(state.stencilFail), Stencil(state.stencilDepthFail), Stencil(state.stencilPass),
+                          Compare(state.stencilCompare)};
+        desc.BackFace = desc.FrontFace;
+        if (!desc.DepthFunc || !desc.FrontFace.StencilFailOp || !desc.FrontFace.StencilDepthFailOp ||
+            !desc.FrontFace.StencilPassOp || !desc.FrontFace.StencilFunc)
+            return E_INVALIDARG;
+        return device_->CreateDepthStencilState(&desc, out);
+    });
+}
+
+HRESULT Cache::Get(Renderer::Cull cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result)
+{
+    return FindOrCreate(rasterizer_, cull, result, [&](ID3D11RasterizerState **out)
+    {
+        constexpr D3D11_CULL_MODE table[] = {D3D11_CULL_NONE, D3D11_CULL_BACK, D3D11_CULL_BACK};
+        D3D11_RASTERIZER_DESC desc = {};
+        desc.FillMode = D3D11_FILL_SOLID;
+        desc.CullMode = Convert(cull, table);
+        if (!desc.CullMode)
+            return E_INVALIDARG;
+        desc.FrontCounterClockwise = cull == Renderer::Cull::Clockwise;
+        desc.DepthClipEnable = TRUE;
+        return device_->CreateRasterizerState(&desc, out);
+    });
+}
+
+HRESULT Cache::Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> &result)
+{
+    return FindOrCreate(blend_, state, result, [&](ID3D11BlendState **out)
+    {
+        const auto source = Factors(state.source);
+        const auto dest = Factors(state.destination);
+        if (!source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat)
+            return E_INVALIDARG;
+        D3D11_BLEND_DESC desc = {};
+        desc.RenderTarget[0] = {state.enabled, source.color, dest.color, D3D11_BLEND_OP_ADD, source.alpha,
+                                dest.alpha, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
+        return device_->CreateBlendState(&desc, out);
+    });
+}
+
+HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result)
+{
+    using Filter = Renderer::TextureFilter;
+    return FindOrCreate(sampler_, state, result, [&](ID3D11SamplerState **out)
+    {
+        D3D11_SAMPLER_DESC desc = {};
+        desc.AddressU = Address(state.u);
+        desc.AddressV = Address(state.v);
+        desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        if (!desc.AddressU || !desc.AddressV || state.maxAnisotropy < 1 ||
+            state.maxAnisotropy > D3D11_MAX_MAXANISOTROPY ||
+            (state.mip != Filter::None && state.mip != Filter::Point && state.mip != Filter::Linear))
+            return E_INVALIDARG;
+
+        if (state.min == Filter::Anisotropic && state.mag == Filter::Anisotropic && state.mip == Filter::Linear)
+        {
+            desc.Filter = D3D11_FILTER_ANISOTROPIC;
+            desc.MaxAnisotropy = state.maxAnisotropy;
+        }
+        else
+        {
+            if ((state.min != Filter::Point && state.min != Filter::Linear) ||
+                (state.mag != Filter::Point && state.mag != Filter::Linear))
+                return E_INVALIDARG;
+            desc.Filter = D3D11_ENCODE_BASIC_FILTER(state.min == Filter::Linear, state.mag == Filter::Linear,
+                                                   state.mip == Filter::Linear, D3D11_FILTER_REDUCTION_TYPE_STANDARD);
+            desc.MaxAnisotropy = 1;
+        }
+        desc.MaxLOD = state.mip == Filter::None ? 0.0f : D3D11_FLOAT32_MAX;
+        desc.BorderColor[0] = ((state.borderArgb >> 16) & 0xffu) / 255.0f;
+        desc.BorderColor[1] = ((state.borderArgb >> 8) & 0xffu) / 255.0f;
+        desc.BorderColor[2] = (state.borderArgb & 0xffu) / 255.0f;
+        desc.BorderColor[3] = (state.borderArgb >> 24) / 255.0f;
+        return device_->CreateSamplerState(&desc, out);
+    });
+}
+}

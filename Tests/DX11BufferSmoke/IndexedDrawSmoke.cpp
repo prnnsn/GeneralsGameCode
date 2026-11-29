@@ -2,6 +2,7 @@
 
 #include "IndexedDrawSmoke.h"
 
+#include "WW3D2/Backend/DX11FixedFunctionStates.h"
 #include "WW3D2/Backend/DX11FixedFunctionVertex.h"
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
@@ -103,7 +104,7 @@ bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &byt
     return Check(result, entry);
 }
 
-bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &pipeline)
+bool CreatePipeline(ID3D11Device &device, DX11States::Cache &states, const VertexLayout &layout, Pipeline &pipeline)
 {
     ComPtr<ID3DBlob> vertexBytecode;
     ComPtr<ID3DBlob> pixelBytecode;
@@ -147,11 +148,7 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
         return false;
     }
 
-    D3D11_RASTERIZER_DESC rasterizer = {};
-    rasterizer.FillMode = D3D11_FILL_SOLID;
-    rasterizer.CullMode = D3D11_CULL_NONE;
-    rasterizer.DepthClipEnable = TRUE;
-    if (!Check(device.CreateRasterizerState(&rasterizer, pipeline.rasterizer.GetAddressOf()), "Create rasterizer"))
+    if (!Check(states.Get(Renderer::Cull::None, pipeline.rasterizer), "Create rasterizer"))
         return false;
 
     D3D11_TEXTURE2D_DESC texture = {};
@@ -228,7 +225,8 @@ bool VerifyTarget(ID3D11DeviceContext &context, ID3D11Texture2D &color, ID3D11Te
 }
 
 bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const UploadedGeometry &geometry,
-                  const DrawOffsets &offsets, const std::array<unsigned char, 4> &center, const char *name)
+                  const DrawOffsets &offsets, const std::array<unsigned char, 4> &center, const char *name,
+                  int tolerance = 0)
 {
     BindClearedTarget(context, pipeline);
     const bool submitted = Submit(context, geometry, offsets);
@@ -239,7 +237,7 @@ bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const 
         return false;
     }
     return VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
-                        {{TargetSize / 2, TargetSize / 2, center}, {0, 0, ClearPixel}}, name);
+                        {{TargetSize / 2, TargetSize / 2, center, tolerance}, {0, 0, ClearPixel}}, name);
 }
 
 bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipeline,
@@ -430,8 +428,8 @@ bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pi
     return true;
 }
 
-bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
-                        const UploadedGeometry &geometry)
+bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                        const Pipeline &pipeline, const UploadedGeometry &geometry)
 {
     using namespace DX11FixedFunction;
     const unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
@@ -449,14 +447,10 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, con
         !Check(device.CreateShaderResourceView(detail.Get(), nullptr, detailView.GetAddressOf()), "Create detail view"))
         return false;
 
-    D3D11_SAMPLER_DESC descSampler = {};
-    descSampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-    descSampler.AddressU = descSampler.AddressV = descSampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-    descSampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
-    descSampler.MaxAnisotropy = 1;
-    descSampler.MaxLOD = D3D11_FLOAT32_MAX;
+    DX11States::Sampler descSampler;
+    descSampler.u = descSampler.v = Renderer::TextureAddress::Clamp;
     ComPtr<ID3D11SamplerState> sampler;
-    if (!Check(device.CreateSamplerState(&descSampler, sampler.GetAddressOf()), "Create point sampler"))
+    if (!Check(states.Get(descSampler, sampler), "Create point sampler"))
         return false;
 
     ID3D11ShaderResourceView *views[] = {view.Get(), detailView.Get()};
@@ -546,6 +540,24 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, con
             return false;
         }
     }
+
+    ComPtr<ID3D11SamplerState> linear;
+    auto linearSampler = descSampler;
+    linearSampler.min = linearSampler.mag = Renderer::TextureFilter::Linear;
+    if (!Check(states.Get(linearSampler, linear), "Create linear sampler") || linear.Get() == sampler.Get())
+        return false;
+    auto *linearState = linear.Get();
+    context.PSSetSamplers(0, 1, &linearState);
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[0].constants, 0, 0);
+    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
+        return false;
+
+    auto unsupported = linearSampler;
+    unsupported.min = Renderer::TextureFilter::Anisotropic;
+    if (states.Get(unsupported, linear) != E_INVALIDARG || linear.Get() != linearState ||
+        !Check(states.Get(descSampler, linear), "Retrieve point sampler") || linear.Get() != sampler.Get())
+        return false;
+
     ID3D11ShaderResourceView *nullViews[2] = {};
     ID3D11SamplerState *nullSamplers[2] = {};
     context.PSSetShaderResources(0, 2, nullViews);
@@ -554,6 +566,44 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, con
     context.PSSetConstantBuffers(1, 1, &buffer);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
+    std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
+    return true;
+}
+
+bool VerifyRasterizerAndBlend(ID3D11DeviceContext &context, DX11States::Cache &states, const Pipeline &pipeline,
+                              const UploadedGeometry &geometry)
+{
+    using Cull = Renderer::Cull;
+    ComPtr<ID3D11RasterizerState> cull;
+    if (!Check(states.Get(Cull::Clockwise, cull), "Create clockwise cull state"))
+        return false;
+    context.RSSetState(cull.Get());
+    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, ClearPixel, "Cull clockwise triangle") ||
+        !Check(states.Get(Cull::CounterClockwise, cull), "Create counterclockwise cull state"))
+        return false;
+    context.RSSetState(cull.Get());
+    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, TrianglePixel, "Keep clockwise triangle"))
+        return false;
+    context.RSSetState(pipeline.rasterizer.Get());
+
+    using Factor = Renderer::BlendFactor;
+    const DX11States::Blend blend = {true, Factor::SrcColor, Factor::InvSrcColor};
+    ComPtr<ID3D11BlendState> state;
+    if (!Check(states.Get(blend, state), "Create color-factor blend state"))
+        return false;
+    context.OMSetBlendState(state.Get(), nullptr, 0xffffffffu);
+    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, {5, 108, 217, 202}, "Blend color and alpha", 1))
+        return false;
+
+    auto disabled = blend;
+    disabled.enabled = false;
+    if (!Check(states.Get(disabled, state), "Create disabled blend state"))
+        return false;
+    context.OMSetBlendState(state.Get(), nullptr, 0xffffffffu);
+    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, TrianglePixel, "Blend disabled"))
+        return false;
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    std::puts("Clockwise/counterclockwise culling and RGBA color-factor blending verified");
     return true;
 }
 
@@ -606,7 +656,8 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
     return true;
 }
 
-bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const UploadedGeometry &geometry)
+bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                   const UploadedGeometry &geometry)
 {
     const RenderTargets::ColorDesc color = {TargetSize, TargetSize, WW3D_FORMAT_A8R8G8B8, 1};
     const RenderTargets::DepthDesc depth = {TargetSize, TargetSize, WW3D_ZFORMAT_D24S8, 1};
@@ -625,15 +676,13 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
         targets.rtv.Get() != original.Get())
         return false;
 
-    D3D11_DEPTH_STENCIL_DESC state = {};
-    state.DepthEnable = state.StencilEnable = TRUE;
-    state.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-    state.DepthFunc = D3D11_COMPARISON_LESS;
-    state.StencilReadMask = state.StencilWriteMask = 0xff;
-    state.FrontFace = {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_EQUAL};
-    state.BackFace = state.FrontFace;
+    DX11States::DepthStencil state;
+    state.depthWrite = false;
+    state.depthCompare = Renderer::Compare::Less;
+    state.stencilTest = true;
+    state.stencilCompare = Renderer::Compare::Equal;
     ComPtr<ID3D11DepthStencilState> depthState;
-    if (!Check(device.CreateDepthStencilState(&state, depthState.GetAddressOf()), "Create depth/stencil test state"))
+    if (!Check(states.Get(state, depthState), "Create depth/stencil test state"))
         return false;
 
     D3D11_TEXTURE2D_DESC desc = {};
@@ -673,6 +722,42 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
         return false;
     std::puts("Tightly packed render-target preview pixels verified");
     std::puts("Color target, depth, stencil and viewport verified");
+
+    auto write = state;
+    write.depthWrite = true;
+    write.stencilCompare = Renderer::Compare::Always;
+    write.stencilWriteMask = 0x0f;
+    write.stencilPass = Renderer::StencilOp::Replace;
+    auto read = state;
+    read.depthCompare = Renderer::Compare::Equal;
+    ComPtr<ID3D11DepthStencilState> writeState;
+    ComPtr<ID3D11DepthStencilState> readState;
+    if (!Check(states.Get(write, writeState), "Create depth/stencil write state") ||
+        !Check(states.Get(read, readState), "Create depth/stencil read state"))
+        return false;
+
+    const float clear[] = {0, 0, 0, 1};
+    auto *rtv = targets.rtv.Get();
+    context.ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0xa0);
+    context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
+    context.OMSetDepthStencilState(writeState.Get(), 0x0b);
+    if (!Submit(context, geometry, {3, 3}))
+        return false;
+    // Preserve the depth/stencil from the write pass while clearing the color.
+    for (const UINT reference : {0x0bu, 0xabu})
+    {
+        context.ClearRenderTargetView(rtv, clear);
+        context.OMSetDepthStencilState(readState.Get(), reference);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const auto &expected = reference == 0xab ? center : ClearPixel;
+        if (!submitted || !VerifyTarget(context, *targets.color.Get(), *staging.Get(),
+                                        {{16, 16, expected}, {0, 0, ClearPixel}}, "Depth and masked stencil write"))
+            return false;
+        context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
+    }
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    std::puts("Depth and masked stencil re-read across passes verified");
     return true;
 }
 }
@@ -698,8 +783,9 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                    6, sizeof(Vertex), IndexFormat::Absent, layout};
     const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                   6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    DX11States::Cache states(device);
     Pipeline pipeline;
-    if (!CreatePipeline(device, layout, pipeline))
+    if (!CreatePipeline(device, states, layout, pipeline))
         return false;
 
     ComPtr<ID3D11Buffer> vertexBuffer;
@@ -750,9 +836,10 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
                         VerifyFog(context, pipeline, immutable) &&
                         VerifyLighting(device, context, pipeline, layout, immutable) &&
-                        VerifyTextureStages(device, context, pipeline, immutable) &&
+                        VerifyTextureStages(device, context, states, pipeline, immutable) &&
+                        VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
-                        VerifyTargets(device, context, immutable);
+                        VerifyTargets(device, context, states, immutable);
     context.ClearState();
     return passed;
 }
