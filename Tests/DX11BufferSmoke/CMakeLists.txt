@@ -17,6 +17,7 @@ add_executable(gfx_dx11_buffer_smoke
     "${wwvegas}/WW3D2/Backend/DX11TextureSubresources.cpp"
     "${wwvegas}/WW3D2/Backend/DX11InputLayout.cpp"
     "${wwvegas}/WW3D2/Backend/DX11RenderTargets.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11SurfaceReadback.cpp"
     "${wwvegas}/WW3D2/Backend/DX11StreamingBuffer.cpp"
 )
 target_compile_features(gfx_dx11_buffer_smoke PRIVATE cxx_std_17)

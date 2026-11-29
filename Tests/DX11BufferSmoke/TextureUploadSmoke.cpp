@@ -3,6 +3,7 @@
 #include "TextureUploadSmoke.h"
 
 #include "WW3D2/Backend/DX11Texture2D.h"
+#include "WW3D2/Backend/DX11SurfaceReadback.h"
 
 #include <array>
 #include <cstdio>
@@ -250,6 +251,19 @@ bool VerifyRegionUpdates(ID3D11Device &device, ID3D11DeviceContext &context, ID3
     ApplyExpectedRegion(expected[1], lowerRegion, lowerPatch);
     if (!VerifyTexture(device, context, *texture.Get(), expected, "Texture after region updates", D3D11_USAGE_DEFAULT))
         return false;
+    DX11Textures::SurfacePixels crop;
+    if (!Check(DX11Textures::ReadSurfaceRegion(context, *texture.Get(), 1, {2, 1, 3, 3}, crop), "Read cropped mip") ||
+        crop.width != 3 || crop.height != 3 || crop.rowPitch != 12 || crop.bytes.size() != 36)
+        return false;
+    for (UINT y = 0; y < crop.height; ++y)
+        if (std::memcmp(crop.bytes.data() + y * crop.rowPitch,
+                        expected[1].pixels.data() + (y + 1) * expected[1].pitch + 8, crop.rowPitch) != 0)
+            return false;
+    const auto original = crop.bytes;
+    if (DX11Textures::ReadSurfaceRegion(context, *texture.Get(), 1, {2, 1, 4, 3}, crop) != E_INVALIDARG ||
+        crop.width != 3 || crop.height != 3 || crop.rowPitch != 12 || crop.bytes != original)
+        return false;
+    std::puts("Checked surface crop and invalid readback preservation verified");
     std::puts("Texture region updates and unchanged surrounding pixels and mips verified");
     return true;
 }
