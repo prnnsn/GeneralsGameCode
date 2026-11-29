@@ -32,8 +32,10 @@ struct Vertex
     float position[3];
     std::uint32_t padding;
     float uv[2];
+    float detailUV[2];
 };
-static_assert(sizeof(Vertex) == 28 && offsetof(Vertex, position) == 4 && offsetof(Vertex, uv) == 20);
+static_assert(sizeof(Vertex) == 36 && offsetof(Vertex, position) == 4 &&
+              offsetof(Vertex, uv) == 20 && offsetof(Vertex, detailUV) == 28);
 
 constexpr float Identity[4][4] = {
     {1, 0, 0, 0},
@@ -76,6 +78,7 @@ struct ExpectedPixel
     UINT x;
     UINT y;
     std::array<unsigned char, 4> rgba;
+    int tolerance = 0;
 };
 
 bool Check(HRESULT result, const char *operation)
@@ -118,7 +121,7 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 
     const void *vertexCode = vertexBytecode->GetBufferPointer();
     const auto vertexCodeBytes = vertexBytecode->GetBufferSize();
-    if (!Check(DX11Input::CreatePositionDiffuseUVLayout(device, layout, vertexCode, vertexCodeBytes, pipeline.layout),
+    if (!Check(DX11Input::CreatePositionDiffuseUV2Layout(device, layout, vertexCode, vertexCodeBytes, pipeline.layout),
                "Create POSITION/COLOR/TEXCOORD input layout") ||
         !Check(device.CreateVertexShader(vertexCode, vertexCodeBytes, nullptr, pipeline.vertexShader.GetAddressOf()),
                "Create vertex shader") ||
@@ -128,8 +131,8 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 
     const ComPtr<ID3D11InputLayout> original = pipeline.layout;
     auto unsupported = layout;
-    unsupported.attributes[2].semantic_index = 1;
-    if (DX11Input::CreatePositionDiffuseUVLayout(device, unsupported, vertexCode, vertexCodeBytes, pipeline.layout) !=
+    unsupported.attributes[3].semantic_index = 2;
+    if (DX11Input::CreatePositionDiffuseUV2Layout(device, unsupported, vertexCode, vertexCodeBytes, pipeline.layout) !=
         E_INVALIDARG || pipeline.layout.Get() != original.Get())
     {
         std::fputs("Unsupported input layout replaced the valid layout\n", stderr);
@@ -198,7 +201,13 @@ bool VerifyTarget(ID3D11DeviceContext &context, ID3D11Texture2D &color, ID3D11Te
         for (const auto &pixel : expected)
         {
             const auto *actual = pixels + pixel.y * data.RowPitch + pixel.x * 4;
-            if (std::memcmp(actual, pixel.rgba.data(), pixel.rgba.size()) == 0)
+            bool same = true;
+            for (unsigned channel = 0; channel < pixel.rgba.size(); ++channel)
+            {
+                const int delta = int(actual[channel]) - int(pixel.rgba[channel]);
+                same &= delta >= -pixel.tolerance && delta <= pixel.tolerance;
+            }
+            if (same)
                 continue;
             std::fprintf(stderr, "%s: unexpected RGBA %u,%u,%u,%u at (%u,%u)\n", name,
                          unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]),
@@ -296,16 +305,23 @@ bool VerifyFixedFunctionTransforms(ID3D11DeviceContext &context, const Pipeline 
     return true;
 }
 
-bool VerifyTextureStage(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
+bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
                         const UploadedGeometry &geometry)
 {
+    using namespace DX11FixedFunction;
     const unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
+    const unsigned char detailTexels[] = {0, 97, 255, 159, 255, 64, 100, 160};
     const RenderTextures::Texture2DDesc desc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
     const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11ShaderResourceView> view;
+    ComPtr<ID3D11Texture2D> detail;
+    ComPtr<ID3D11ShaderResourceView> detailView;
+    const DX11Textures::MipSource detailSource = {detailTexels, sizeof(detailTexels), sizeof(detailTexels)};
     if (!Check(DX11Textures::CreateImmutableTexture2D(device, desc, &source, 1, texture), "Create stage zero texture") ||
-        !Check(device.CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()), "Create stage zero view"))
+        !Check(device.CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()), "Create stage zero view") ||
+        !Check(DX11Textures::CreateImmutableTexture2D(device, desc, &detailSource, 1, detail), "Create detail texture") ||
+        !Check(device.CreateShaderResourceView(detail.Get(), nullptr, detailView.GetAddressOf()), "Create detail view"))
         return false;
 
     D3D11_SAMPLER_DESC descSampler = {};
@@ -318,43 +334,96 @@ bool VerifyTextureStage(ID3D11Device &device, ID3D11DeviceContext &context, cons
     if (!Check(device.CreateSamplerState(&descSampler, sampler.GetAddressOf()), "Create point sampler"))
         return false;
 
-    auto *srv = view.Get();
-    auto *point = sampler.Get();
-    context.PSSetShaderResources(0, 1, &srv);
-    context.PSSetSamplers(0, 1, &point);
+    ID3D11ShaderResourceView *views[] = {view.Get(), detailView.Get()};
+    ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get()};
+    context.PSSetShaderResources(0, 2, views);
+    context.PSSetSamplers(0, 2, samplers);
+    D3D11_BUFFER_DESC constantsDesc = {};
+    constantsDesc.ByteWidth = sizeof(TextureStageConstants);
+    constantsDesc.Usage = D3D11_USAGE_DEFAULT;
+    constantsDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    ComPtr<ID3D11Buffer> constants;
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11PixelShader> shader;
+    if (!Check(device.CreateBuffer(&constantsDesc, nullptr, constants.GetAddressOf()), "Create stage constants") ||
+        !CompileShader("OutputTextureStages", "ps_5_0", code) ||
+        !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                        shader.GetAddressOf()), "Create texture stage shader"))
+        return false;
+    auto *buffer = constants.Get();
+    context.PSSetConstantBuffers(1, 1, &buffer);
+    context.PSSetShader(shader.Get(), nullptr, 0);
     const struct
     {
-        const char *entry;
+        TextureStageConstants constants;
         std::array<unsigned char, 4> left;
         std::array<unsigned char, 4> right;
     } cases[] = {
-        {"OutputDecal", {255, 21, 0, 95}, {0, 255, 128, 96}},
-        {"OutputModulated", {37, 14, 0, 67}, {0, 166, 118, 67}},
-        {"OutputDecalAlphaTest", ClearPixel, {0, 255, 128, 96}}
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled},
+         {255, 21, 0, 95}, {0, 255, 128, 96}},
+        {{PrimaryColor::Scale, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled},
+         {37, 14, 0, 67}, {0, 166, 118, 67}},
+        {{PrimaryColor::Add, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled},
+         {255, 187, 235, 67}, {37, 255, 255, 67}},
+        {{PrimaryColor::Scale2X, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled},
+         {74, 27, 0, 67}, {0, 255, 236, 67}},
+        {{PrimaryColor::Scale, DetailColor::Select, DetailAlpha::Keep, AlphaTest::Disabled},
+         {100, 64, 255, 67}, {255, 97, 0, 67}},
+        {{PrimaryColor::Select, DetailColor::Scale, DetailAlpha::Scale, AlphaTest::Disabled},
+         {100, 5, 0, 60}, {0, 97, 0, 60}},
+        {{PrimaryColor::Select, DetailColor::AddSmooth, DetailAlpha::AddSmooth, AlphaTest::Disabled},
+         {255, 80, 255, 195}, {255, 255, 128, 195}},
+        {{PrimaryColor::Select, DetailColor::Add, DetailAlpha::Keep, AlphaTest::Disabled},
+         {255, 85, 255, 95}, {255, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Subtract, DetailAlpha::Keep, AlphaTest::Disabled},
+         {0, 43, 255, 95}, {255, 0, 0, 96}},
+        {{PrimaryColor::Select, DetailColor::ReverseSubtract, DetailAlpha::Keep, AlphaTest::Disabled},
+         {155, 0, 0, 95}, {0, 158, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::BlendTextureAlpha, DetailAlpha::Keep, AlphaTest::Disabled},
+         {158, 48, 160, 95}, {159, 156, 48, 96}},
+        {{PrimaryColor::Select, DetailColor::BlendCurrentAlpha, DetailAlpha::Keep, AlphaTest::Disabled},
+         {197, 37, 95, 95}, {96, 196, 80, 96}},
+        {{PrimaryColor::Select, DetailColor::AddSigned, DetailAlpha::Keep, AlphaTest::Disabled},
+         {228, 0, 128, 95}, {128, 225, 1, 96}},
+        {{PrimaryColor::Select, DetailColor::AddSigned2X, DetailAlpha::Keep, AlphaTest::Disabled},
+         {255, 0, 255, 95}, {255, 255, 1, 96}},
+        {{PrimaryColor::Select, DetailColor::Scale2X, DetailAlpha::Keep, AlphaTest::Disabled},
+         {200, 11, 0, 95}, {0, 194, 0, 96}},
+        {{PrimaryColor::Select, DetailColor::ModulateAlphaAddColor, DetailAlpha::Keep, AlphaTest::Disabled},
+         {255, 45, 95, 95}, {96, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Select, AlphaTest::LessEqual9F},
+         ClearPixel, {0, 255, 128, 159}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual60},
+         ClearPixel, {0, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Scale, AlphaTest::GreaterEqual60},
+         ClearPixel, ClearPixel},
     };
-    for (const auto &test : cases)
+    for (unsigned i = 0; i < std::size(cases); ++i)
     {
-        ComPtr<ID3DBlob> code;
-        ComPtr<ID3D11PixelShader> shader;
-        if (!CompileShader(test.entry, "ps_5_0", code) ||
-            !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
-                                            shader.GetAddressOf()), test.entry))
-            return false;
-        context.PSSetShader(shader.Get(), nullptr, 0);
+        const auto &test = cases[i];
+        context.UpdateSubresource(constants.Get(), 0, nullptr, &test.constants, 0, 0);
         BindClearedTarget(context, pipeline);
         const bool submitted = Submit(context, geometry, {3, 3});
         context.OMSetRenderTargets(0, nullptr, nullptr);
+        // Only signed add includes an exact half-byte tie in these fixtures.
+        const int tolerance = test.constants.detail == DetailColor::AddSigned ? 1 : 0;
         if (!submitted ||
             !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
-                          {{12, 21, test.left}, {20, 21, test.right}, {0, 0, ClearPixel}}, test.entry))
+                          {{12, 21, test.left, tolerance}, {20, 21, test.right, tolerance}, {0, 0, ClearPixel}},
+                          "Texture stage"))
+        {
+            std::fprintf(stderr, "Texture stage case %u failed\n", i);
             return false;
+        }
     }
-    srv = nullptr;
-    point = nullptr;
-    context.PSSetShaderResources(0, 1, &srv);
-    context.PSSetSamplers(0, 1, &point);
+    ID3D11ShaderResourceView *nullViews[2] = {};
+    ID3D11SamplerState *nullSamplers[2] = {};
+    context.PSSetShaderResources(0, 2, nullViews);
+    context.PSSetSamplers(0, 2, nullSamplers);
+    buffer = nullptr;
+    context.PSSetConstantBuffers(1, 1, &buffer);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
-    std::puts("Fixed-function stage zero select, modulation and alpha cutoff verified");
+    std::puts("Fixed-function stage zero and detail color/alpha operations verified");
     return true;
 }
 
@@ -380,9 +449,9 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
 
     constexpr std::uint32_t newColor = 0x9dc84117u;
     const Vertex replacement[] = {
-        {newColor, {-0.75f, -0.75f, 0}, 0, {}},
-        {newColor, {0, 0.75f, 0}, 0, {}},
-        {newColor, {0.75f, -0.75f, 0}, 0, {}}
+        {newColor, {-0.75f, -0.75f, 0}, 0, {}, {}},
+        {newColor, {0, 0.75f, 0}, 0, {}, {}},
+        {newColor, {0.75f, -0.75f, 0}, 0, {}, {}}
     };
     const std::uint16_t newIndices[] = {0, 1, 2};
     // No readback or flush between the old draw and the two DISCARD writes.
@@ -481,18 +550,19 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
 bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
     const std::array<Vertex, 6> vertices = {{
-        {0xffff0000u, {0, 0, 0}, 0, {}},
-        {0xffff0000u, {0, 0, 0}, 0, {}},
-        {0xffff0000u, {0, 0, 0}, 0, {}},
-        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0, {0, 0.5f}},
-        {0xb325a6ebu, {0, 0.75f, 0}, 0, {0.5f, 0.5f}},
-        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0, {1, 0.5f}}
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
+        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0, {0, 0.5f}, {1, 0.5f}},
+        {0xb325a6ebu, {0, 0.75f, 0}, 0, {0.5f, 0.5f}, {0.5f, 0.5f}},
+        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0, {1, 0.5f}, {0, 0.5f}}
     }};
     const std::array<std::uint16_t, 6> indices = {0, 0, 0, 0, 1, 2};
-    const VertexLayout layout = {sizeof(Vertex), 3, {
+    const VertexLayout layout = {sizeof(Vertex), 4, {
         {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(Vertex, color)},
         {Semantic::Position, 0, ElementType::Float3, offsetof(Vertex, position)},
-        {Semantic::TexCoord, 0, ElementType::Float2, offsetof(Vertex, uv)}
+        {Semantic::TexCoord, 0, ElementType::Float2, offsetof(Vertex, uv)},
+        {Semantic::TexCoord, 1, ElementType::Float2, offsetof(Vertex, detailUV)}
     }};
     const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                    6, sizeof(Vertex), IndexFormat::Absent, layout};
@@ -545,7 +615,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
-                        VerifyTextureStage(device, context, pipeline, immutable) &&
+                        VerifyTextureStages(device, context, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, immutable);
     context.ClearState();

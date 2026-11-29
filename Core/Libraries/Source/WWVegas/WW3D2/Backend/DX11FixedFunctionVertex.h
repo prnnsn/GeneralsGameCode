@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <cstdint>
 
 namespace DX11FixedFunction
 {
@@ -13,6 +14,26 @@ struct alignas(16) TransformConstants
 };
 static_assert(sizeof(TransformConstants) == 192);
 
+enum class DetailColor : std::uint32_t
+{
+    Keep = 0, Select = 1, Scale = 2, AddSmooth = 3, Add = 4, Subtract = 5, ReverseSubtract = 6,
+    BlendTextureAlpha = 7, BlendCurrentAlpha = 8, AddSigned = 9, AddSigned2X = 10, Scale2X = 11,
+    ModulateAlphaAddColor = 12
+};
+enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
+enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3 };
+enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual60 = 1, LessEqual9F = 2 };
+
+// These values are consumed by the constant buffer in the shader below.
+struct alignas(16) TextureStageConstants
+{
+    PrimaryColor primary;
+    DetailColor detail;
+    DetailAlpha alpha;
+    AlphaTest alphaTest;
+};
+static_assert(sizeof(TextureStageConstants) == 16);
+
 inline constexpr char PositionDiffuseUVShader[] = R"(
 cbuffer Transforms : register(b0)
 {
@@ -25,8 +46,10 @@ struct VertexOutput
     float4 position : SV_Position;
     float4 diffuse : COLOR0;
     float2 uv : TEXCOORD0;
+    float2 detailUV : TEXCOORD1;
 };
-VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
+VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
+                                       float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
 {
     const float4 worldPosition = mul(world, float4(position, 1));
     const float4 viewPosition = mul(view, worldPosition);
@@ -34,6 +57,7 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
     result.position = mul(projection, viewPosition);
     result.diffuse = diffuse.bgra;
     result.uv = uv;
+    result.detailUV = detailUV;
     return result;
 }
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
@@ -43,20 +67,65 @@ float4 OutputDiffuse(VertexOutput input) : SV_Target0
 
 Texture2D<float4> stageZeroTexture : register(t0);
 SamplerState stageZeroSampler : register(s0);
+Texture2D<float4> detailTexture : register(t1);
+SamplerState detailSampler : register(s1);
+cbuffer TextureStages : register(b1)
+{
+    uint primaryMode;
+    uint detailMode;
+    uint detailAlphaMode;
+    uint alphaTestMode;
+};
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
 {
     return stageZeroTexture.Sample(stageZeroSampler, input.uv);
 }
-float4 OutputModulated(VertexOutput input) : SV_Target0
+float3 CombineDetailColor(float4 current, float4 detail)
 {
-    return OutputDecal(input) * input.diffuse;
+    switch (detailMode)
+    {
+    case 1: return detail.rgb;
+    case 2: return detail.rgb * current.rgb;
+    case 3: return detail.rgb + current.rgb * (1.0 - detail.rgb);
+    case 4: return detail.rgb + current.rgb;
+    case 5: return detail.rgb - current.rgb;
+    case 6: return current.rgb - detail.rgb;
+    case 7: return lerp(current.rgb, detail.rgb, detail.a);
+    case 8: return lerp(current.rgb, detail.rgb, current.a);
+    case 9: return detail.rgb + current.rgb - 0.5;
+    case 10: return 2.0 * (detail.rgb + current.rgb - 0.5);
+    case 11: return 2.0 * detail.rgb * current.rgb;
+    case 12: return current.rgb + current.a * detail.rgb;
+    default: return current.rgb;
+    }
 }
-float4 OutputDecalAlphaTest(VertexOutput input) : SV_Target0
+float CombineDetailAlpha(float current, float detail)
 {
-    const float4 color = OutputDecal(input);
-    clip(color.a - (96.0 / 255.0));
-    return color;
+    switch (detailAlphaMode)
+    {
+    case 1: return detail;
+    case 2: return detail * current;
+    case 3: return detail + current * (1.0 - detail);
+    default: return current;
+    }
+}
+float4 OutputTextureStages(VertexOutput input) : SV_Target0
+{
+    const float4 first = OutputDecal(input);
+    float4 current = first;
+    if (primaryMode == 1) current *= input.diffuse;
+    if (primaryMode == 2) current = float4(first.rgb + input.diffuse.rgb, first.a * input.diffuse.a);
+    if (primaryMode == 3) current = float4(2.0 * first.rgb * input.diffuse.rgb, first.a * input.diffuse.a);
+    current = saturate(current);
+    if (detailMode || detailAlphaMode)
+    {
+        const float4 detail = detailTexture.Sample(detailSampler, input.detailUV);
+        current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
+    }
+    if (alphaTestMode == 1) clip(current.a - (96.0 / 255.0));
+    if (alphaTestMode == 2) clip((159.0 / 255.0) - current.a);
+    return current;
 }
 )";
 }
