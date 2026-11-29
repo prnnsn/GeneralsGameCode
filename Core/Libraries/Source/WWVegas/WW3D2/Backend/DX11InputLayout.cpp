@@ -9,13 +9,15 @@ namespace DX11Input
 namespace
 {
 HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout, unsigned uvCount,
+                     bool withNormal,
                      const void *shader, std::size_t shaderBytes,
                      Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    if (!shader || !shaderBytes || layout.count != 2 + uvCount || !RenderBuffers::ValidLayout(layout))
+    if (!shader || !shaderBytes || layout.count != 2 + uvCount + unsigned(withNormal) ||
+        !RenderBuffers::ValidLayout(layout))
         return E_INVALIDARG;
 
-    D3D11_INPUT_ELEMENT_DESC elements[4] = {};
+    D3D11_INPUT_ELEMENT_DESC elements[5] = {};
     for (unsigned i = 0; i < layout.count; ++i)
     {
         const auto &attribute = layout.attributes[i];
@@ -29,6 +31,12 @@ HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &la
         case RenderBuffers::Semantic::Diffuse:
             element.SemanticName = "COLOR";
             element.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            break;
+        case RenderBuffers::Semantic::Normal:
+            if (!withNormal)
+                return E_INVALIDARG;
+            element.SemanticName = "NORMAL";
+            element.Format = DXGI_FORMAT_R32G32B32_FLOAT;
             break;
         case RenderBuffers::Semantic::TexCoord:
             if (attribute.semantic_index >= uvCount || attribute.type != RenderBuffers::ElementType::Float2)
@@ -56,20 +64,27 @@ HRESULT CreatePositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::V
                                     const void *shader, std::size_t shaderBytes,
                                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 0, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 0, false, shader, shaderBytes, output);
 }
 
 HRESULT CreatePositionDiffuseUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                       const void *shader, std::size_t shaderBytes,
                                       Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 1, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 1, false, shader, shaderBytes, output);
 }
 
 HRESULT CreatePositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                        const void *shader, std::size_t shaderBytes,
                                        Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
-    return CreateLayout(device, layout, 2, shader, shaderBytes, output);
+    return CreateLayout(device, layout, 2, false, shader, shaderBytes, output);
+}
+
+HRESULT CreateLitPositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                                          const void *shader, std::size_t shaderBytes,
+                                          Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 2, true, shader, shaderBytes, output);
 }
 }

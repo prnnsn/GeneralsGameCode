@@ -33,9 +33,10 @@ struct Vertex
     std::uint32_t padding;
     float uv[2];
     float detailUV[2];
+    float normal[3];
 };
-static_assert(sizeof(Vertex) == 36 && offsetof(Vertex, position) == 4 &&
-              offsetof(Vertex, uv) == 20 && offsetof(Vertex, detailUV) == 28);
+static_assert(sizeof(Vertex) == 48 && offsetof(Vertex, position) == 4 &&
+              offsetof(Vertex, uv) == 20 && offsetof(Vertex, detailUV) == 28 && offsetof(Vertex, normal) == 36);
 
 constexpr float Identity[4][4] = {
     {1, 0, 0, 0},
@@ -360,6 +361,75 @@ bool VerifyFog(ID3D11DeviceContext &context, const Pipeline &pipeline, const Upl
     return true;
 }
 
+bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
+                    const VertexLayout &baseLayout, const UploadedGeometry &geometry)
+{
+    auto layout = baseLayout;
+    layout.attributes[layout.count++] = {Semantic::Normal, 0, ElementType::Float3, offsetof(Vertex, normal)};
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11InputLayout> input;
+    ComPtr<ID3D11VertexShader> shader;
+    if (!CompileShader("TransformLitPositionDiffuseUV", "vs_5_0", code) ||
+        !Check(DX11Input::CreateLitPositionDiffuseUV2Layout(device, layout, code->GetBufferPointer(),
+                                                            code->GetBufferSize(), input), "Create NORMAL layout") ||
+        !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                          shader.GetAddressOf()), "Create lit vertex shader"))
+        return false;
+
+    DX11FixedFunction::LightingConstants light = {
+        {{0, 0, 1, 0}, {0, 1, 0, 0}, {-1, 0, 0, 0}},
+        {0.5f, 0.5f, 0.5f, 0.75f}, {0.5f, 0.5f, 0.5f, 0},
+        {0.25f, 0.25f, 0.25f, 0}, {0.0625f, 0, 0.125f, 0},
+        {{{1, 0, 0, 0}, {0.5f, 0.25f, 0.125f, 0}},
+         {{1, 0, 0, 0}, {0.125f, 0.125f, 0.25f, 0}},
+         {{-1, 0, 0, 0}, {0.25f, 0, 0.25f, 0}}},
+        1, 0, {}
+    };
+    D3D11_BUFFER_DESC desc = {};
+    desc.ByteWidth = sizeof(light);
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    ComPtr<ID3D11Buffer> constants;
+    if (!Check(device.CreateBuffer(&desc, nullptr, constants.GetAddressOf()), "Create lighting constants"))
+        return false;
+    auto *buffer = constants.Get();
+    context.VSSetConstantBuffers(3, 1, &buffer);
+    context.VSSetShader(shader.Get(), nullptr, 0);
+    context.IASetInputLayout(input.Get());
+    const struct
+    {
+        float normalDirection;
+        unsigned normalize, useVertex;
+        std::array<unsigned char, 4> color;
+        const char *name;
+    } cases[] = {
+        {1, 1, 0, {128, 80, 112, 191}, "Normalized material lighting"},
+        {1, 0, 0, {207, 128, 159, 191}, "Non-normalized material lighting"},
+        {-1, 1, 0, {80, 32, 96, 191}, "Opposing light directions"},
+        {1, 1, 1, {71, 94, 152, 179}, "Vertex diffuse and alpha"}
+    };
+    for (const auto &test : cases)
+    {
+        light.normalToView[0][2] = test.normalDirection;
+        light.normalizeNormals = test.normalize;
+        light.useVertexDiffuse = test.useVertex;
+        context.UpdateSubresource(constants.Get(), 0, nullptr, &light, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{16, 16, test.color, 1}, {0, 0, ClearPixel}}, test.name))
+            return false;
+    }
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    buffer = nullptr;
+    context.VSSetConstantBuffers(3, 1, &buffer);
+    std::puts("Fixed-function directional lighting, normals and material sources verified");
+    return true;
+}
+
 bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
                         const UploadedGeometry &geometry)
 {
@@ -509,9 +579,9 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
 
     constexpr std::uint32_t newColor = 0x9dc84117u;
     const Vertex replacement[] = {
-        {newColor, {-0.75f, -0.75f, 0}, 0, {}, {}},
-        {newColor, {0, 0.75f, 0}, 0, {}, {}},
-        {newColor, {0.75f, -0.75f, 0}, 0, {}, {}}
+        {newColor, {-0.75f, -0.75f, 0}, 0, {}, {}, {}},
+        {newColor, {0, 0.75f, 0}, 0, {}, {}, {}},
+        {newColor, {0.75f, -0.75f, 0}, 0, {}, {}, {}}
     };
     const std::uint16_t newIndices[] = {0, 1, 2};
     // No readback or flush between the old draw and the two DISCARD writes.
@@ -610,12 +680,12 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
 bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
     const std::array<Vertex, 6> vertices = {{
-        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
-        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
-        {0xffff0000u, {0, 0, 0}, 0, {}, {}},
-        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0, {0, 0.5f}, {1, 0.5f}},
-        {0xb325a6ebu, {0, 0.75f, 0}, 0, {0.5f, 0.5f}, {0.5f, 0.5f}},
-        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0, {1, 0.5f}, {0, 0.5f}}
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
+        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0, {0, 0.5f}, {1, 0.5f}, {0, 0, 2}},
+        {0xb325a6ebu, {0, 0.75f, 0}, 0, {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 0, 2}},
+        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0, {1, 0.5f}, {0, 0.5f}, {0, 0, 2}}
     }};
     const std::array<std::uint16_t, 6> indices = {0, 0, 0, 0, 1, 2};
     const VertexLayout layout = {sizeof(Vertex), 4, {
@@ -679,6 +749,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
                         VerifyFog(context, pipeline, immutable) &&
+                        VerifyLighting(device, context, pipeline, layout, immutable) &&
                         VerifyTextureStages(device, context, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, immutable);
