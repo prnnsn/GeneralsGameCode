@@ -21,10 +21,14 @@ Static validation compares all 20 original binding calls against the
 Renderer callers and verifies the adapter signatures and forwards.
 Build and game validation are pending owner authorization.
 
-Use the same battle or replay before and after the change. Watch smoke
-and explosions overlap and pass behind units. Check particle texture,
-opacity and draw order with the camera moving. Inspect a colored
-particle streak and a segmented trail, including their appearance
-against both light and dark terrain. Where available, include an effect
-that uses the volume particle path. Use the World Builder particle
-preview as a separate check of shared renderer paths.
+Use the same battle or replay for the before and after comparison. In
+Contra Invasion 2023 Online RC, order «Пегас» from «Аэродром» as
+«США - Кибернетические Системы». Check its wingtip trails during flight
+and the brief flash at the impact of its ground attack. The mod defines
+these as the `JetContrail` streak and `BombTruckDefaultLenzFlare`
+volume particle in `WeaponFX_TomahawkMissileDetonation`.
+
+Watch smoke and explosions overlap and pass behind units. Check
+textures, opacity and draw order while moving the camera. For the
+segmented-line path, compare a scene with an existing segmented trail.
+Editor runtime coverage belongs to the separate 13e.1 editor checks.
