@@ -367,21 +367,34 @@ bool VerifyFog(ID3D11DeviceContext &context, const Pipeline &pipeline, const Upl
     return true;
 }
 
-bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
-                    const VertexLayout &baseLayout, const UploadedGeometry &geometry)
+struct LitPipeline
+{
+    ComPtr<ID3D11InputLayout> input;
+    ComPtr<ID3D11VertexShader> shader;
+    ComPtr<ID3D11Buffer> constants;
+};
+
+bool CreateLitPipeline(ID3D11Device &device, const VertexLayout &baseLayout, LitPipeline &lit)
 {
     auto layout = baseLayout;
     layout.attributes[layout.count++] = {Semantic::Normal, 0, ElementType::Float3, offsetof(Vertex, normal)};
     ComPtr<ID3DBlob> code;
-    ComPtr<ID3D11InputLayout> input;
-    ComPtr<ID3D11VertexShader> shader;
     if (!CompileShader("TransformLitPositionDiffuseUV", "vs_5_0", code) ||
         !Check(DX11Input::CreateLitPositionDiffuseUV2Layout(device, layout, code->GetBufferPointer(),
-                                                            code->GetBufferSize(), input), "Create NORMAL layout") ||
+                                                            code->GetBufferSize(), lit.input), "Create NORMAL layout") ||
         !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
-                                          shader.GetAddressOf()), "Create lit vertex shader"))
+                                          lit.shader.GetAddressOf()), "Create lit vertex shader"))
         return false;
+    D3D11_BUFFER_DESC desc = {};
+    desc.ByteWidth = sizeof(DX11FixedFunction::LightingConstants);
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    return Check(device.CreateBuffer(&desc, nullptr, lit.constants.GetAddressOf()), "Create lighting constants");
+}
 
+bool VerifyLighting(ID3D11DeviceContext &context, const Pipeline &pipeline, const LitPipeline &lit,
+                    const UploadedGeometry &geometry)
+{
     DX11FixedFunction::LightingConstants light = {
         {{0, 0, 1, 0}, {0, 1, 0, 0}, {-1, 0, 0, 0}},
         {0.5f, 0.5f, 0.5f, 0.75f}, {0.5f, 0.5f, 0.5f, 0},
@@ -389,19 +402,12 @@ bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pi
         {{{1, 0, 0, 0}, {0.5f, 0.25f, 0.125f, 0}},
          {{1, 0, 0, 0}, {0.125f, 0.125f, 0.25f, 0}},
          {{-1, 0, 0, 0}, {0.25f, 0, 0.25f, 0}}},
-        1, 0, {}
+        1, 0
     };
-    D3D11_BUFFER_DESC desc = {};
-    desc.ByteWidth = sizeof(light);
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    ComPtr<ID3D11Buffer> constants;
-    if (!Check(device.CreateBuffer(&desc, nullptr, constants.GetAddressOf()), "Create lighting constants"))
-        return false;
-    auto *buffer = constants.Get();
+    auto *buffer = lit.constants.Get();
     context.VSSetConstantBuffers(3, 1, &buffer);
-    context.VSSetShader(shader.Get(), nullptr, 0);
-    context.IASetInputLayout(input.Get());
+    context.VSSetShader(lit.shader.Get(), nullptr, 0);
+    context.IASetInputLayout(lit.input.Get());
     const struct
     {
         float normalDirection;
@@ -419,7 +425,7 @@ bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pi
         light.normalToView[0][2] = test.normalDirection;
         light.normalizeNormals = test.normalize;
         light.useVertexDiffuse = test.useVertex;
-        context.UpdateSubresource(constants.Get(), 0, nullptr, &light, 0, 0);
+        context.UpdateSubresource(lit.constants.Get(), 0, nullptr, &light, 0, 0);
         BindClearedTarget(context, pipeline);
         const bool submitted = Submit(context, geometry, {3, 3});
         context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -436,8 +442,65 @@ bool VerifyLighting(ID3D11Device &device, ID3D11DeviceContext &context, const Pi
     return true;
 }
 
+bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &pipeline, const LitPipeline &lit,
+                                  const UploadedGeometry &geometry)
+{
+    using namespace DX11FixedFunction;
+    auto transforms = IdentityTransforms();
+    transforms.view[2][3] = 0.5f;
+    context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &transforms, 0, 0);
+    auto *buffer = lit.constants.Get();
+    context.VSSetConstantBuffers(3, 1, &buffer);
+    context.VSSetShader(lit.shader.Get(), nullptr, 0);
+    context.IASetInputLayout(lit.input.Get());
+
+    LightingConstants light = {};
+    light.normalizeNormals = 1;
+    TextureCoordinateConstants coordinates = {
+        {{0.5f, 0, 0, 0.5f}, {0, 0.5f, 0, 0.5f}, UVSource::ViewNormal, UVTransformMode::Affine}, {}
+    };
+    constexpr std::array<unsigned char, 4> first = {255, 21, 0, 95};
+    constexpr std::array<unsigned char, 4> second = {0, 255, 128, 96};
+    const struct
+    {
+        UVSource source;
+        unsigned localViewer;
+        float normalX;
+        float normalZ;
+        std::array<unsigned char, 4> left;
+    } cases[] = {
+        {UVSource::ViewNormal, 1, 0.6f, -0.8f, second},
+        {UVSource::ViewReflection, 1, 0.0f, -1.0f, first},
+        {UVSource::ViewReflection, 0, 0.6f, -0.8f, second}
+    };
+    for (const auto &test : cases)
+    {
+        light.localViewer = test.localViewer;
+        light.normalToView[0][2] = test.normalX;
+        light.normalToView[2][2] = test.normalZ;
+        coordinates.primary.source = test.source;
+        context.UpdateSubresource(lit.constants.Get(), 0, nullptr, &light, 0, 0);
+        context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &coordinates, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{10, 23, test.left}, {20, 23, second}, {0, 0, ClearPixel}}, "Environment coordinates"))
+            return false;
+    }
+    const auto identity = IdentityTransforms();
+    context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    buffer = nullptr;
+    context.VSSetConstantBuffers(3, 1, &buffer);
+    std::puts("DX8 reference camera normal and local/distant reflection pixels verified");
+    return true;
+}
+
 bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
-                        const Pipeline &pipeline, const UploadedGeometry &geometry)
+                        const Pipeline &pipeline, const LitPipeline &lit, const UploadedGeometry &geometry)
 {
     using namespace DX11FixedFunction;
     const unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
@@ -643,6 +706,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
             return false;
     }
     context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
+    if (!VerifyEnvironmentCoordinates(context, pipeline, lit, geometry))
+        return false;
 
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
@@ -1067,7 +1132,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                   6, sizeof(indices[0]), IndexFormat::UInt16, {}};
     DX11States::Cache states(device);
     Pipeline pipeline;
-    if (!CreatePipeline(device, states, layout, pipeline))
+    LitPipeline lit;
+    if (!CreatePipeline(device, states, layout, pipeline) || !CreateLitPipeline(device, layout, lit))
         return false;
 
     ComPtr<ID3D11Buffer> vertexBuffer;
@@ -1119,8 +1185,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
                         VerifyFog(context, pipeline, immutable) &&
-                        VerifyLighting(device, context, pipeline, layout, immutable) &&
-                        VerifyTextureStages(device, context, states, pipeline, immutable) &&
+                        VerifyLighting(context, pipeline, lit, immutable) &&
+                        VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, states, immutable);

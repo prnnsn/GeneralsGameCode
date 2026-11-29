@@ -47,7 +47,10 @@ struct alignas(16) TextureStageConstants
 };
 static_assert(sizeof(TextureStageConstants) == 32);
 
-enum class UVSource : std::uint32_t { StageDefault = 0, UV0 = 1, UV1 = 2, ViewPosition = 3 };
+enum class UVSource : std::uint32_t
+{
+    StageDefault = 0, UV0 = 1, UV1 = 2, ViewPosition = 3, ViewNormal = 4, ViewReflection = 5
+};
 enum class UVTransformMode : std::uint32_t { Disabled = 0, Affine = 1, Projected = 2 };
 
 struct alignas(16) TextureCoordinateTransform
@@ -96,7 +99,8 @@ struct alignas(16) LightingConstants
     DirectionalLight lights[4];
     std::uint32_t normalizeNormals;
     std::uint32_t useVertexDiffuse;
-    std::uint32_t padding[2];
+    std::uint32_t localViewer = 1;
+    std::uint32_t padding = 0;
 };
 static_assert(sizeof(LightingConstants) == 256);
 
@@ -149,26 +153,42 @@ float4 ApplyFog(float4 color, float factor)
     return float4(lerp(target, color.rgb, factor), color.a);
 }
 float3 MapTextureCoordinates(TextureCoordinateTransform mapping, float2 uv0, float2 uv1, float2 stageDefault,
-                             float3 viewPosition)
+                             float3 viewPosition, float3 viewNormal, bool localViewer)
 {
     const float2 selected = mapping.source == 1 ? uv0 : (mapping.source == 2 ? uv1 : stageDefault);
     if (!mapping.mode) return float3(selected, 1.0);
-    const float4 coordinates = mapping.source == 3 ? float4(viewPosition, 1.0) : float4(selected, 1.0, 0.0);
+    float4 coordinates = float4(selected, 1.0, 0.0);
+    if (mapping.source == 3) coordinates = float4(viewPosition, 1.0);
+    if (mapping.source == 4) coordinates = float4(viewNormal, 1.0);
+    if (mapping.source == 5)
+    {
+        const float lengthSquared = dot(viewPosition, viewPosition);
+        const float3 incident = localViewer
+            ? (lengthSquared > 0.0 ? viewPosition * rsqrt(lengthSquared) : float3(0, 0, 0))
+            : float3(0, 0, 1);
+        coordinates = float4(reflect(incident, viewNormal), 1.0);
+    }
     const float q = mapping.mode == 2 ? dot(mapping.q, coordinates) : 1.0;
     return float3(dot(mapping.u, coordinates), dot(mapping.v, coordinates), q);
 }
-VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
-                                       float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
+VertexOutput TransformVertex(float3 position, float4 diffuse, float2 uv, float2 detailUV, float3 viewNormal,
+                             bool localViewer)
 {
     const float4 worldPosition = mul(world, float4(position, 1));
     const float4 viewPosition = mul(view, worldPosition);
     VertexOutput result;
     result.position = mul(projection, viewPosition);
     result.diffuse = diffuse.bgra;
-    result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv, viewPosition.xyz);
-    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV, viewPosition.xyz);
+    result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv, viewPosition.xyz, viewNormal, localViewer);
+    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV, viewPosition.xyz, viewNormal,
+                                           localViewer);
     result.fog = FogFactor(viewPosition.xyz);
     return result;
+}
+VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
+                                       float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
+{
+    return TransformVertex(position, diffuse, uv, detailUV, float3(0, 0, 0), true);
 }
 cbuffer ScreenSpace : register(b4)
 {
@@ -212,14 +232,15 @@ cbuffer Lighting : register(b3)
     DirectionalLight lights[4];
     uint normalizeNormals;
     uint useVertexDiffuse;
+    uint localViewer;
 };
 VertexOutput TransformLitPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
                                           float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1, float3 normal : NORMAL0)
 {
-    VertexOutput result = TransformPositionDiffuseUV(position, diffuse, uv, detailUV);
     float3 normalVS = mul(normalToView, float4(normal, 0.0));
     const float lengthSquared = dot(normalVS, normalVS);
     if (normalizeNormals && lengthSquared > 0.0) normalVS *= rsqrt(lengthSquared);
+    VertexOutput result = TransformVertex(position, diffuse, uv, detailUV, normalVS, localViewer != 0);
 
     float3 lightDiffuse = 0.0;
     [unroll] for (uint i = 0; i < 4; ++i)
