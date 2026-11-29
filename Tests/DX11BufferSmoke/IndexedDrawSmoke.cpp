@@ -78,6 +78,7 @@ struct ExpectedPixel
     UINT y;
     std::array<unsigned char, 4> rgba;
     int tolerance = 0;
+    bool exactAlpha = false;
 };
 
 bool Check(HRESULT result, const char *operation)
@@ -206,7 +207,8 @@ bool VerifyTarget(ID3D11DeviceContext &context, ID3D11Texture2D &color, ID3D11Te
             for (unsigned channel = 0; channel < pixel.rgba.size(); ++channel)
             {
                 const int delta = int(actual[channel]) - int(pixel.rgba[channel]);
-                same &= delta >= -pixel.tolerance && delta <= pixel.tolerance;
+                const int tolerance = channel == 3 && pixel.exactAlpha ? 0 : pixel.tolerance;
+                same &= delta >= -tolerance && delta <= tolerance;
             }
             if (same)
                 continue;
@@ -814,7 +816,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
 }
 
 bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
-                          const Pipeline &pipeline, const UploadedGeometry &geometry)
+                          const Pipeline &pipeline, VertexLayout layout, const UploadedGeometry &geometry)
 {
     using Factor = Renderer::BlendFactor;
     const DX11States::Blend writeRgb = {false, Factor::One, Factor::Zero,
@@ -828,7 +830,7 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
         return false;
 
     constexpr std::uint32_t texels[][2] = {
-        {0xfff0a078, 0xff78f0c8}, {0xff80ff40, 0xffff8080},
+        {0xff78f0c8, 0xfff0a078}, {0xffff8080, 0xff80ff40},
         {0xff80c0ff, 0xffff80c0}, {0xffe0ff80, 0xff80e0ff}
     };
     const RenderTextures::Texture2DDesc textureDesc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
@@ -846,6 +848,7 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
     }
 
     const DX11FixedFunction::TerrainTextureCoordinates coordinates = {
+        {{-0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}},
         {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}},
         {{-0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}}
     };
@@ -857,8 +860,12 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3DBlob> code;
     ComPtr<ID3D11VertexShader> vertexShader;
+    ComPtr<ID3D11InputLayout> input;
+    --layout.count; // This variant reads one mesh UV. The other coordinates are generated.
     if (!Check(device.CreateBuffer(&desc, &data, constants.GetAddressOf()), "Terrain coordinates buffer") ||
         !CompileShader("TransformTerrainVertex", "vs_5_0", code) ||
+        !Check(DX11Input::CreatePositionDiffuseUVLayout(device, layout, code->GetBufferPointer(),
+                                                        code->GetBufferSize(), input), "Terrain input layout") ||
         !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
                                          vertexShader.GetAddressOf()), "Terrain vertex shader"))
         return false;
@@ -866,6 +873,7 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
     auto *constantBuffer = constants.Get();
     context.VSSetConstantBuffers(6, 1, &constantBuffer);
     context.VSSetShader(vertexShader.Get(), nullptr, 0);
+    context.IASetInputLayout(input.Get());
     ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get(), sampler.Get(), sampler.Get()};
     context.PSSetShaderResources(0, 4, views);
     context.PSSetSamplers(0, 4, samplers);
@@ -894,7 +902,8 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
         context.OMSetRenderTargets(0, nullptr, nullptr);
         if (!submitted ||
             !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
-                          {{10, 23, test.left, 1}, {20, 23, test.right, 1}, {0, 0, {0, 0, 0, 77}}}, test.entry))
+                          {{10, 23, test.left, 1, true}, {20, 23, test.right, 1, true}, {0, 0, {0, 0, 0, 77}}},
+                          test.entry))
             return false;
     }
 
@@ -905,6 +914,7 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
     constantBuffer = nullptr;
     context.VSSetConstantBuffers(6, 1, &constantBuffer);
     context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    context.IASetInputLayout(pipeline.layout.Get());
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     std::puts("Four retail terrain shader formulas and destination alpha verified");
@@ -1351,7 +1361,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyFog(context, pipeline, immutable) &&
                         VerifyLighting(context, pipeline, lit, immutable) &&
                         VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
-                        VerifyTerrainShaders(device, context, states, pipeline, immutable) &&
+                        VerifyTerrainShaders(device, context, states, pipeline, layout, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, states, immutable);

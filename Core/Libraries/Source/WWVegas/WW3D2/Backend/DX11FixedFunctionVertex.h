@@ -72,13 +72,14 @@ struct alignas(16) TextureCoordinateConstants
 };
 static_assert(sizeof(TextureCoordinateConstants) == 128);
 
-// Two affine camera-to-texture maps for the terrain noise stages.
+// Affine camera-to-texture maps for shroud and terrain noise.
 struct alignas(16) TerrainTextureCoordinates
 {
+    float shroud[2][4];
     float stageTwo[2][4];
     float stageThree[2][4];
 };
-static_assert(sizeof(TerrainTextureCoordinates) == 64);
+static_assert(sizeof(TerrainTextureCoordinates) == 96);
 
 enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
 enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
@@ -341,6 +342,7 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
 
 cbuffer TerrainCoordinates : register(b6)
 {
+    row_major float2x4 shroudCoordinates;
     row_major float2x4 stageTwoCoordinates;
     row_major float2x4 stageThreeCoordinates;
 };
@@ -357,15 +359,14 @@ struct TerrainVertexOutput
     float2 uv2 : TEXCOORD2;
     float2 uv3 : TEXCOORD3;
 };
-TerrainVertexOutput TransformTerrainVertex(float3 position : POSITION, float4 diffuse : COLOR0,
-                                           float2 uv0 : TEXCOORD0, float2 uv1 : TEXCOORD1)
+TerrainVertexOutput TransformTerrainVertex(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
 {
     const float4 viewPosition = mul(view, mul(world, float4(position, 1.0)));
     TerrainVertexOutput result;
     result.position = mul(projection, viewPosition);
     result.diffuse = diffuse.bgra;
-    result.uv0 = uv0;
-    result.uv1 = uv1;
+    result.uv0 = mul(shroudCoordinates, viewPosition);
+    result.uv1 = uv;
     result.uv2 = mul(stageTwoCoordinates, viewPosition);
     result.uv3 = mul(stageThreeCoordinates, viewPosition);
     return result;
