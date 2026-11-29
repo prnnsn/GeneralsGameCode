@@ -1894,6 +1894,22 @@ void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPo
 }
 
 //-------------------------------------------------------------------------------------------------
+
+Bool Object::isVisibleThroughShroudForRadar(Int playerIndex) const
+{
+	if (playerIndex < 0 || playerIndex >= MAX_PLAYER_COUNT ||
+		!ThePlayerList || !ThePlayerList->getNthPlayer(playerIndex) ||
+		!ThePartitionManager || !ThePartitionManager->isRadarVisibilityQueryReady() ||
+		isDestroyed())
+		return false;
+
+	// Match the legacy Object wrapper's exceptions for a valid live object.
+	if (getTemplate()->isKindOf(KINDOF_ALWAYS_VISIBLE) || !m_partitionData)
+		return true;
+
+	return m_partitionData->isVisibleThroughShroudForRadar(playerIndex);
+}
+
 ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 {
 	if (getTemplate()->isKindOf( KINDOF_ALWAYS_VISIBLE ))

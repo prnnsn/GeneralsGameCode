@@ -582,6 +582,8 @@ public:
 	Bool hasExitInterface() const { return getObjectExitInterface() != 0; }
 
 	ObjectShroudStatus getShroudedStatus(Int playerIndex) const;
+	/// Presentation-only shroud gate. Does not resolve radar priority or stealth.
+	Bool isVisibleThroughShroudForRadar(Int playerIndex) const;
 
 	DisabledMaskType getDisabledFlags() const { return m_disabledMask; }
 	Bool isDisabled() const { return m_disabledMask.any(); }
