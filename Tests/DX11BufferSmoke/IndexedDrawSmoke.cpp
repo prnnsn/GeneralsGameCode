@@ -8,6 +8,7 @@
 #include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11SurfaceReadback.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
+#include "WW3D2/Backend/DX11Texture2D.h"
 
 #include <array>
 #include <cstdio>
@@ -30,8 +31,9 @@ struct Vertex
     std::uint32_t color;
     float position[3];
     std::uint32_t padding;
+    float uv[2];
 };
-static_assert(sizeof(Vertex) == 20 && offsetof(Vertex, position) == 4);
+static_assert(sizeof(Vertex) == 28 && offsetof(Vertex, position) == 4 && offsetof(Vertex, uv) == 20);
 
 constexpr float Identity[4][4] = {
     {1, 0, 0, 0},
@@ -87,7 +89,7 @@ bool Check(HRESULT result, const char *operation)
 bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode)
 {
     ComPtr<ID3DBlob> errors;
-    const auto &source = DX11FixedFunction::PositionDiffuseShader;
+    const auto &source = DX11FixedFunction::PositionDiffuseUVShader;
     const HRESULT result = D3DCompile(source, sizeof(source) - 1, "DX11FixedFunctionVertex", nullptr, nullptr,
                                       entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
                                       bytecode.GetAddressOf(), errors.GetAddressOf());
@@ -100,7 +102,7 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 {
     ComPtr<ID3DBlob> vertexBytecode;
     ComPtr<ID3DBlob> pixelBytecode;
-    if (!CompileShader("TransformPositionDiffuse", "vs_5_0", vertexBytecode) ||
+    if (!CompileShader("TransformPositionDiffuseUV", "vs_5_0", vertexBytecode) ||
         !CompileShader("OutputDiffuse", "ps_5_0", pixelBytecode))
         return false;
 
@@ -116,8 +118,8 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 
     const void *vertexCode = vertexBytecode->GetBufferPointer();
     const auto vertexCodeBytes = vertexBytecode->GetBufferSize();
-    if (!Check(DX11Input::CreatePositionDiffuseLayout(device, layout, vertexCode, vertexCodeBytes, pipeline.layout),
-               "Create POSITION/COLOR input layout") ||
+    if (!Check(DX11Input::CreatePositionDiffuseUVLayout(device, layout, vertexCode, vertexCodeBytes, pipeline.layout),
+               "Create POSITION/COLOR/TEXCOORD input layout") ||
         !Check(device.CreateVertexShader(vertexCode, vertexCodeBytes, nullptr, pipeline.vertexShader.GetAddressOf()),
                "Create vertex shader") ||
         !Check(device.CreatePixelShader(pixelBytecode->GetBufferPointer(), pixelBytecode->GetBufferSize(),
@@ -126,8 +128,8 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
 
     const ComPtr<ID3D11InputLayout> original = pipeline.layout;
     auto unsupported = layout;
-    unsupported.attributes[0].semantic = Semantic::Specular;
-    if (DX11Input::CreatePositionDiffuseLayout(device, unsupported, vertexCode, vertexCodeBytes, pipeline.layout) !=
+    unsupported.attributes[2].semantic_index = 1;
+    if (DX11Input::CreatePositionDiffuseUVLayout(device, unsupported, vertexCode, vertexCodeBytes, pipeline.layout) !=
         E_INVALIDARG || pipeline.layout.Get() != original.Get())
     {
         std::fputs("Unsupported input layout replaced the valid layout\n", stderr);
@@ -294,6 +296,68 @@ bool VerifyFixedFunctionTransforms(ID3D11DeviceContext &context, const Pipeline 
     return true;
 }
 
+bool VerifyTextureStage(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
+                        const UploadedGeometry &geometry)
+{
+    const unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
+    const RenderTextures::Texture2DDesc desc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
+    const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (!Check(DX11Textures::CreateImmutableTexture2D(device, desc, &source, 1, texture), "Create stage zero texture") ||
+        !Check(device.CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()), "Create stage zero view"))
+        return false;
+
+    D3D11_SAMPLER_DESC descSampler = {};
+    descSampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    descSampler.AddressU = descSampler.AddressV = descSampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    descSampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    descSampler.MaxAnisotropy = 1;
+    descSampler.MaxLOD = D3D11_FLOAT32_MAX;
+    ComPtr<ID3D11SamplerState> sampler;
+    if (!Check(device.CreateSamplerState(&descSampler, sampler.GetAddressOf()), "Create point sampler"))
+        return false;
+
+    auto *srv = view.Get();
+    auto *point = sampler.Get();
+    context.PSSetShaderResources(0, 1, &srv);
+    context.PSSetSamplers(0, 1, &point);
+    const struct
+    {
+        const char *entry;
+        std::array<unsigned char, 4> left;
+        std::array<unsigned char, 4> right;
+    } cases[] = {
+        {"OutputDecal", {255, 21, 0, 95}, {0, 255, 128, 96}},
+        {"OutputModulated", {37, 14, 0, 67}, {0, 166, 118, 67}},
+        {"OutputDecalAlphaTest", ClearPixel, {0, 255, 128, 96}}
+    };
+    for (const auto &test : cases)
+    {
+        ComPtr<ID3DBlob> code;
+        ComPtr<ID3D11PixelShader> shader;
+        if (!CompileShader(test.entry, "ps_5_0", code) ||
+            !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                            shader.GetAddressOf()), test.entry))
+            return false;
+        context.PSSetShader(shader.Get(), nullptr, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{12, 21, test.left}, {20, 21, test.right}, {0, 0, ClearPixel}}, test.entry))
+            return false;
+    }
+    srv = nullptr;
+    point = nullptr;
+    context.PSSetShaderResources(0, 1, &srv);
+    context.PSSetSamplers(0, 1, &point);
+    context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+    std::puts("Fixed-function stage zero select, modulation and alpha cutoff verified");
+    return true;
+}
+
 bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeline,
                             DX11Buffers::StreamingBuffer &vertices, DX11Buffers::StreamingBuffer &indices,
                             const UploadedGeometry &before)
@@ -316,9 +380,9 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
 
     constexpr std::uint32_t newColor = 0x9dc84117u;
     const Vertex replacement[] = {
-        {newColor, {-0.75f, -0.75f, 0}, 0},
-        {newColor, {0, 0.75f, 0}, 0},
-        {newColor, {0.75f, -0.75f, 0}, 0}
+        {newColor, {-0.75f, -0.75f, 0}, 0, {}},
+        {newColor, {0, 0.75f, 0}, 0, {}},
+        {newColor, {0.75f, -0.75f, 0}, 0, {}}
     };
     const std::uint16_t newIndices[] = {0, 1, 2};
     // No readback or flush between the old draw and the two DISCARD writes.
@@ -417,17 +481,18 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
 bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
     const std::array<Vertex, 6> vertices = {{
-        {0xffff0000u, {0, 0, 0}, 0},
-        {0xffff0000u, {0, 0, 0}, 0},
-        {0xffff0000u, {0, 0, 0}, 0},
-        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0},
-        {0xb325a6ebu, {0, 0.75f, 0}, 0},
-        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0}
+        {0xffff0000u, {0, 0, 0}, 0, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}},
+        {0xffff0000u, {0, 0, 0}, 0, {}},
+        {0xb325a6ebu, {-0.75f, -0.75f, 0}, 0, {0, 0.5f}},
+        {0xb325a6ebu, {0, 0.75f, 0}, 0, {0.5f, 0.5f}},
+        {0xb325a6ebu, {0.75f, -0.75f, 0}, 0, {1, 0.5f}}
     }};
     const std::array<std::uint16_t, 6> indices = {0, 0, 0, 0, 1, 2};
-    const VertexLayout layout = {sizeof(Vertex), 2, {
+    const VertexLayout layout = {sizeof(Vertex), 3, {
         {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(Vertex, color)},
-        {Semantic::Position, 0, ElementType::Float3, offsetof(Vertex, position)}
+        {Semantic::Position, 0, ElementType::Float3, offsetof(Vertex, position)},
+        {Semantic::TexCoord, 0, ElementType::Float2, offsetof(Vertex, uv)}
     }};
     const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                    6, sizeof(Vertex), IndexFormat::Absent, layout};
@@ -480,6 +545,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
+                        VerifyTextureStage(device, context, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, immutable);
     context.ClearState();
