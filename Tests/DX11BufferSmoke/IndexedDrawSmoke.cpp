@@ -563,8 +563,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         {{}, {}, UVSource::UV1}, {{}, {}, UVSource::UV0}
     };
     const TextureCoordinateConstants transformed = {
-        {{0.5f, 0, 0.5f, 0}, {0, 1, 0, 0}, UVSource::UV0, 1},
-        {{-1, 0, 1, 0}, {0, 1, 0, 0}, UVSource::UV1, 1}
+        {{0.5f, 0, 0.5f, 0}, {0, 1, 0, 0}, UVSource::UV0, UVTransformMode::Affine},
+        {{-1, 0, 1, 0}, {0, 1, 0, 0}, UVSource::UV1, UVTransformMode::Affine}
     };
     const struct
     {
@@ -587,6 +587,37 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
                           {{12, 21, test.left}, {20, 21, test.right}, {0, 0, ClearPixel}}, "Texture coordinates"))
             return false;
     }
+    const TextureStageConstants primaryTexture = {PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep,
+                                                   AlphaTest::Disabled};
+    TextureCoordinateConstants projected = {};
+    projected.primary = {{0, 0, 0, 0.45f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition,
+                         UVTransformMode::Projected, {}, {2, 0, 0, 2}};
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    BindClearedTarget(context, pipeline);
+    const bool projectedDraw = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    // Reference pixels sampled on DX8. At (10,23), dividing at the vertices
+    // would yield the second texel instead of the first.
+    if (!projectedDraw ||
+        !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                      {{6, 25, {0, 255, 128, 96}}, {10, 23, {255, 21, 0, 95}},
+                       {20, 23, {255, 21, 0, 95}}, {0, 0, ClearPixel}}, "Projected primary texture"))
+        return false;
+
+    projected.detail = projected.primary;
+    projected.primary = {};
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    BindClearedTarget(context, pipeline);
+    const bool detailDraw = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!detailDraw ||
+        !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                      {{6, 25, {100, 64, 255, 95}}, {10, 23, {255, 97, 0, 95}},
+                       {20, 23, {255, 97, 0, 96}}, {0, 0, ClearPixel}}, "Projected detail texture"))
+        return false;
+
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
 
@@ -617,6 +648,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
     std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
     std::puts("Texture UV source selection and independent affine transforms verified");
+    std::puts("DX8 reference projected texture pixels and independent detail projection verified");
     std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
     return true;
 }

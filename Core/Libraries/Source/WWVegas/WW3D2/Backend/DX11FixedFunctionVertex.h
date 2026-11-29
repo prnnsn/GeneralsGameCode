@@ -47,25 +47,27 @@ struct alignas(16) TextureStageConstants
 };
 static_assert(sizeof(TextureStageConstants) == 32);
 
-enum class UVSource : std::uint32_t { StageDefault = 0, UV0 = 1, UV1 = 2 };
+enum class UVSource : std::uint32_t { StageDefault = 0, UV0 = 1, UV1 = 2, ViewPosition = 3 };
+enum class UVTransformMode : std::uint32_t { Disabled = 0, Affine = 1, Projected = 2 };
 
 struct alignas(16) TextureCoordinateTransform
 {
-    // Rows from the WW3D matrix. UV2 input is (u, v, 1, 0).
+    // Rows from the WW3D matrix. UV2 input is (u, v, 1, 0) and view position is (x, y, z, 1).
     float u[4] = {};
     float v[4] = {};
     UVSource source = UVSource::StageDefault;
-    std::uint32_t enabled = 0;
+    UVTransformMode mode = UVTransformMode::Disabled;
     std::uint32_t padding[2] = {};
+    float q[4] = {};
 };
-static_assert(sizeof(TextureCoordinateTransform) == 48);
+static_assert(sizeof(TextureCoordinateTransform) == 64);
 
 struct alignas(16) TextureCoordinateConstants
 {
     TextureCoordinateTransform primary;
     TextureCoordinateTransform detail;
 };
-static_assert(sizeof(TextureCoordinateConstants) == 96);
+static_assert(sizeof(TextureCoordinateConstants) == 128);
 
 enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
 enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
@@ -118,7 +120,8 @@ struct TextureCoordinateTransform
     float4 u;
     float4 v;
     uint source;
-    uint enabled;
+    uint mode;
+    float4 q;
 };
 cbuffer TextureCoordinates : register(b5)
 {
@@ -129,8 +132,8 @@ struct VertexOutput
 {
     float4 position : SV_Position;
     float4 diffuse : COLOR0;
-    float2 uv : TEXCOORD0;
-    float2 detailUV : TEXCOORD1;
+    float3 uv : TEXCOORD0;
+    float3 detailUV : TEXCOORD1;
     float fog : TEXCOORD2;
 };
 float FogFactor(float3 viewPosition)
@@ -145,12 +148,14 @@ float4 ApplyFog(float4 color, float factor)
     const float3 target = fogMode == 2 ? 0.0 : (fogMode == 3 ? 1.0 : fogColor.rgb);
     return float4(lerp(target, color.rgb, factor), color.a);
 }
-float2 MapTextureCoordinates(TextureCoordinateTransform mapping, float2 uv0, float2 uv1, float2 stageDefault)
+float3 MapTextureCoordinates(TextureCoordinateTransform mapping, float2 uv0, float2 uv1, float2 stageDefault,
+                             float3 viewPosition)
 {
     const float2 selected = mapping.source == 1 ? uv0 : (mapping.source == 2 ? uv1 : stageDefault);
-    if (!mapping.enabled) return selected;
-    const float4 coordinates = float4(selected, 1.0, 0.0);
-    return float2(dot(mapping.u, coordinates), dot(mapping.v, coordinates));
+    if (!mapping.mode) return float3(selected, 1.0);
+    const float4 coordinates = mapping.source == 3 ? float4(viewPosition, 1.0) : float4(selected, 1.0, 0.0);
+    const float q = mapping.mode == 2 ? dot(mapping.q, coordinates) : 1.0;
+    return float3(dot(mapping.u, coordinates), dot(mapping.v, coordinates), q);
 }
 VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
                                        float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
@@ -160,8 +165,8 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
     VertexOutput result;
     result.position = mul(projection, viewPosition);
     result.diffuse = diffuse.bgra;
-    result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv);
-    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV);
+    result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv, viewPosition.xyz);
+    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV, viewPosition.xyz);
     result.fog = FogFactor(viewPosition.xyz);
     return result;
 }
@@ -182,8 +187,8 @@ VertexOutput TransformScreenDiffuse(float4 xyzrhw : POSITION, float4 diffuse : C
     VertexOutput result;
     result.position = float4((fraction * float2(2.0, -2.0) + float2(-1.0, 1.0)) * w, depth * w, w);
     result.diffuse = diffuse.bgra;
-    result.uv = 0.0;
-    result.detailUV = 0.0;
+    result.uv = float3(0.0, 0.0, 1.0);
+    result.detailUV = float3(0.0, 0.0, 1.0);
     result.fog = 1.0;
     return result;
 }
@@ -241,7 +246,7 @@ cbuffer TextureStages : register(b1)
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
 {
-    return stageZeroTexture.Sample(stageZeroSampler, input.uv);
+    return stageZeroTexture.Sample(stageZeroSampler, input.uv.xy / input.uv.z);
 }
 float3 CombineDetailColor(float4 current, float4 detail)
 {
@@ -282,7 +287,7 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     current = saturate(current);
     if (detailMode || detailAlphaMode)
     {
-        const float4 detail = detailTexture.Sample(detailSampler, input.detailUV);
+        const float4 detail = detailTexture.Sample(detailSampler, input.detailUV.xy / input.detailUV.z);
         current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
     }
     // Round the scaled alpha before subtraction. Fusing the operations can
