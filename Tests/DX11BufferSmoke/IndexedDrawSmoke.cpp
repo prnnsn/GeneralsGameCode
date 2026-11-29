@@ -11,6 +11,7 @@
 #include "WW3D2/Backend/DX11SurfaceReadback.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
+#include "WW3D2/ShorelineAlpha.h"
 
 #include <array>
 #include <cstdio>
@@ -921,6 +922,94 @@ bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX
     return true;
 }
 
+bool VerifyShorelineBlend(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                          const Pipeline &pipeline, const UploadedGeometry &geometry)
+{
+    using Factor = Renderer::BlendFactor;
+    constexpr unsigned rgbMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN |
+                                 D3D11_COLOR_WRITE_ENABLE_BLUE;
+    const DX11States::Blend writeAlpha = {false, Factor::One, Factor::Zero, D3D11_COLOR_WRITE_ENABLE_ALPHA};
+    const DX11States::Blend blendWater = {true, Factor::DestAlpha, Factor::InvDestAlpha, rgbMask};
+    const DX11States::Blend addWater = {true, Factor::DestAlpha, Factor::One, rgbMask};
+    ComPtr<ID3D11BlendState> alphaOnly;
+    ComPtr<ID3D11BlendState> water;
+    ComPtr<ID3D11BlendState> additive;
+    if (!Check(states.Get(writeAlpha, alphaOnly), "Shoreline alpha mask") ||
+        !Check(states.Get(blendWater, water), "Water destination-alpha blend") ||
+        !Check(states.Get(addWater, additive), "Water additive destination-alpha blend"))
+        return false;
+
+    constexpr int opacityCap = 160;
+    std::array<std::uint32_t, ShorelineAlpha::RampSize> texels = {};
+    for (int index = 0; index < ShorelineAlpha::RampSize; ++index)
+        texels[index] = ShorelineAlpha::Texel(index, opacityCap);
+    const DX11Textures::MipSource source = {texels.data(), sizeof(texels), sizeof(texels)};
+    const RenderTextures::Texture2DDesc desc = {ShorelineAlpha::RampSize, 1, 1, WW3D_FORMAT_A8R8G8B8};
+    DX11States::Sampler point;
+    point.u = point.v = Renderer::TextureAddress::Clamp;
+    ComPtr<ID3D11SamplerState> sampler;
+    ComPtr<ID3D11Texture2D> ramp;
+    ComPtr<ID3D11ShaderResourceView> view;
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11PixelShader> maskShader;
+    if (!Check(states.Get(point, sampler), "Shoreline ramp sampler") ||
+        !Check(DX11Textures::CreateImmutableTexture2D(device, desc, &source, 1, ramp), "Upload shoreline alpha ramp") ||
+        !Check(device.CreateShaderResourceView(ramp.Get(), nullptr, view.GetAddressOf()), "Shoreline ramp view") ||
+        !CompileShader("OutputDecal", "ps_5_0", code) ||
+        !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                        maskShader.GetAddressOf()), "Shoreline alpha shader"))
+        return false;
+
+    const float clear[] = {32.0f / 255, 64.0f / 255, 96.0f / 255, 128.0f / 255};
+    constexpr std::array<unsigned char, 4> ground = {32, 64, 96, 128};
+    const struct
+    {
+        ID3D11BlendState *blend;
+        std::array<unsigned char, 4> left;
+        std::array<unsigned char, 4> right;
+    } cases[] = {
+        {water.Get(), {33, 92, 134, 69}, {35, 128, 183, 160}},
+        {additive.Get(), {42, 109, 160, 69}, {55, 168, 243, 160}}
+    };
+    auto *target = pipeline.target.Get();
+    auto *textureView = view.Get();
+    auto *rampSampler = sampler.Get();
+    for (const auto &test : cases)
+    {
+        context.ClearRenderTargetView(target, clear);
+        context.OMSetRenderTargets(1, &target, nullptr);
+        context.OMSetBlendState(alphaOnly.Get(), nullptr, 0xffffffffu);
+        context.PSSetShader(maskShader.Get(), nullptr, 0);
+        context.PSSetShaderResources(0, 1, &textureView);
+        context.PSSetSamplers(0, 1, &rampSampler);
+        const bool maskDrawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!maskDrawn ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                         {{10, 23, {32, 64, 96, 69}}, {20, 23, {32, 64, 96, 160}}, {0, 0, ground}},
+                         "Shoreline alpha prepass"))
+            return false;
+
+        context.OMSetRenderTargets(1, &target, nullptr);
+        context.OMSetBlendState(test.blend, nullptr, 0xffffffffu);
+        context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+        const bool waterDrawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!waterDrawn ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                         {{10, 23, test.left, 1, true}, {20, 23, test.right, 1, true}, {0, 0, ground}},
+                         "Water composition"))
+            return false;
+    }
+    textureView = nullptr;
+    rampSampler = nullptr;
+    context.PSSetShaderResources(0, 1, &textureView);
+    context.PSSetSamplers(0, 1, &rampSampler);
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    std::puts("Shoreline alpha ramp, RGB preservation and both water blends verified");
+    return true;
+}
+
 bool VerifyRasterizerAndBlend(ID3D11DeviceContext &context, DX11States::Cache &states, const Pipeline &pipeline,
                               const UploadedGeometry &geometry)
 {
@@ -1362,6 +1451,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyLighting(context, pipeline, lit, immutable) &&
                         VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
                         VerifyTerrainShaders(device, context, states, pipeline, layout, immutable) &&
+                        VerifyShorelineBlend(device, context, states, pipeline, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, states, immutable);
