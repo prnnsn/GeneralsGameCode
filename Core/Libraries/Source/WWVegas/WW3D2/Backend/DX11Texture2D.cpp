@@ -24,7 +24,8 @@ bool ValidSource(const RenderTextures::MipLayout &layout, const MipSource &sourc
     return source.data && RenderTextures::TryRowSpan(layout, source.rowPitch, source.byteCount, span);
 }
 
-HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, D3D11_USAGE usage,
+HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                            DXGI_FORMAT format, D3D11_USAGE usage,
                             const D3D11_SUBRESOURCE_DATA *initialization,
                             Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
@@ -33,7 +34,7 @@ HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2
     native.Height = desc.height;
     native.MipLevels = desc.mip_levels;
     native.ArraySize = 1;
-    native.Format = NativeTextureFormat(desc.format);
+    native.Format = format;
     native.SampleDesc.Count = 1;
     native.Usage = usage;
     native.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -46,7 +47,8 @@ HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2
     return result;
 }
 
-HRESULT CreateInitializedTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, D3D11_USAGE usage,
+HRESULT CreateInitializedTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 DXGI_FORMAT format, D3D11_USAGE usage,
                                  const MipSource *sources, std::size_t sourceCount,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
@@ -68,20 +70,12 @@ HRESULT CreateInitializedTexture(ID3D11Device &device, const RenderTextures::Tex
         initialization[level].SysMemPitch = source.rowPitch;
     }
 
-    return CreateNativeTexture(device, desc, usage, initialization.data(), output);
-}
-}
-
-HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
-                                 const MipSource *sources, std::size_t sourceCount,
-                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
-{
-    return CreateInitializedTexture(device, desc, D3D11_USAGE_IMMUTABLE, sources, sourceCount, output);
+    return CreateNativeTexture(device, desc, format, usage, initialization.data(), output);
 }
 
-HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
-                                 const unsigned char *payload, std::uint32_t payloadBytes,
-                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+HRESULT UploadPackedDDS(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, DXGI_FORMAT format,
+                        const unsigned char *payload, std::uint32_t payloadBytes,
+                        Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
     RenderTextures::PackedMipChain chain;
     if (!payload || !SupportedTexture(desc) || !RenderTextures::TryPackedDDSMips(desc, payloadBytes, chain))
@@ -93,7 +87,57 @@ HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Tex
         const auto &mip = chain[level];
         sources[level] = {payload + mip.offset, mip.layout.row_bytes, mip.layout.row_bytes * mip.layout.row_count};
     }
-    return CreateImmutableTexture2D(device, desc, sources.data(), desc.mip_levels, output);
+    return CreateInitializedTexture(device, desc, format, D3D11_USAGE_IMMUTABLE,
+                                    sources.data(), desc.mip_levels, output);
+}
+
+std::uint32_t ReadDDSWord(const unsigned char *bytes)
+{
+    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
+           (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
+}
+}
+
+HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const MipSource *sources, std::size_t sourceCount,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    return CreateInitializedTexture(device, desc, NativeTextureFormat(desc.format), D3D11_USAGE_IMMUTABLE,
+                                    sources, sourceCount, output);
+}
+
+HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const unsigned char *payload, std::uint32_t payloadBytes,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    return UploadPackedDDS(device, desc, NativeTextureFormat(desc.format), payload, payloadBytes, output);
+}
+
+HRESULT CreateSRGBDDSTexture2D(ID3D11Device &device, const unsigned char *file, std::uint32_t fileBytes,
+                               Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    constexpr std::uint32_t headerBytes = 148;
+    // Offsets include the four-byte DDS magic. The DX10 extension begins at 128.
+    if (!file || fileBytes < headerBytes || std::memcmp(file, "DDS ", 4) != 0 ||
+        ReadDDSWord(file + 4) != 124 || ReadDDSWord(file + 76) != 32 || !(ReadDDSWord(file + 80) & 4) ||
+        std::memcmp(file + 84, "DX10", 4) != 0 || ReadDDSWord(file + 24) > 1 || ReadDDSWord(file + 112) != 0 ||
+        ReadDDSWord(file + 132) != D3D11_RESOURCE_DIMENSION_TEXTURE2D || ReadDDSWord(file + 136) != 0 ||
+        ReadDDSWord(file + 140) != 1 || ReadDDSWord(file + 144) != 0)
+        return E_INVALIDARG;
+
+    const auto native = static_cast<DXGI_FORMAT>(ReadDDSWord(file + 128));
+    WW3DFormat storage;
+    switch (native)
+    {
+    case DXGI_FORMAT_BC1_UNORM_SRGB: storage = WW3D_FORMAT_DXT1; break;
+    case DXGI_FORMAT_BC2_UNORM_SRGB: storage = WW3D_FORMAT_DXT3; break;
+    case DXGI_FORMAT_BC3_UNORM_SRGB: storage = WW3D_FORMAT_DXT5; break;
+    default: return E_INVALIDARG;
+    }
+    const auto levels = ReadDDSWord(file + 28);
+    const RenderTextures::Texture2DDesc desc = {ReadDDSWord(file + 16), ReadDDSWord(file + 12),
+                                               levels ? levels : 1, storage};
+    return UploadPackedDDS(device, desc, native, file + headerBytes, fileBytes - headerBytes, output);
 }
 
 HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
@@ -102,7 +146,8 @@ HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Textu
 {
     if (desc.format != WW3D_FORMAT_A8R8G8B8)
         return E_INVALIDARG;
-    return CreateInitializedTexture(device, desc, D3D11_USAGE_DEFAULT, sources, sourceCount, output);
+    return CreateInitializedTexture(device, desc, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT,
+                                    sources, sourceCount, output);
 }
 
 bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &texture, unsigned level,
@@ -142,7 +187,8 @@ HRESULT DynamicTexture2D::Create(ID3D11Device &device, const RenderTextures::Tex
         return E_INVALIDARG;
 
     const D3D11_SUBRESOURCE_DATA initialization = {source.data, source.rowPitch, 0};
-    const HRESULT result = CreateNativeTexture(device, desc, D3D11_USAGE_DYNAMIC, &initialization, texture);
+    const HRESULT result = CreateNativeTexture(device, desc, DXGI_FORMAT_B8G8R8A8_UNORM,
+                                               D3D11_USAGE_DYNAMIC, &initialization, texture);
     if (SUCCEEDED(result))
         layout = mip;
     return result;

@@ -221,12 +221,20 @@ bool RunBufferTests(ID3D11Device &device, ID3D11DeviceContext &context)
 
 int main(int argc, char **argv)
 {
-    if (argc > 2 || (argc == 2 && std::strcmp(argv[1], "--warp") != 0))
+    bool warp = false;
+    const char *dds = nullptr;
+    for (int i = 1; i < argc; ++i)
     {
-        std::fputs("Usage: gfx_dx11_buffer_smoke [--warp]\n", stderr);
-        return 2;
+        if (!std::strcmp(argv[i], "--warp") && !warp)
+            warp = true;
+        else if (!std::strcmp(argv[i], "--dds") && !dds && i + 1 < argc)
+            dds = argv[++i];
+        else
+        {
+            std::fputs("Usage: gfx_dx11_buffer_smoke [--warp] [--dds file]\n", stderr);
+            return 2;
+        }
     }
-    const bool warp = argc == 2;
     constexpr D3D_FEATURE_LEVEL required = D3D_FEATURE_LEVEL_11_0;
     D3D_FEATURE_LEVEL level = {};
     ComPtr<ID3D11Device> device;
@@ -238,7 +246,8 @@ int main(int argc, char **argv)
         !RunIndexedDrawTests(*device.Get(), *context.Get()) ||
         !RunTextureUploadTests(*device.Get(), *context.Get()) ||
         !RunTextureStorageTests(*device.Get(), *context.Get()) ||
-        !RunResourceRecoveryTests(*device.Get(), *context.Get(), warp))
+        !RunResourceRecoveryTests(*device.Get(), *context.Get(), warp) ||
+        (dds && !RunSRGBDDSFileTest(*device.Get(), *context.Get(), dds)))
         return 1;
 
     std::puts("DX11 buffer and texture smoke passed");
