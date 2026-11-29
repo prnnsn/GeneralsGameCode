@@ -5,6 +5,7 @@
 #include "WW3D2/Backend/DX11FixedFunctionStates.h"
 #include "WW3D2/Backend/DX11FixedFunctionVertex.h"
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
+#include "WW3D2/Backend/DX11IndexedDraw.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
 #include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11SurfaceReadback.h"
@@ -69,13 +70,7 @@ struct Pipeline
     ComPtr<ID3D11Texture2D> staging;
 };
 
-struct UploadedGeometry
-{
-    ID3D11Buffer *vertices;
-    ID3D11Buffer *indices;
-    std::uint32_t vertexCount;
-    std::uint32_t indexCount;
-};
+using UploadedGeometry = DX11Draw::IndexedGeometry;
 
 struct ExpectedPixel
 {
@@ -180,14 +175,7 @@ bool CreatePipeline(ID3D11Device &device, DX11States::Cache &states, const Verte
 
 bool Submit(ID3D11DeviceContext &context, const UploadedGeometry &geometry, const DrawOffsets &offsets)
 {
-    if (!ValidIndexedDraw(offsets, Topology::TriangleList, 1, geometry.indexCount, 0, 3, geometry.vertexCount))
-        return false;
-    const UINT stride = sizeof(Vertex);
-    const UINT byteOffset = 0;
-    context.IASetVertexBuffers(0, 1, &geometry.vertices, &stride, &byteOffset);
-    context.IASetIndexBuffer(geometry.indices, DXGI_FORMAT_R16_UINT, 0);
-    context.DrawIndexed(3, offsets.first_index, offsets.base_vertex);
-    return true;
+    return DX11Draw::SubmitIndexed(context, geometry, offsets, Topology::TriangleList, 1, 0, 3);
 }
 
 void BindClearedTarget(ID3D11DeviceContext &context, const Pipeline &pipeline)
@@ -814,7 +802,8 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
                            Check(indices.Restart(context, 3, newIndices, sizeof(newIndices)), "Restart drawn indices");
     viewport.TopLeftX = HalfWidth;
     context.RSSetViewports(1, &viewport);
-    const UploadedGeometry after = {vertices.Get(), indices.Get(), vertices.WrittenElements(), indices.WrittenElements()};
+    const UploadedGeometry after = {vertices.Get(), indices.Get(), vertices.WrittenElements(),
+                                    indices.WrittenElements(), sizeof(Vertex)};
     const bool secondDraw = restarted && Submit(context, after, {0, 0});
     context.OMSetRenderTargets(0, nullptr, nullptr);
     if (!secondDraw)
@@ -916,7 +905,7 @@ bool VerifyScreenSpace(ID3D11Device &device, ID3D11DeviceContext &context, DX11S
         {{9.25f, 7.25f, 0.625f, 1.0f}, color}, {{15.25f, 7.25f, 0.625f, 0.5f}, color},
         {{9.25f, 13.25f, 0.625f, 0.5f}, color}, {{15.25f, 13.25f, 0.625f, 2.0f}, color}
     };
-    const std::uint16_t indices[] = {0, 1, 2, 2, 1, 3};
+    const std::uint16_t indices[] = {0, 1, 2, 3};
     const VertexLayout layout = {sizeof(ScreenVertex), 2, {
         {Semantic::TransformedPosition, 0, ElementType::Float4, offsetof(ScreenVertex, xyzrhw)},
         {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(ScreenVertex, color)}
@@ -924,7 +913,7 @@ bool VerifyScreenSpace(ID3D11Device &device, ID3D11DeviceContext &context, DX11S
     const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                    4, sizeof(ScreenVertex), IndexFormat::Absent, layout};
     const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
-                                  6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+                                  4, sizeof(indices[0]), IndexFormat::UInt16, {}};
     ComPtr<ID3D11Buffer> vb;
     ComPtr<ID3D11Buffer> ib;
     if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices, sizeof(vertices), vb), "Create XYZRHW buffer") ||
@@ -974,11 +963,7 @@ bool VerifyScreenSpace(ID3D11Device &device, ID3D11DeviceContext &context, DX11S
     auto *screenSlot = constants.Get();
     context.VSSetConstantBuffers(4, 1, &screenSlot);
     context.IASetInputLayout(input.Get());
-    const UINT stride = sizeof(ScreenVertex);
-    const UINT offset = 0;
-    auto *stream = vb.Get();
-    context.IASetVertexBuffers(0, 1, &stream, &stride, &offset);
-    context.IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R16_UINT, 0);
+    const UploadedGeometry geometry = {vb.Get(), ib.Get(), 4, 4, sizeof(ScreenVertex)};
     context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     context.OMSetDepthStencilState(equal.Get(), 0);
 
@@ -990,15 +975,17 @@ bool VerifyScreenSpace(ID3D11Device &device, ID3D11DeviceContext &context, DX11S
         context.ClearRenderTargetView(rtv, clear);
         context.ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH, z, 0);
         context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
-        context.DrawIndexed(6, 0, 0);
+        const bool rejectedFan = !DX11Draw::SubmitIndexed(context, geometry, {}, Topology::TriangleFan, 2, 0, 4);
+        const bool submitted = DX11Draw::SubmitIndexed(context, geometry, {}, Topology::TriangleStrip, 2, 0, 4);
         context.OMSetRenderTargets(0, nullptr, nullptr);
         const auto &expected = z == 0.625f ? bgra : ClearPixel;
-        if (!VerifyTarget(context, *targets.color.Get(), staging,
+        if (!rejectedFan || !submitted || !VerifyTarget(context, *targets.color.Get(), staging,
                           {{9, 9, ClearPixel}, {10, 9, expected}, {15, 13, expected},
                            {16, 10, ClearPixel}, {12, 7, ClearPixel}}, "XYZRHW pixel centers and depth"))
             return false;
     }
     std::puts("Transformed XYZRHW coverage, viewport offset and depth verified");
+    std::puts("Indexed triangle strip submitted and unsupported triangle fan rejected");
     return true;
 }
 
@@ -1175,12 +1162,11 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     context.VSSetConstantBuffers(5, 1, &coordinates);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
-    context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
     const UploadedGeometry immutable = {vertexBuffer.Get(), indexBuffer.Get(), vertexDesc.element_count,
-                                        indexDesc.element_count};
+                                        indexDesc.element_count, sizeof(Vertex)};
     const UploadedGeometry streaming = {streamingVertices.Get(), streamingIndices.Get(),
-                                        streamingVertices.WrittenElements(), streamingIndices.WrittenElements()};
+                                        streamingVertices.WrittenElements(), streamingIndices.WrittenElements(),
+                                        sizeof(Vertex)};
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
