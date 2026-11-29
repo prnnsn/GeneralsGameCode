@@ -46,6 +46,25 @@ struct alignas(16) FogConstants
 };
 static_assert(sizeof(FogConstants) == 32);
 
+struct DirectionalLight
+{
+    float toLight[4]; // Normalized direction toward the light, in view space.
+    float diffuse[4];
+};
+struct alignas(16) LightingConstants
+{
+    float normalToView[3][4]; // Inverse-transpose normal rows, padded to registers.
+    float materialDiffuse[4];
+    float materialAmbient[4];
+    float sceneAmbient[4];
+    float materialEmissive[4];
+    DirectionalLight lights[4];
+    std::uint32_t normalizeNormals;
+    std::uint32_t useVertexDiffuse;
+    std::uint32_t padding[2];
+};
+static_assert(sizeof(LightingConstants) == 256);
+
 inline constexpr char PositionDiffuseUVShader[] = R"(
 cbuffer Transforms : register(b0)
 {
@@ -97,6 +116,40 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
 {
     return ApplyFog(input.diffuse, input.fog);
+}
+
+struct DirectionalLight
+{
+    float4 toLight;
+    float4 diffuse;
+};
+cbuffer Lighting : register(b3)
+{
+    row_major float3x4 normalToView;
+    float4 materialDiffuse;
+    float4 materialAmbient;
+    float4 sceneAmbient;
+    float4 materialEmissive;
+    DirectionalLight lights[4];
+    uint normalizeNormals;
+    uint useVertexDiffuse;
+};
+VertexOutput TransformLitPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
+                                          float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1, float3 normal : NORMAL0)
+{
+    VertexOutput result = TransformPositionDiffuseUV(position, diffuse, uv, detailUV);
+    float3 normalVS = mul(normalToView, float4(normal, 0.0));
+    const float lengthSquared = dot(normalVS, normalVS);
+    if (normalizeNormals && lengthSquared > 0.0) normalVS *= rsqrt(lengthSquared);
+
+    float3 lightDiffuse = 0.0;
+    [unroll] for (uint i = 0; i < 4; ++i)
+        lightDiffuse += lights[i].diffuse.rgb * max(dot(normalVS, lights[i].toLight.xyz), 0.0);
+
+    const float4 material = useVertexDiffuse ? result.diffuse : materialDiffuse;
+    const float3 color = materialEmissive.rgb + materialAmbient.rgb * sceneAmbient.rgb + material.rgb * lightDiffuse;
+    result.diffuse = float4(saturate(color), material.a);
+    return result;
 }
 
 Texture2D<float4> stageZeroTexture : register(t0);
