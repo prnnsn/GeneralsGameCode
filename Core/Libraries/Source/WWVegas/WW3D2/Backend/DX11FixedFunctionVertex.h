@@ -34,6 +34,18 @@ struct alignas(16) TextureStageConstants
 };
 static_assert(sizeof(TextureStageConstants) == 16);
 
+enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
+enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
+struct alignas(16) FogConstants
+{
+    float color[4];
+    float start;
+    float end;
+    FogMode mode;
+    FogDistance distance;
+};
+static_assert(sizeof(FogConstants) == 32);
+
 inline constexpr char PositionDiffuseUVShader[] = R"(
 cbuffer Transforms : register(b0)
 {
@@ -41,13 +53,34 @@ cbuffer Transforms : register(b0)
     row_major float4x4 view;
     row_major float4x4 projection;
 };
+cbuffer Fog : register(b2)
+{
+    float4 fogColor;
+    float fogStart;
+    float fogEnd;
+    uint fogMode;
+    uint fogDistance;
+};
 struct VertexOutput
 {
     float4 position : SV_Position;
     float4 diffuse : COLOR0;
     float2 uv : TEXCOORD0;
     float2 detailUV : TEXCOORD1;
+    float fog : TEXCOORD2;
 };
+float FogFactor(float3 viewPosition)
+{
+    if (fogMode == 0) return 1.0;
+    const float distance = fogDistance == 1 ? length(viewPosition) : abs(viewPosition.z);
+    if (fogEnd <= fogStart) return distance <= fogStart ? 1.0 : 0.0;
+    return saturate((fogEnd - distance) / (fogEnd - fogStart));
+}
+float4 ApplyFog(float4 color, float factor)
+{
+    const float3 target = fogMode == 2 ? 0.0 : (fogMode == 3 ? 1.0 : fogColor.rgb);
+    return float4(lerp(target, color.rgb, factor), color.a);
+}
 VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
                                        float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
 {
@@ -58,11 +91,12 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
     result.diffuse = diffuse.bgra;
     result.uv = uv;
     result.detailUV = detailUV;
+    result.fog = FogFactor(viewPosition.xyz);
     return result;
 }
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
 {
-    return input.diffuse;
+    return ApplyFog(input.diffuse, input.fog);
 }
 
 Texture2D<float4> stageZeroTexture : register(t0);
@@ -125,7 +159,7 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     }
     if (alphaTestMode == 1) clip(current.a - (96.0 / 255.0));
     if (alphaTestMode == 2) clip((159.0 / 255.0) - current.a);
-    return current;
+    return ApplyFog(current, input.fog);
 }
 )";
 }

@@ -59,6 +59,7 @@ struct Pipeline
     ComPtr<ID3D11PixelShader> pixelShader;
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11Buffer> transforms;
+    ComPtr<ID3D11Buffer> fog;
     ComPtr<ID3D11RasterizerState> rasterizer;
     ComPtr<ID3D11Texture2D> color;
     ComPtr<ID3D11RenderTargetView> target;
@@ -117,6 +118,12 @@ bool CreatePipeline(ID3D11Device &device, const VertexLayout &layout, Pipeline &
     const D3D11_SUBRESOURCE_DATA constantsData = {&identity, 0, 0};
     if (!Check(device.CreateBuffer(&constantsDesc, &constantsData, pipeline.transforms.GetAddressOf()),
                "Create fixed-function vertex constants"))
+        return false;
+
+    const DX11FixedFunction::FogConstants noFog = {};
+    const D3D11_SUBRESOURCE_DATA fogData = {&noFog, 0, 0};
+    constantsDesc.ByteWidth = sizeof(noFog);
+    if (!Check(device.CreateBuffer(&constantsDesc, &fogData, pipeline.fog.GetAddressOf()), "Create fog constants"))
         return false;
 
     const void *vertexCode = vertexBytecode->GetBufferPointer();
@@ -302,6 +309,54 @@ bool VerifyFixedFunctionTransforms(ID3D11DeviceContext &context, const Pipeline 
     const auto identity = IdentityTransforms();
     context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
     std::puts("Fixed-function world/view/projection, clip depth and diffuse verified");
+    return true;
+}
+
+bool VerifyFog(ID3D11DeviceContext &context, const Pipeline &pipeline, const UploadedGeometry &geometry)
+{
+    using namespace DX11FixedFunction;
+    const struct
+    {
+        FogConstants fog;
+        float depth;
+        std::array<unsigned char, 4> color;
+        const char *name;
+    } cases[] = {
+        {{{101 / 255.0f, 38 / 255.0f, 35 / 255.0f, 0}, 0.25f, 0.75f, FogMode::Color, FogDistance::ViewDepth},
+         -0.125f, TrianglePixel, "Fog near clamp"},
+        {{{101 / 255.0f, 38 / 255.0f, 35 / 255.0f, 0}, 0.25f, 0.75f, FogMode::Color, FogDistance::ViewDepth},
+         -0.5f, {69, 102, 135, 179}, "Fog depth midpoint"},
+        {{{101 / 255.0f, 38 / 255.0f, 35 / 255.0f, 0}, 0.25f, 0.75f, FogMode::Color, FogDistance::ViewDepth},
+         -0.875f, {101, 38, 35, 179}, "Fog far clamp"},
+        {{{101 / 255.0f, 38 / 255.0f, 35 / 255.0f, 0}, 0.60f, 0.85f, FogMode::Color, FogDistance::ViewDepth},
+         -0.5f, TrianglePixel, "Depth-based fog ignores lateral distance"},
+        {{{101 / 255.0f, 38 / 255.0f, 35 / 255.0f, 0}, 0.60f, 0.85f, FogMode::Color, FogDistance::Range},
+         -0.5f, {101, 38, 35, 179}, "Range-based vertex fog uses radial distance"},
+        {{{1, 0, 1, 0}, 0.25f, 0.75f, FogMode::Black, FogDistance::ViewDepth},
+         -0.5f, {19, 83, 118, 179}, "Fog scale fragment"},
+        {{{1, 0, 1, 0}, 0.25f, 0.75f, FogMode::White, FogDistance::ViewDepth},
+         -0.5f, {146, 211, 245, 179}, "White fog"}
+    };
+    auto transforms = IdentityTransforms();
+    transforms.projection[2][2] = -1.0f;
+    for (const auto &test : cases)
+    {
+        transforms.view[2][3] = test.depth;
+        context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &transforms, 0, 0);
+        context.UpdateSubresource(pipeline.fog.Get(), 0, nullptr, &test.fog, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{16, 16, test.color, 1}, {0, 0, ClearPixel}}, test.name))
+            return false;
+    }
+    const auto identity = IdentityTransforms();
+    const FogConstants noFog = {};
+    context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
+    context.UpdateSubresource(pipeline.fog.Get(), 0, nullptr, &noFog, 0, 0);
+    std::puts("Fixed-function vertex fog distance, color and alpha verified");
     return true;
 }
 
@@ -609,6 +664,9 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
     auto *constants = pipeline.transforms.Get();
     context.VSSetConstantBuffers(0, 1, &constants);
+    auto *fog = pipeline.fog.Get();
+    context.VSSetConstantBuffers(2, 1, &fog);
+    context.PSSetConstantBuffers(2, 1, &fog);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
     context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -620,6 +678,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
                         VerifyFixedFunctionTransforms(context, pipeline, immutable) &&
+                        VerifyFog(context, pipeline, immutable) &&
                         VerifyTextureStages(device, context, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, immutable);
