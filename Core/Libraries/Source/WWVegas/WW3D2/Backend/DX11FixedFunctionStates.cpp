@@ -122,11 +122,12 @@ HRESULT Cache::Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> 
     {
         const auto source = Factors(state.source);
         const auto dest = Factors(state.destination);
-        if (!source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat)
+        if (!source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat ||
+            (state.colorWriteMask & ~D3D11_COLOR_WRITE_ENABLE_ALL))
             return E_INVALIDARG;
         D3D11_BLEND_DESC desc = {};
         desc.RenderTarget[0] = {state.enabled, source.color, dest.color, D3D11_BLEND_OP_ADD, source.alpha,
-                                dest.alpha, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
+                                dest.alpha, D3D11_BLEND_OP_ADD, state.colorWriteMask};
         return device_->CreateBlendState(&desc, out);
     });
 }
@@ -156,8 +157,12 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
             if ((state.min != Filter::Point && state.min != Filter::Linear) ||
                 (state.mag != Filter::Point && state.mag != Filter::Linear))
                 return E_INVALIDARG;
-            desc.Filter = D3D11_ENCODE_BASIC_FILTER(state.min == Filter::Linear, state.mag == Filter::Linear,
-                                                   state.mip == Filter::Linear, D3D11_FILTER_REDUCTION_TYPE_STANDARD);
+            const auto filterType = [](Filter filter)
+            {
+                return filter == Filter::Linear ? D3D11_FILTER_TYPE_LINEAR : D3D11_FILTER_TYPE_POINT;
+            };
+            desc.Filter = D3D11_ENCODE_BASIC_FILTER(filterType(state.min), filterType(state.mag),
+                                                   filterType(state.mip), D3D11_FILTER_REDUCTION_TYPE_STANDARD);
             desc.MaxAnisotropy = 1;
         }
         desc.MaxLOD = state.mip == Filter::None ? 0.0f : D3D11_FLOAT32_MAX;
