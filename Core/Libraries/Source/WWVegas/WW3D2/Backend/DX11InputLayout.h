@@ -23,6 +23,9 @@ HRESULT CreatePositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers
 HRESULT CreateLitPositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                           const void *shader, std::size_t shaderBytes,
                                           Microsoft::WRL::ComPtr<ID3D11InputLayout> &output);
+HRESULT CreateLitPositionUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                                 const void *shader, std::size_t shaderBytes,
+                                 Microsoft::WRL::ComPtr<ID3D11InputLayout> &output);
 HRESULT CreateTransformedPositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                                const void *shader, std::size_t shaderBytes,
                                                Microsoft::WRL::ComPtr<ID3D11InputLayout> &output);

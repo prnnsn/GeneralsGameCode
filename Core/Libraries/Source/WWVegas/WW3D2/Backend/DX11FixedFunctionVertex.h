@@ -234,8 +234,8 @@ cbuffer Lighting : register(b3)
     uint useVertexDiffuse;
     uint localViewer;
 };
-VertexOutput TransformLitPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
-                                          float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1, float3 normal : NORMAL0)
+VertexOutput TransformLitVertex(float3 position, float4 diffuse, float2 uv, float2 detailUV, float3 normal,
+                                bool hasVertexDiffuse)
 {
     float3 normalVS = mul(normalToView, float4(normal, 0.0));
     const float lengthSquared = dot(normalVS, normalVS);
@@ -246,10 +246,21 @@ VertexOutput TransformLitPositionDiffuseUV(float3 position : POSITION, float4 di
     [unroll] for (uint i = 0; i < 4; ++i)
         lightDiffuse += lights[i].diffuse.rgb * max(dot(normalVS, lights[i].toLight.xyz), 0.0);
 
-    const float4 material = useVertexDiffuse ? result.diffuse : materialDiffuse;
+    const float4 material = hasVertexDiffuse && useVertexDiffuse ? result.diffuse : materialDiffuse;
     const float3 color = materialEmissive.rgb + materialAmbient.rgb * sceneAmbient.rgb + material.rgb * lightDiffuse;
     result.diffuse = float4(saturate(color), material.a);
     return result;
+}
+
+VertexOutput TransformLitPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
+                                          float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1, float3 normal : NORMAL0)
+{
+    return TransformLitVertex(position, diffuse, uv, detailUV, normal, true);
+}
+
+VertexOutput TransformLitPositionUV(float3 position : POSITION, float3 normal : NORMAL0, float2 uv : TEXCOORD0)
+{
+    return TransformLitVertex(position, 1.0, uv, uv, normal, false);
 }
 
 Texture2D<float4> stageZeroTexture : register(t0);

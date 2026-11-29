@@ -11,9 +11,9 @@ namespace
 HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout, unsigned uvCount,
                      bool withNormal, bool transformed,
                      const void *shader, std::size_t shaderBytes,
-                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output, bool withDiffuse = true)
 {
-    if (!shader || !shaderBytes || layout.count != 2 + uvCount + unsigned(withNormal) ||
+    if (!shader || !shaderBytes || layout.count != 1 + uvCount + unsigned(withNormal) + unsigned(withDiffuse) ||
         !RenderBuffers::ValidLayout(layout))
         return E_INVALIDARG;
 
@@ -37,6 +37,8 @@ HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &la
             element.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
             break;
         case RenderBuffers::Semantic::Diffuse:
+            if (!withDiffuse)
+                return E_INVALIDARG;
             element.SemanticName = "COLOR";
             element.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
             break;
@@ -94,6 +96,13 @@ HRESULT CreateLitPositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuff
                                           Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
     return CreateLayout(device, layout, 2, true, false, shader, shaderBytes, output);
+}
+
+HRESULT CreateLitPositionUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                                 const void *shader, std::size_t shaderBytes,
+                                 Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 1, true, false, shader, shaderBytes, output, false);
 }
 
 HRESULT CreateTransformedPositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,

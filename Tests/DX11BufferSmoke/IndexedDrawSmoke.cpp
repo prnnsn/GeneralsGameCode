@@ -487,6 +487,83 @@ bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &
     return true;
 }
 
+bool VerifyLitSingleUV(ID3D11Device &device, ID3D11DeviceContext &context, const Pipeline &pipeline,
+                       const LitPipeline &lit)
+{
+    using namespace DX11FixedFunction;
+    struct MeshVertex
+    {
+        float position[3];
+        float normal[3];
+        float uv[2];
+    };
+    const MeshVertex vertices[] = {
+        {{-0.75f, -0.75f, 0}, {0, 0, 1}, {0, 0.5f}},
+        {{0, 0.75f, 0}, {0, 0, 1}, {0.5f, 0.5f}},
+        {{0.75f, -0.75f, 0}, {0, 0, 1}, {1, 0.5f}}
+    };
+    const std::uint16_t indices[] = {0, 1, 2};
+    const VertexLayout layout = {sizeof(MeshVertex), 3, {
+        {Semantic::Position, 0, ElementType::Float3, offsetof(MeshVertex, position)},
+        {Semantic::Normal, 0, ElementType::Float3, offsetof(MeshVertex, normal)},
+        {Semantic::TexCoord, 0, ElementType::Float2, offsetof(MeshVertex, uv)}
+    }};
+    const BufferDesc vd = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                           3, sizeof(MeshVertex), IndexFormat::Absent, layout};
+    const BufferDesc id = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+                           3, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    ComPtr<ID3D11Buffer> vb;
+    ComPtr<ID3D11Buffer> ib;
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11InputLayout> input;
+    ComPtr<ID3D11VertexShader> shader;
+    if (!Check(DX11Buffers::CreateImmutableBuffer(device, vd, vertices, sizeof(vertices), vb), "Upload XYZ/NORMAL/UV") ||
+        !Check(DX11Buffers::CreateImmutableBuffer(device, id, indices, sizeof(indices), ib), "Upload mesh indices") ||
+        !CompileShader("TransformLitPositionUV", "vs_5_0", code) ||
+        !Check(DX11Input::CreateLitPositionUVLayout(device, layout, code->GetBufferPointer(), code->GetBufferSize(), input),
+               "Create XYZ/NORMAL/UV layout") ||
+        !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, shader.GetAddressOf()),
+               "Create XYZ/NORMAL/UV vertex shader"))
+        return false;
+
+    auto wrong = layout;
+    wrong.attributes[1] = {Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(MeshVertex, normal)};
+    const auto valid = input;
+    if (DX11Input::CreateLitPositionUVLayout(device, wrong, code->GetBufferPointer(), code->GetBufferSize(), input)
+        != E_INVALIDARG || input.Get() != valid.Get())
+        return false;
+
+    LightingConstants light = {};
+    light.normalToView[0][0] = light.normalToView[1][1] = light.normalToView[2][2] = 1.0f;
+    light.materialDiffuse[0] = 1.0f;
+    light.materialDiffuse[1] = 0.5f;
+    light.materialDiffuse[2] = 0.25f;
+    light.materialDiffuse[3] = 0.75f;
+    light.lights[0] = {{0, 0, 1, 0}, {1, 1, 1, 0}};
+    light.useVertexDiffuse = 1; // With no COLOR0, fall back to material diffuse.
+    context.UpdateSubresource(lit.constants.Get(), 0, nullptr, &light, 0, 0);
+    auto *lighting = lit.constants.Get();
+    context.VSSetConstantBuffers(3, 1, &lighting);
+    context.VSSetShader(shader.Get(), nullptr, 0);
+    context.IASetInputLayout(input.Get());
+
+    const UploadedGeometry geometry = {vb.Get(), ib.Get(), 3, 3, sizeof(MeshVertex)};
+    BindClearedTarget(context, pipeline);
+    const bool submitted = Submit(context, geometry, {});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    const bool matched = submitted &&
+        VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                     {{10, 23, {255, 11, 0, 71}, 1}, {20, 23, {0, 128, 32, 72}, 1}, {0, 0, ClearPixel}},
+                     "Lit single-UV geometry");
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    lighting = nullptr;
+    context.VSSetConstantBuffers(3, 1, &lighting);
+    if (matched)
+        std::puts("Packed lit XYZ/NORMAL/UV mesh and material diffuse fallback verified");
+    return matched;
+}
+
 bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
                         const Pipeline &pipeline, const LitPipeline &lit, const UploadedGeometry &geometry)
 {
@@ -699,6 +776,9 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
 
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[1].constants, 0, 0);
+    if (!VerifyLitSingleUV(device, context, pipeline, lit))
+        return false;
 
     ComPtr<ID3D11SamplerState> linear;
     auto linearSampler = descSampler;
