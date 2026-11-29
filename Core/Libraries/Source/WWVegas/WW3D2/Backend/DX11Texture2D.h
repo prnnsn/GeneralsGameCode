@@ -23,6 +23,23 @@ HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Tex
                                  const MipSource *sources, std::size_t sourceCount,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
 
+HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                               const MipSource *sources, std::size_t sourceCount,
+                               Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+
+struct TextureRegion
+{
+    std::uint32_t x;
+    std::uint32_t y;
+    std::uint32_t width;
+    std::uint32_t height;
+};
+
+// The source starts at the rectangle's first pixel. Use the owning device's
+// immediate context. True means that the validated update was submitted.
+bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &texture, unsigned level,
+                           const TextureRegion &region, const MipSource &source);
+
 // A single-level texture whose entire content is replaced on the render thread.
 // Replace uses the creating device's immediate context.
 class DynamicTexture2D

@@ -43,9 +43,8 @@ HRESULT CreateNativeTexture(ID3D11Device &device, const RenderTextures::Texture2
         output = std::move(created);
     return result;
 }
-}
 
-HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+HRESULT CreateInitializedTexture(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, D3D11_USAGE usage,
                                  const MipSource *sources, std::size_t sourceCount,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
 {
@@ -64,7 +63,50 @@ HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Tex
         initialization[level].SysMemPitch = source.rowPitch;
     }
 
-    return CreateNativeTexture(device, desc, D3D11_USAGE_IMMUTABLE, initialization.data(), output);
+    return CreateNativeTexture(device, desc, usage, initialization.data(), output);
+}
+}
+
+HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const MipSource *sources, std::size_t sourceCount,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    return CreateInitializedTexture(device, desc, D3D11_USAGE_IMMUTABLE, sources, sourceCount, output);
+}
+
+HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                               const MipSource *sources, std::size_t sourceCount,
+                               Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    return CreateInitializedTexture(device, desc, D3D11_USAGE_DEFAULT, sources, sourceCount, output);
+}
+
+bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &texture, unsigned level,
+                           const TextureRegion &region, const MipSource &source)
+{
+    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        return false;
+
+    D3D11_TEXTURE2D_DESC native = {};
+    texture.GetDesc(&native);
+    if (native.Usage != D3D11_USAGE_DEFAULT || native.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
+        native.ArraySize != 1 || native.SampleDesc.Count != 1)
+        return false;
+
+    const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, WW3D_FORMAT_A8R8G8B8};
+    RenderTextures::MipLayout mip;
+    if (!RenderTextures::TryMipLayout(desc, level, mip) || region.x >= mip.width || region.y >= mip.height ||
+        region.width > mip.width - region.x || region.height > mip.height - region.y)
+        return false;
+
+    const RenderTextures::Texture2DDesc sourceDesc = {region.width, region.height, 1, desc.format};
+    RenderTextures::MipLayout sourceLayout;
+    if (!RenderTextures::TryMipLayout(sourceDesc, 0, sourceLayout) || !ValidSource(sourceLayout, source))
+        return false;
+
+    const D3D11_BOX box = {region.x, region.y, 0, region.x + region.width, region.y + region.height, 1};
+    context.UpdateSubresource(&texture, level, &box, source.data, source.rowPitch, 0);
+    return true;
 }
 
 HRESULT DynamicTexture2D::Create(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc, const MipSource &source)
