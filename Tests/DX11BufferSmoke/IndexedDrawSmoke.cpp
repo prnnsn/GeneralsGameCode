@@ -813,6 +813,104 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     return true;
 }
 
+bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                          const Pipeline &pipeline, const UploadedGeometry &geometry)
+{
+    using Factor = Renderer::BlendFactor;
+    const DX11States::Blend writeRgb = {false, Factor::One, Factor::Zero,
+        D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE};
+    DX11States::Sampler point;
+    point.u = point.v = Renderer::TextureAddress::Clamp;
+    ComPtr<ID3D11SamplerState> sampler;
+    ComPtr<ID3D11BlendState> blend;
+    if (!Check(states.Get(point, sampler), "Terrain point sampler") ||
+        !Check(states.Get(writeRgb, blend), "Terrain RGB write mask"))
+        return false;
+
+    constexpr std::uint32_t texels[][2] = {
+        {0xfff0a078, 0xff78f0c8}, {0xff80ff40, 0xffff8080},
+        {0xff80c0ff, 0xffff80c0}, {0xffe0ff80, 0xff80e0ff}
+    };
+    const RenderTextures::Texture2DDesc textureDesc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
+    ComPtr<ID3D11ShaderResourceView> textureViews[4];
+    ID3D11ShaderResourceView *views[4] = {};
+    for (unsigned stage = 0; stage < std::size(views); ++stage)
+    {
+        ComPtr<ID3D11Texture2D> texture;
+        const DX11Textures::MipSource source = {texels[stage], sizeof(texels[stage]), sizeof(texels[stage])};
+        if (!Check(DX11Textures::CreateImmutableTexture2D(device, textureDesc, &source, 1, texture), "Terrain texture") ||
+            !Check(device.CreateShaderResourceView(texture.Get(), nullptr, textureViews[stage].GetAddressOf()),
+                   "Terrain texture view"))
+            return false;
+        views[stage] = textureViews[stage].Get();
+    }
+
+    const DX11FixedFunction::TerrainTextureCoordinates coordinates = {
+        {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}},
+        {{-0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}}
+    };
+    D3D11_BUFFER_DESC desc = {};
+    desc.ByteWidth = sizeof(coordinates);
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    const D3D11_SUBRESOURCE_DATA data = {&coordinates, 0, 0};
+    ComPtr<ID3D11Buffer> constants;
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3D11VertexShader> vertexShader;
+    if (!Check(device.CreateBuffer(&desc, &data, constants.GetAddressOf()), "Terrain coordinates buffer") ||
+        !CompileShader("TransformTerrainVertex", "vs_5_0", code) ||
+        !Check(device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                         vertexShader.GetAddressOf()), "Terrain vertex shader"))
+        return false;
+
+    auto *constantBuffer = constants.Get();
+    context.VSSetConstantBuffers(6, 1, &constantBuffer);
+    context.VSSetShader(vertexShader.Get(), nullptr, 0);
+    ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get(), sampler.Get(), sampler.Get()};
+    context.PSSetShaderResources(0, 4, views);
+    context.PSSetSamplers(0, 4, samplers);
+    context.OMSetBlendState(blend.Get(), nullptr, 0xffffffffu);
+
+    const struct { const char *entry; std::array<unsigned char, 4> left; std::array<unsigned char, 4> right; } cases[] = {
+        {"OutputTerrainSingle", {37, 83, 118, 77}, {19, 166, 59, 77}},
+        {"OutputTerrainBase", {35, 52, 55, 77}, {9, 156, 46, 77}},
+        {"OutputTerrainOneMap", {17, 39, 55, 77}, {9, 78, 35, 77}},
+        {"OutputTerrainTwoMaps", {9, 35, 55, 77}, {8, 78, 17, 77}}
+    };
+    const float clear[] = {0, 0, 0, 77.0f / 255};
+    for (const auto &test : cases)
+    {
+        ComPtr<ID3DBlob> pixelCode;
+        ComPtr<ID3D11PixelShader> pixelShader;
+        if (!CompileShader(test.entry, "ps_5_0", pixelCode) ||
+            !Check(device.CreatePixelShader(pixelCode->GetBufferPointer(), pixelCode->GetBufferSize(),
+                                            nullptr, pixelShader.GetAddressOf()), "Terrain pixel shader"))
+            return false;
+        context.PSSetShader(pixelShader.Get(), nullptr, 0);
+        auto *target = pipeline.target.Get();
+        context.ClearRenderTargetView(target, clear);
+        context.OMSetRenderTargets(1, &target, nullptr);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{10, 23, test.left, 1}, {20, 23, test.right, 1}, {0, 0, {0, 0, 0, 77}}}, test.entry))
+            return false;
+    }
+
+    ID3D11ShaderResourceView *emptyViews[4] = {};
+    ID3D11SamplerState *emptySamplers[4] = {};
+    context.PSSetShaderResources(0, 4, emptyViews);
+    context.PSSetSamplers(0, 4, emptySamplers);
+    constantBuffer = nullptr;
+    context.VSSetConstantBuffers(6, 1, &constantBuffer);
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    std::puts("Four retail terrain shader formulas and destination alpha verified");
+    return true;
+}
+
 bool VerifyRasterizerAndBlend(ID3D11DeviceContext &context, DX11States::Cache &states, const Pipeline &pipeline,
                               const UploadedGeometry &geometry)
 {
@@ -1253,6 +1351,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyFog(context, pipeline, immutable) &&
                         VerifyLighting(context, pipeline, lit, immutable) &&
                         VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
+                        VerifyTerrainShaders(device, context, states, pipeline, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&
                         VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
                         VerifyTargets(device, context, states, immutable);
