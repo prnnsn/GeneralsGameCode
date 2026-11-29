@@ -951,6 +951,10 @@ void Renderer::Set_Alpha_Argument2(unsigned stage, TextureArgument value, Textur
 {
     Write_Texture_Stage(stage,D3DTSS_ALPHAARG2,To_D3D_TextureArgument(value),mode);
 }
+void Renderer::Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU | coordinate_index);
+}
 void Renderer::Set_Untracked_Passthrough_Coordinates(unsigned stage,unsigned coordinate_index)
 {
     DX8CALL(SetTextureStageState(stage,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_PASSTHRU | coordinate_index));
