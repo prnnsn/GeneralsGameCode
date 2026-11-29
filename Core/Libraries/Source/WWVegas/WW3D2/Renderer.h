@@ -190,6 +190,7 @@ public:
     static void Set_Alpha_Test(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
+    static void Set_Normalize_Normals(bool value);
     static void Set_Cull(Cull value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Enable(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Compare(Compare value, StateWrite mode = StateWrite::Cached);
