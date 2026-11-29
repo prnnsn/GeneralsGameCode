@@ -11,3 +11,9 @@ General's Barracks. Move the unit and stop it to trigger the stealth
 transition. Check the friendly model during the transition and the
 appearance of adjacent models. Revert this slice and rebuild to restore
 the direct DX8 state writes.
+
+The Win32 Release branch based on fork main `b3541b66e` built both games
+and both World Builders and passed 294 automated tests per game. The
+owner confirmed the gameplay check on the local Contra Invasion 2023
+Online RC baseline with this same alpha-state change. The tested executable
+has SHA-256 `C054FBAF67FC4D622C935895109D93A4009344B63CECE22E534DCC4C64D791F1`.
