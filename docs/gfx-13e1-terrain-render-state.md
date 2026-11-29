@@ -16,3 +16,9 @@ alpha. This build exercises the DX8 reference path.
 
 Revert this change and rebuild to restore direct terrain state calls.
 The branch uses the preceding color-write mask adapter.
+
+The Win32 Release branch built both games and both World Builders and
+passed 294 automated tests per game. The owner confirmed the visual
+test in Contra Invasion 2023 Online RC on the local game baseline with
+the same terrain changes. The tested executable has SHA-256
+`B71CB81ACAB294AF78448F1DB1CD223276144C4B6B1AB563BA0C047C60C1A867`.
