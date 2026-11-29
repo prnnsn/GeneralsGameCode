@@ -246,9 +246,12 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
         const float4 detail = detailTexture.Sample(detailSampler, input.detailUV);
         current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
     }
-    const float reference = (alphaReference & 0xffu) / 255.0;
-    if (alphaTestMode == 1) clip(current.a - reference);
-    if (alphaTestMode == 2) clip(reference - current.a);
+    // Compare in reference units. Normalizing a changing reference can round
+    // differently from UNORM texture sampling at an inclusive boundary.
+    const float reference = float(alphaReference & 0xffu);
+    const float alpha = current.a * 255.0;
+    if (alphaTestMode == 1) clip(alpha - reference);
+    if (alphaTestMode == 2) clip(reference - alpha);
     return ApplyFog(current, input.fog);
 }
 )";
