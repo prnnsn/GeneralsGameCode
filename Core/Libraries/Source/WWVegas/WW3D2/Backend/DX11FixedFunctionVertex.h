@@ -72,6 +72,14 @@ struct alignas(16) TextureCoordinateConstants
 };
 static_assert(sizeof(TextureCoordinateConstants) == 128);
 
+// Two affine camera-to-texture maps for the terrain noise stages.
+struct alignas(16) TerrainTextureCoordinates
+{
+    float stageTwo[2][4];
+    float stageThree[2][4];
+};
+static_assert(sizeof(TerrainTextureCoordinates) == 64);
+
 enum class FogMode : std::uint32_t { Disabled = 0, Color = 1, Black = 2, White = 3 };
 enum class FogDistance : std::uint32_t { ViewDepth = 0, Range = 1 };
 struct alignas(16) FogConstants
@@ -329,6 +337,55 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     if (alphaTestMode == 1) clip(difference);
     if (alphaTestMode == 2) clip(-difference);
     return ApplyFog(current, input.fog);
+}
+
+cbuffer TerrainCoordinates : register(b6)
+{
+    row_major float2x4 stageTwoCoordinates;
+    row_major float2x4 stageThreeCoordinates;
+};
+Texture2D<float4> terrainStageTwo : register(t2);
+Texture2D<float4> terrainStageThree : register(t3);
+SamplerState terrainStageTwoSampler : register(s2);
+SamplerState terrainStageThreeSampler : register(s3);
+struct TerrainVertexOutput
+{
+    float4 position : SV_Position;
+    float4 diffuse : COLOR0;
+    float2 uv0 : TEXCOORD0;
+    float2 uv1 : TEXCOORD1;
+    float2 uv2 : TEXCOORD2;
+    float2 uv3 : TEXCOORD3;
+};
+TerrainVertexOutput TransformTerrainVertex(float3 position : POSITION, float4 diffuse : COLOR0,
+                                           float2 uv0 : TEXCOORD0, float2 uv1 : TEXCOORD1)
+{
+    const float4 viewPosition = mul(view, mul(world, float4(position, 1.0)));
+    TerrainVertexOutput result;
+    result.position = mul(projection, viewPosition);
+    result.diffuse = diffuse.bgra;
+    result.uv0 = uv0;
+    result.uv1 = uv1;
+    result.uv2 = mul(stageTwoCoordinates, viewPosition);
+    result.uv3 = mul(stageThreeCoordinates, viewPosition);
+    return result;
+}
+float4 OutputTerrainSingle(TerrainVertexOutput input) : SV_Target0
+{
+    return detailTexture.Sample(detailSampler, input.uv1) * input.diffuse;
+}
+float4 OutputTerrainBase(TerrainVertexOutput input) : SV_Target0
+{
+    return detailTexture.Sample(detailSampler, input.uv1) *
+           stageZeroTexture.Sample(stageZeroSampler, input.uv0) * input.diffuse;
+}
+float4 OutputTerrainOneMap(TerrainVertexOutput input) : SV_Target0
+{
+    return OutputTerrainBase(input) * terrainStageTwo.Sample(terrainStageTwoSampler, input.uv2);
+}
+float4 OutputTerrainTwoMaps(TerrainVertexOutput input) : SV_Target0
+{
+    return OutputTerrainOneMap(input) * terrainStageThree.Sample(terrainStageThreeSampler, input.uv3);
 }
 )";
 }
