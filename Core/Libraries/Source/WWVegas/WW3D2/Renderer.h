@@ -185,6 +185,7 @@ public:
     static void Set_Blend_Enable(bool value, StateWrite mode = StateWrite::Cached);
     // Bits 0 through 3 control writes to R, G, B and A respectively.
     static constexpr unsigned ColorWriteRGB = 0x07;
+    static constexpr unsigned ColorWriteAlpha = 0x08;
     static bool Supports_Color_Write_Mask();
     static unsigned Get_Color_Write_Mask(unsigned fallback);
     static void Set_Color_Write_Mask(unsigned value);
@@ -218,6 +219,7 @@ public:
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
     static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                     const Matrix4x4 & transform);
+    static void Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
     static void Set_Untracked_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
     static void Clear_Untracked_Texture(unsigned stage);
 
