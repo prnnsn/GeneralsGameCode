@@ -23,6 +23,11 @@ HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Tex
                                  const MipSource *sources, std::size_t sourceCount,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
 
+// Upload the packed mip payload from an already parsed legacy 2D DDS.
+HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const unsigned char *payload, std::uint32_t payloadBytes,
+                                 Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+
 HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
                                const MipSource *sources, std::size_t sourceCount,
                                Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
