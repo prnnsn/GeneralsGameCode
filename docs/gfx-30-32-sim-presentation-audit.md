@@ -24,13 +24,23 @@ Source baseline: 669bdff725182da2b279bc8f7787a55ddab2f837 (#120). This is a repr
 | frame ordering / deterministic state | GameEngine::update VERIFY_CRC block surrounds radar/audio/client/messages/network; logic outside; step after logic. | Retain tick order, CRC/RNG streams, replay formats, INI and asset format. Verify CRC at corresponding ticks, not wall-clock frames. |
 | particles and audio | GameClient.cpp:685–739 updates display before bone-attached particles; particle update gated by logic hasUpdated and freeze. | Audit every RNG/timer and gameplay consumer; do not move whole particle update to independent wall time. Audio and input ownership separate tasks. |
 
+### Radar visibility and texture failures
+
+`W3DRadar::canRenderObject` calls `Object::getShroudedStatus`. In both games, `PartitionData::getShroudedStatus` can refresh the per-player shroud cache, change `m_everSeenByPlayer`, and create or release a ghost snapshot. See `PartitionManager.cpp` at `1584` in Generals and `1588` in Zero Hour at `b3541b66e`.
+
+In `main`, the radar reaches this query after the overlay mip is mapped and its rows are cleared. The #122 draft at `fdd68b575` collects blips before either check. A failed map can therefore change visibility history while leaving the previous overlay pixels in place. This is a source-level ordering difference. Its effect on gameplay, CRC and replay remains unverified.
+
+For the same-thread pilot, keep visibility evaluation after successful map and clear, and pass only resolved blip values to the rasterizer. Moving evaluation earlier requires a visibility result that the owner of the shroud state can supply without changing its update order. Agree on that contract with SIM before moving the query across the boundary.
+
+Verify a failed map with invalidated shroud cache entries, followed by a successful retry. Compare visibility cache and ghost snapshot transitions as well as overlay pixels. Cover a previously seen building moving from clear to fogged or shrouded, a forced refresh on observer change, and reset or map reload.
+
 ## Execution map (not a prerequisite of GFX 13)
 
 | Stage | Work | State / gate |
 | --- | --- | --- |
 | 30a / 32a | Initial timing and boundary audit | This document; expand call graph before any general separation |
 | 31a | Named Tracy scopes in both games | #121 code draft; collect measured baseline, compare counts and CRC |
-| 30b.1 / 32b pilot | Value-only radar overlay scratch, same thread | #122 code draft; compare pixels/visibility/lifetime, measure extra CPU work |
+| 30b.1 / 32b pilot | Value-only radar overlay scratch, same thread | #122 code draft; resolve visibility ordering on map failure, then compare pixels, visibility, lifetime and CPU cost |
 | 30b.2 | Radar history and interpolation | After #122 accepted; stable IDs, visible samples, reset/discontinuity, pause/stall, no hidden position retention; test cadence independently |
 | 30b.3 | Optional finer visual resolution / batched screen-space marker presentation | Only if profiling and visual evidence warrant; no backend-specific draw path or logical radar coordinate changes |
 | 30c–f | World transform, turret/bone, visual projectile and camera follow interpolation | Audit actual existing paths, exclude authoritative matrices; one consumer per review |
