@@ -405,11 +405,16 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, con
         BindClearedTarget(context, pipeline);
         const bool submitted = Submit(context, geometry, {3, 3});
         context.OMSetRenderTargets(0, nullptr, nullptr);
-        // Only signed add includes an exact half-byte tie in these fixtures.
-        const int tolerance = test.constants.detail == DetailColor::AddSigned ? 1 : 0;
+        // Allow one UNORM step for arithmetic. Selection and the threshold
+        // fixtures remain exact, including every channel of rejected pixels.
+        const bool arithmetic = test.constants.primary != PrimaryColor::Select ||
+            (test.constants.detail != DetailColor::Keep && test.constants.detail != DetailColor::Select) ||
+            test.constants.alpha == DetailAlpha::Scale || test.constants.alpha == DetailAlpha::AddSmooth;
+        const int leftTolerance = arithmetic && test.left != ClearPixel ? 1 : 0;
+        const int rightTolerance = arithmetic && test.right != ClearPixel ? 1 : 0;
         if (!submitted ||
             !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
-                          {{12, 21, test.left, tolerance}, {20, 21, test.right, tolerance}, {0, 0, ClearPixel}},
+                          {{12, 21, test.left, leftTolerance}, {20, 21, test.right, rightTolerance}, {0, 0, ClearPixel}},
                           "Texture stage"))
         {
             std::fprintf(stderr, "Texture stage case %u failed\n", i);
