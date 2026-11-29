@@ -86,6 +86,8 @@ protected:
 	void drawIcons( Int pixelX, Int pixelY, Int width, Int height );	///< draw all of the radar icons
 	void updateObjectTexture(TextureClass *texture);
 	static Bool canRenderObject( const RadarObject *rObj, const Player *localPlayer );
+	// Candidate for presentation only; call outside SIM/update/reset/load callbacks.
+	static Bool canRenderObjectReadOnly( const RadarObject *rObj, const Player *localPlayer );
 	void renderObjectList( const RadarObject *listHead, const RenderTextures::SurfaceWriteView &view );
 	void interpolateColorForHeight( RGBColor *color,
 																	Real height,
