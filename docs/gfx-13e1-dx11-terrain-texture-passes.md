@@ -10,10 +10,9 @@ The Win32 probe compares pixels against a DX8 reference that executes the
 original four pixel programs from the installed archive. It tests distinct
 texels per stage and checks destination alpha exactly. The RGB comparison
 allows a one-level UNORM difference for sequential multiplication.
-Expected colors use DX8 hardware vertex processing. On this machine the
-DX8 software vertex processing path selected different texels for the
-second generated noise map. The
-fixture covers these shader inputs and output, independent of live terrain
+Expected colors use DX8 hardware vertex processing. The DX8 software
+vertex processing path selected different texels in this fixture. The
+tests cover these shader inputs and output independently of live terrain
 buffers, the material manager and the water composite.
 
 Build and run hardware and WARP as in
