@@ -618,6 +618,32 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
                        {20, 23, {255, 97, 0, 96}}, {0, 0, ClearPixel}}, "Projected detail texture"))
         return false;
 
+    const TextureCoordinateConstants cameraAffine = {
+        {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition, UVTransformMode::Affine}, {}
+    };
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &cameraAffine, 0, 0);
+    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    const auto identity = IdentityTransforms();
+    for (const float shift : {0.0f, 0.5f})
+    {
+        // Move the view-space point while keeping the triangle in the same
+        // screen pixels. The sample can only change through the UV source.
+        auto transforms = identity;
+        transforms.view[0][3] = shift;
+        transforms.projection[0][3] = -shift;
+        context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &transforms, 0, 0);
+        BindClearedTarget(context, pipeline);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const std::array<unsigned char, 4> left =
+            shift == 0.0f ? std::array<unsigned char, 4>{255, 21, 0, 95} : std::array<unsigned char, 4>{0, 255, 128, 96};
+        if (!submitted ||
+            !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                          {{10, 23, left}, {20, 23, {0, 255, 128, 96}}, {0, 0, ClearPixel}}, "Camera-space affine texture"))
+            return false;
+    }
+    context.UpdateSubresource(pipeline.transforms.Get(), 0, nullptr, &identity, 0, 0);
+
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
 
@@ -649,6 +675,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
     std::puts("Texture UV source selection and independent affine transforms verified");
     std::puts("DX8 reference projected texture pixels and independent detail projection verified");
+    std::puts("Camera-space affine texture source verified with unchanged screen coverage");
     std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
     return true;
 }
