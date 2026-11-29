@@ -93,8 +93,8 @@ protected:
 		Int x, y;
 		Color argb;
 	};
-	void collectOverlayBlips( const RadarObject *listHead, const Player *player );
-	void renderOverlayBlips( const RenderTextures::SurfaceWriteView &view ) const;
+	void collectOverlayBlips( const RadarObject *listHead, Int width, Int height );
+	void renderOverlayBlips( const RenderTextures::SurfaceWriteView &view, Int width, Int height ) const;
 	std::vector<OverlayBlip> m_overlayBlips; ///< reusable scratch, empty after each overlay update
 	void interpolateColorForHeight( RGBColor *color,
 																	Real height,
