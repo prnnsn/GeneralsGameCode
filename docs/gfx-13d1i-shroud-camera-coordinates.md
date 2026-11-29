@@ -12,3 +12,9 @@ while the boundary is visible. Check that dark and explored terrain regions
 remain aligned with the same map positions. Move the scout away and check
 the normal fog transition. Revert the commit and rebuild to restore the
 direct DX8 calls.
+
+The Win32 Release branch based on fork main `b3541b66e` built both games
+and both World Builders and passed 294 automated tests per game. The owner
+confirmed the gameplay check on the local Contra Invasion 2023 Online RC
+baseline with the same shroud routing change. The tested executable has
+SHA-256 `F4A399661609BFDC833198D86E5A6B4AF68C607C38ACA59729A16AC97FA07597`.
