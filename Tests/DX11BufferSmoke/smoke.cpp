@@ -3,6 +3,7 @@
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "IndexedDrawSmoke.h"
+#include "ResourceRecoverySmoke.h"
 #include "TextureUploadSmoke.h"
 #include "TextureStorageSmoke.h"
 
@@ -236,7 +237,8 @@ int main(int argc, char **argv)
         !ReportAdapter(device, warp, level) || !RunBufferTests(*device.Get(), *context.Get()) ||
         !RunIndexedDrawTests(*device.Get(), *context.Get()) ||
         !RunTextureUploadTests(*device.Get(), *context.Get()) ||
-        !RunTextureStorageTests(*device.Get(), *context.Get()))
+        !RunTextureStorageTests(*device.Get(), *context.Get()) ||
+        !RunResourceRecoveryTests(*device.Get(), *context.Get(), warp))
         return 1;
 
     std::puts("DX11 buffer and texture smoke passed");
