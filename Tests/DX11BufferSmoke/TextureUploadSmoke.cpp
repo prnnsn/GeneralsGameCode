@@ -13,6 +13,7 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 using DX11Textures::MipSource;
+using DX11Textures::TextureRegion;
 using RenderTextures::Texture2DDesc;
 
 struct Image
@@ -183,6 +184,75 @@ bool VerifyDynamicTexture(ID3D11Device &device, ID3D11DeviceContext &context)
     std::puts("Dynamic texture updates, queued copies and invalid inputs verified");
     return true;
 }
+
+void ApplyExpectedRegion(Image &target, const TextureRegion &region, const Image &source)
+{
+    for (UINT y = 0; y < source.height; ++y)
+        std::memcpy(target.pixels.data() + (region.y + y) * target.pitch + region.x * 4,
+                    source.pixels.data() + y * source.pitch, source.width * 4);
+}
+
+bool VerifyRegionUpdates(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Texture2D &immutable)
+{
+    const Texture2DDesc desc = {11, 9, 4, WW3D_FORMAT_A8R8G8B8};
+    const std::array<Image, 4> initial = {
+        MakeImage(11, 9, 56, 17), MakeImage(5, 4, 32, 49), MakeImage(2, 2, 16, 83), MakeImage(1, 1, 4, 107)
+    };
+    const std::array<MipSource, 4> sources = {initial[0].Source(), initial[1].Source(),
+                                            initial[2].Source(), initial[3].Source()};
+    ComPtr<ID3D11Texture2D> texture;
+    if (!Check(DX11Textures::CreateDefaultTexture2D(device, desc, sources.data(), sources.size(), texture),
+               "Create region-updatable texture"))
+        return false;
+
+    const TextureRegion topRegion = {2, 1, 3, 4};
+    const TextureRegion lowerRegion = {3, 2, 2, 2};
+    const Image topPatch = MakeImage(3, 4, 24, 143);
+    const Image lowerPatch = MakeImage(2, 2, 16, 175);
+    const auto topSource = topPatch.Source();
+    auto invalidPitch = topSource;
+    invalidPitch.rowPitch = 8;
+    auto shortSource = topSource;
+    --shortSource.byteCount;
+    auto missingSource = topSource;
+    missingSource.data = nullptr;
+    ComPtr<ID3D11DeviceContext> deferred;
+    if (!Check(device.CreateDeferredContext(0, deferred.GetAddressOf()), "Create deferred context for rejection check"))
+        return false;
+
+    using DX11Textures::UpdateTexture2DRegion;
+    if (UpdateTexture2DRegion(*deferred.Get(), *texture.Get(), 0, topRegion, topSource) ||
+        UpdateTexture2DRegion(context, immutable, 0, topRegion, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 4, topRegion, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, {2, 1, 0, 4}, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, {UINT32_MAX, 1, 3, 4}, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, {10, 1, 3, 4}, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, {2, 8, 3, 4}, topSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, topRegion, invalidPitch) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, topRegion, shortSource) ||
+        UpdateTexture2DRegion(context, *texture.Get(), 0, topRegion, missingSource))
+    {
+        std::fputs("Invalid texture region update was accepted\n", stderr);
+        return false;
+    }
+    if (!VerifyTexture(device, context, *texture.Get(), initial, "Texture after rejected regions", D3D11_USAGE_DEFAULT))
+        return false;
+
+    if (!UpdateTexture2DRegion(context, *texture.Get(), 0, topRegion, topSource) ||
+        !UpdateTexture2DRegion(context, *texture.Get(), 1, lowerRegion, lowerPatch.Source()))
+    {
+        std::fputs("Valid texture region update was rejected\n", stderr);
+        return false;
+    }
+
+    auto expected = initial;
+    ApplyExpectedRegion(expected[0], topRegion, topPatch);
+    ApplyExpectedRegion(expected[1], lowerRegion, lowerPatch);
+    if (!VerifyTexture(device, context, *texture.Get(), expected, "Texture after region updates", D3D11_USAGE_DEFAULT))
+        return false;
+    std::puts("Texture region updates and unchanged surrounding pixels and mips verified");
+    return true;
+}
 }
 
 bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
@@ -242,5 +312,5 @@ bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
     return Check(DX11Textures::CreateImmutableTexture2D(device, chainDesc, chainSources.data(), chainSources.size(),
                                                        texture), "Upload NPOT mip chain") &&
            VerifyTexture(device, context, *texture.Get(), chain, "Mip chain") &&
-           VerifyDynamicTexture(device, context);
+           VerifyDynamicTexture(device, context) && VerifyRegionUpdates(device, context, *texture.Get());
 }
