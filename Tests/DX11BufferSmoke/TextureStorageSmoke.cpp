@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TextureStorageSmoke.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
+#include "WW3D2/Backend/DX11TextureSubresources.h"
 
 #include <array>
 #include <cstdio>
@@ -19,16 +20,20 @@ bool Check(HRESULT result, const char *operation)
 }
 
 bool ReadRows(ID3D11DeviceContext &context, ID3D11Resource &staging, UINT subresource,
-              const unsigned char *expected, UINT sourcePitch, UINT rowBytes, UINT rows)
+              const unsigned char *expected, UINT sourcePitch, UINT rowBytes, UINT rows,
+              UINT slices = 1, UINT sourceSlicePitch = 0)
 {
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     if (!Check(context.Map(&staging, subresource, D3D11_MAP_READ, 0, &mapped), "Map texture storage"))
         return false;
     const auto *data = static_cast<const unsigned char *>(mapped.pData);
-    bool valid = data && mapped.RowPitch >= rowBytes;
-    for (UINT y = 0; y < rows && valid; ++y)
-        valid = std::memcmp(data + std::size_t(y) * mapped.RowPitch,
-                            expected + std::size_t(y) * sourcePitch, rowBytes) == 0;
+    bool valid = data && mapped.RowPitch >= rowBytes &&
+                 (slices == 1 || mapped.DepthPitch >= std::size_t(rows - 1) * mapped.RowPitch + rowBytes);
+    for (UINT z = 0; z < slices && valid; ++z)
+        for (UINT y = 0; y < rows && valid; ++y)
+            valid = std::memcmp(data + std::size_t(z) * mapped.DepthPitch + std::size_t(y) * mapped.RowPitch,
+                                expected + std::size_t(z) * sourceSlicePitch + std::size_t(y) * sourcePitch,
+                                rowBytes) == 0;
     context.Unmap(&staging, subresource);
     if (!valid)
         std::fprintf(stderr, "Texture bytes differ in subresource %u\n", subresource);
@@ -56,6 +61,90 @@ bool CopyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Textu
         return false;
     context.CopyResource(staging.Get(), &texture);
     return true;
+}
+
+bool VerifyCube(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    const RenderTextures::CubeDesc desc = {4, 3, WW3D_FORMAT_A8R8G8B8};
+    std::array<std::array<unsigned char, 76>, 18> data = {};
+    std::array<DX11Textures::MipSource, 18> sources = {};
+    constexpr UINT pitch[] = {20, 12, 8}, row[] = {16, 8, 4}, rows[] = {4, 2, 1};
+    for (UINT i = 0; i < sources.size(); ++i)
+    {
+        const auto mip = i % 3;
+        for (UINT n = 0; n < data[i].size(); ++n)
+            data[i][n] = static_cast<unsigned char>(i * 37 + n * 13);
+        sources[i] = {data[i].data(), pitch[mip], (rows[mip] - 1) * pitch[mip] + row[mip]};
+    }
+
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (!Check(DX11Textures::CreateImmutableCube(device, desc, sources.data(), sources.size(), view), "Create cube"))
+        return false;
+    const ComPtr<ID3D11ShaderResourceView> original = view;
+    if (DX11Textures::CreateImmutableCube(device, desc, sources.data(), sources.size() - 1, view) != E_INVALIDARG ||
+        view.Get() != original.Get())
+        return false;
+    D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc = {};
+    view->GetDesc(&viewDesc);
+    if (viewDesc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURECUBE || viewDesc.TextureCube.MipLevels != 3)
+        return false;
+
+    ComPtr<ID3D11Resource> resource;
+    view->GetResource(resource.GetAddressOf());
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11Texture2D> staging;
+    if (!Check(resource.As(&texture), "Get cube texture") ||
+        !CopyTexture(device, context, *texture.Get(), DXGI_FORMAT_B8G8R8A8_UNORM, 3, staging))
+        return false;
+    for (UINT i = 0; i < sources.size(); ++i)
+        if (!ReadRows(context, *staging.Get(), i, data[i].data(), pitch[i % 3], row[i % 3], rows[i % 3]))
+            return false;
+    return true;
+}
+
+bool VerifyVolume(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    const RenderTextures::VolumeDesc desc = {4, 3, 3, 2, WW3D_FORMAT_A8R8G8B8};
+    std::array<unsigned char, 224> level0 = {};
+    const std::array<unsigned char, 8> level1 = {23, 59, 61, 89, 97, 103, 113, 127};
+    for (std::size_t i = 0; i < level0.size(); ++i)
+        level0[i] = static_cast<unsigned char>(i * 19 + 7);
+    const std::array<DX11Textures::VolumeMipSource, 2> sources = {{
+        {{level0.data(), 24, level0.size()}, 80}, {{level1.data(), 12, level1.size()}, 12}
+    }};
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (!Check(DX11Textures::CreateImmutableVolume(device, desc, sources.data(), sources.size(), view), "Create volume"))
+        return false;
+    auto invalid = sources;
+    invalid[0].slicePitch = 8;
+    const ComPtr<ID3D11ShaderResourceView> original = view;
+    if (DX11Textures::CreateImmutableVolume(device, desc, invalid.data(), invalid.size(), view) != E_INVALIDARG ||
+        view.Get() != original.Get())
+        return false;
+    D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc = {};
+    view->GetDesc(&viewDesc);
+    if (viewDesc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE3D || viewDesc.Texture3D.MipLevels != 2)
+        return false;
+
+    ComPtr<ID3D11Resource> resource;
+    view->GetResource(resource.GetAddressOf());
+    ComPtr<ID3D11Texture3D> texture;
+    if (!Check(resource.As(&texture), "Get volume texture"))
+        return false;
+    D3D11_TEXTURE3D_DESC native = {};
+    texture->GetDesc(&native);
+    if (native.Width != 4 || native.Height != 3 || native.Depth != 3 || native.MipLevels != 2 ||
+        native.Format != DXGI_FORMAT_B8G8R8A8_UNORM)
+        return false;
+    native.Usage = D3D11_USAGE_STAGING;
+    native.BindFlags = 0;
+    native.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture3D> staging;
+    if (!Check(device.CreateTexture3D(&native, nullptr, staging.GetAddressOf()), "Create volume readback"))
+        return false;
+    context.CopyResource(staging.Get(), texture.Get());
+    return ReadRows(context, *staging.Get(), 0, level0.data(), 24, 16, 3, 3, 80) &&
+           ReadRows(context, *staging.Get(), 1, level1.data(), 12, 8, 1);
 }
 }
 
@@ -118,5 +207,8 @@ bool RunTextureStorageTests(ID3D11Device &device, ID3D11DeviceContext &context)
             return false;
     }
     std::puts("DDS BC1/2/3 and five legacy formats verified");
+    if (!VerifyCube(device, context) || !VerifyVolume(device, context))
+        return false;
+    std::puts("Cube face order and volume slice pitches verified");
     return true;
 }

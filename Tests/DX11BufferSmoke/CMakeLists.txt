@@ -14,6 +14,7 @@ add_executable(gfx_dx11_buffer_smoke
     "${wwvegas}/WW3D2/RenderTexture.cpp"
     "${wwvegas}/WW3D2/Backend/DX11ImmutableBuffer.cpp"
     "${wwvegas}/WW3D2/Backend/DX11Texture2D.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11TextureSubresources.cpp"
     "${wwvegas}/WW3D2/Backend/DX11InputLayout.cpp"
     "${wwvegas}/WW3D2/Backend/DX11StreamingBuffer.cpp"
 )
