@@ -4,6 +4,7 @@
 
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
+#include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 
 #include <array>
@@ -166,12 +167,12 @@ void BindClearedTarget(ID3D11DeviceContext &context, const Pipeline &pipeline)
     context.OMSetRenderTargets(1, &target, nullptr);
 }
 
-bool VerifyTarget(ID3D11DeviceContext &context, const Pipeline &pipeline,
+bool VerifyTarget(ID3D11DeviceContext &context, ID3D11Texture2D &color, ID3D11Texture2D &staging,
                   std::initializer_list<ExpectedPixel> expected, const char *name)
 {
-    context.CopyResource(pipeline.staging.Get(), pipeline.color.Get());
+    context.CopyResource(&staging, &color);
     D3D11_MAPPED_SUBRESOURCE data = {};
-    if (!Check(context.Map(pipeline.staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Map indexed draw readback"))
+    if (!Check(context.Map(&staging, 0, D3D11_MAP_READ, 0, &data), "Map indexed draw readback"))
         return false;
     bool matches = data.pData && data.RowPitch >= TargetSize * 4;
     if (!matches)
@@ -190,7 +191,7 @@ bool VerifyTarget(ID3D11DeviceContext &context, const Pipeline &pipeline,
             matches = false;
         }
     }
-    context.Unmap(pipeline.staging.Get(), 0);
+    context.Unmap(&staging, 0);
     return matches;
 }
 
@@ -205,7 +206,8 @@ bool VerifyPixels(ID3D11DeviceContext &context, const Pipeline &pipeline, const 
         std::fprintf(stderr, "%s: valid indexed draw was rejected\n", name);
         return false;
     }
-    return VerifyTarget(context, pipeline, {{TargetSize / 2, TargetSize / 2, center}, {0, 0, ClearPixel}}, name);
+    return VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                        {{TargetSize / 2, TargetSize / 2, center}, {0, 0, ClearPixel}}, name);
 }
 
 bool VerifyIndexedGeometry(ID3D11DeviceContext &context, const Pipeline &pipeline,
@@ -273,11 +275,74 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
         std::fputs("Streaming draw after DISCARD was rejected\n", stderr);
         return false;
     }
-    if (!VerifyTarget(context, pipeline, {{TargetSize / 4, TargetSize / 2, TrianglePixel},
+    if (!VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                                        {{TargetSize / 4, TargetSize / 2, TrianglePixel},
                                          {3 * TargetSize / 4, TargetSize / 2, {0xc8, 0x41, 0x17, 0x9d}},
                                          {0, 0, ClearPixel}}, "Streaming restart"))
         return false;
     std::puts("Streaming restart: draws before and after DISCARD verified");
+    return true;
+}
+
+bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const UploadedGeometry &geometry)
+{
+    const RenderTargets::ColorDesc color = {TargetSize, TargetSize, WW3D_FORMAT_A8R8G8B8, 1};
+    const RenderTargets::DepthDesc depth = {TargetSize, TargetSize, WW3D_ZFORMAT_D24S8, 1};
+    const RenderTargets::Viewport viewport = {4, 3, 24, 26, 0.0f, 1.0f};
+    DX11Targets::TargetSet targets;
+    if (!Check(DX11Targets::Create(device, color, depth, viewport, targets), "Create render targets"))
+        return false;
+
+    auto mismatched = depth;
+    ++mismatched.height;
+    auto outside = viewport;
+    outside.width = TargetSize;
+    const ComPtr<ID3D11RenderTargetView> original = targets.rtv;
+    if (DX11Targets::Create(device, color, mismatched, viewport, targets) != E_INVALIDARG ||
+        DX11Targets::Create(device, color, depth, outside, targets) != E_INVALIDARG ||
+        targets.rtv.Get() != original.Get())
+        return false;
+
+    D3D11_DEPTH_STENCIL_DESC state = {};
+    state.DepthEnable = state.StencilEnable = TRUE;
+    state.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    state.DepthFunc = D3D11_COMPARISON_LESS;
+    state.StencilReadMask = state.StencilWriteMask = 0xff;
+    state.FrontFace = {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_EQUAL};
+    state.BackFace = state.FrontFace;
+    ComPtr<ID3D11DepthStencilState> depthState;
+    if (!Check(device.CreateDepthStencilState(&state, depthState.GetAddressOf()), "Create depth/stencil test state"))
+        return false;
+
+    D3D11_TEXTURE2D_DESC desc = {};
+    targets.color->GetDesc(&desc);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    desc.BindFlags = 0;
+    ComPtr<ID3D11Texture2D> staging;
+    if (!Check(device.CreateTexture2D(&desc, nullptr, staging.GetAddressOf()), "Create render-target readback"))
+        return false;
+
+    context.RSSetViewports(1, &targets.viewport);
+    context.OMSetDepthStencilState(depthState.Get(), 7);
+    const struct { float depth; UINT8 stencil; std::array<unsigned char, 4> center; } cases[] = {
+        {0, 7, ClearPixel}, {1, 8, ClearPixel}, {1, 7, {0xeb, 0xa6, 0x25, 0xb3}}
+    };
+    for (const auto &test : cases)
+    {
+        const float clear[] = {0, 0, 0, 1};
+        auto *rtv = targets.rtv.Get();
+        context.ClearRenderTargetView(rtv, clear);
+        context.ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
+                                      test.depth, test.stencil);
+        context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted || !VerifyTarget(context, *targets.color.Get(), *staging.Get(),
+                                        {{16, 16, test.center}, {0, 0, ClearPixel}}, "Depth/stencil/viewport"))
+            return false;
+    }
+    std::puts("Color target, depth, stencil and viewport verified");
     return true;
 }
 }
@@ -345,7 +410,8 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                         streamingVertices.WrittenElements(), streamingIndices.WrittenElements()};
     const bool passed = VerifyIndexedGeometry(context, pipeline, immutable, "Immutable indexed draw") &&
                         VerifyIndexedGeometry(context, pipeline, streaming, "Streaming indexed draw") &&
-                        VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming);
+                        VerifyStreamingRestart(context, pipeline, streamingVertices, streamingIndices, streaming) &&
+                        VerifyTargets(device, context, immutable);
     context.ClearState();
     return passed;
 }
