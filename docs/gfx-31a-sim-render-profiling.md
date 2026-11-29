@@ -1,11 +1,17 @@
 # GFX 31a — SIM and presentation timing baseline
 
-Base: 669bdff725182da2b279bc8f7787a55ddab2f837. The existing GameLogic::update and GameClient::update already have Tracy zones; this patch adds named call-site scopes to identify their boundaries, not duplicate frame marks. Both games use the same scopes. No graphics API, timing, RNG, CRC, network readiness, message order, scheduler, frame limiter or simulation changes.
+This patch adds named Tracy call-site scopes for both games. The existing `GameLogic::update` and `GameClient::update` zones and frame marks remain in place.
 
-- GFX31.EngineUpdate is the whole engine update, excluding the subsequent FramePacer wait.
-- GFX31.LogicUpdate measures the actual logic update only when the existing readiness check admits it. preUpdate and readiness checks are outside this scope.
-- GFX31.ClientUpdate includes display update/draw and other client work; do not add its nested DisplayUpdate/DisplayDraw timings to its total. DisplayDraw includes actual rendering/present and early return cases, not pure GPU time.
-- RadarUpdate, AudioUpdate, MessagePropagation, NetworkUpdate and ClientStep report separate phases. VERIFY_CRC stays in its original scope; no changes to call order.
-- Use Tracy with call stacks disabled for the legacy mod dbghelp when required. Capture identical offline replay scenes, normal/heavy battle, 30/60/120 FPS caps if supported, plus multiplayer stalls and minimized window. Compare counts and per-call/per-frame distributions (median/P95/P99); report logic calls per wall second and render frames separately; distinguish profiler overhead and GPU limits. Baseline should be obtained with #120 plus these zones before performance work. No FPS benefit claimed.
-- Build both Win32 games and World Builders with profiling on/off, run both CTest suites, compare replay CRC and tick counts against the uninstrumented baseline. No local Win32 build or replay execution performed by this author; static source check only.
-- Keep GFX 13 primary. This instrumentation has no DX8/DX11 dependency and remains useful after migration.
+- `GFX31.EngineUpdate` covers the engine update up to the subsequent `FramePacer` wait.
+- `GFX31.LogicUpdate` covers calls admitted by the existing readiness check. The call can run scripts and return during a freeze without advancing the simulation. Use the existing `LogicFrame` plot to count tick advances within a continuous replay segment. Report logic calls and tick advances separately.
+- `GFX31.ClientUpdate` includes `GFX31.DisplayUpdate` and `GFX31.DisplayDraw`. Report nested zones separately from the inclusive total. `DisplayDraw` measures CPU time in the draw call, including driver work and early returns. Count draw calls separately from any measured presentation rate.
+- `GFX31.RadarUpdate` measures the radar subsystem update. `GFX31.RadarOverlayDraw` measures texture refresh during drawing. `GFX31.RadarOverlayRefresh` measures the forced refresh path used on player and observer changes. The display draw zone includes the periodic overlay zone when it runs.
+- `GFX31.AudioUpdate`, `GFX31.MessagePropagation`, `GFX31.NetworkUpdate` and `GFX31.ClientStep` cover their existing calls. `VERIFY_CRC` stays in its original block.
+
+## Capture and compare
+
+1. Build both Win32 games and World Builders with Tracy on and off and run both CTest suites. For options compatible with the legacy mod `dbghelp.dll`, see [the existing Tracy setup](render-quad-depth-workers.md). Compare replay CRC at corresponding logic frames and compare tick counts with the uninstrumented baseline.
+2. Capture #121 before applying #122. Reuse the same replay segment, FPS cap, resolution, visible radar and Tracy options for both captures. Include a heavy battle, where marker count can expose allocation or capture cost. Use separate runs for forced refresh, pause, multiplayer stalls and a minimized window.
+3. Compare overlay call counts and CPU time per call and per engine update, reporting median, P95 and P99. Use matching `LogicFrame` intervals, exclude load/reset from timing summaries and report draw-call and tick rates separately. Keep the timing zones enabled in both captures.
+
+The scopes have no rendering backend dependency. GFX 13 remains the primary migration workstream. Win32 builds, replay checks and captures are pending.
