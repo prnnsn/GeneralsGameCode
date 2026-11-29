@@ -5,6 +5,7 @@
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
 #include "WW3D2/Backend/DX11RenderTargets.h"
+#include "WW3D2/Backend/DX11SurfaceReadback.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 
 #include <array>
@@ -342,6 +343,14 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, const Upl
                                         {{16, 16, test.center}, {0, 0, ClearPixel}}, "Depth/stencil/viewport"))
             return false;
     }
+    DX11Textures::SurfacePixels preview;
+    const std::array<unsigned char, 4> center = {0xeb, 0xa6, 0x25, 0xb3};
+    if (!Check(DX11Textures::ReadSurfaceRegion(context, *targets.color.Get(), 0, {14, 14, 4, 4}, preview),
+               "Read rendered preview pixels") ||
+        preview.width != 4 || preview.height != 4 || preview.rowPitch != 16 || preview.bytes.size() != 64 ||
+        std::memcmp(preview.bytes.data() + 2 * preview.rowPitch + 8, center.data(), center.size()) != 0)
+        return false;
+    std::puts("Tightly packed render-target preview pixels verified");
     std::puts("Color target, depth, stencil and viewport verified");
     return true;
 }
