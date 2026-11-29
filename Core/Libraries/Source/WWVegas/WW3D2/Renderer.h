@@ -207,6 +207,7 @@ public:
     static void Set_Color_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Alpha_Argument1(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Alpha_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
+    static void Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform);
     static void Set_Untracked_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
     static void Clear_Untracked_Texture(unsigned stage);
 
