@@ -38,10 +38,12 @@ struct Blend
     bool enabled = false;
     Renderer::BlendFactor source = Renderer::BlendFactor::One;
     Renderer::BlendFactor destination = Renderer::BlendFactor::Zero;
+    UINT8 colorWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 
     bool operator<(const Blend &other) const
     {
-        return std::tie(enabled, source, destination) < std::tie(other.enabled, other.source, other.destination);
+        return std::tie(enabled, source, destination, colorWriteMask) <
+            std::tie(other.enabled, other.source, other.destination, other.colorWriteMask);
     }
 };
 

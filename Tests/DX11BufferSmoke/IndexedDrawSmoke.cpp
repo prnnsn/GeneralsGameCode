@@ -656,6 +656,78 @@ bool VerifyStreamingRestart(ID3D11DeviceContext &context, const Pipeline &pipeli
     return true;
 }
 
+bool VerifyStencilComposite(ID3D11DeviceContext &context, DX11States::Cache &states,
+                            const DX11Targets::TargetSet &targets, ID3D11Texture2D &staging,
+                            const UploadedGeometry &geometry)
+{
+    using Compare = Renderer::Compare;
+    using Factor = Renderer::BlendFactor;
+    using StencilOp = Renderer::StencilOp;
+
+    // Match the single high-bit occlusion mode in W3DVolumetricShadow.
+    DX11States::DepthStencil volume;
+    volume.depthWrite = false;
+    volume.stencilTest = true;
+    volume.stencilCompare = Compare::NotEqual;
+    volume.stencilReadMask = 0x80;
+    volume.stencilPass = StencilOp::IncrementWrap;
+    ComPtr<ID3D11DepthStencilState> increment;
+    if (!Check(states.Get(volume, increment), "Create shadow increment state"))
+        return false;
+
+    volume.stencilPass = StencilOp::DecrementSaturate;
+    ComPtr<ID3D11DepthStencilState> decrement;
+    if (!Check(states.Get(volume, decrement), "Create shadow decrement state"))
+        return false;
+
+    auto composite = volume;
+    composite.depthCompare = Compare::Always;
+    composite.stencilCompare = Compare::LessEqual;
+    composite.stencilReadMask = 0x7f;
+    composite.stencilPass = StencilOp::Keep;
+    ComPtr<ID3D11DepthStencilState> readCount;
+    ComPtr<ID3D11BlendState> colorOff;
+    ComPtr<ID3D11BlendState> darken;
+    if (!Check(states.Get(composite, readCount), "Create shadow composite stencil state") ||
+        !Check(states.Get(DX11States::Blend{false, Factor::One, Factor::Zero, 0}, colorOff), "Disable color writes") ||
+        !Check(states.Get(DX11States::Blend{true, Factor::DestColor, Factor::Zero}, darken), "Create shadow blend state"))
+        return false;
+
+    constexpr std::array<unsigned char, 4> background = {192, 128, 64, 255};
+    constexpr std::array<unsigned char, 4> shadow = {177, 83, 9, 179};
+    const float clear[] = {64.0f / 255, 128.0f / 255, 192.0f / 255, 1};
+    auto *rtv = targets.rtv.Get();
+    const struct { UINT8 initial; bool reverse; std::array<unsigned char, 4> expected; } cases[] = {
+        {0, false, background}, {1, false, shadow}, {0x80, false, background}, {0, true, shadow}
+    };
+    for (const auto &test : cases)
+    {
+        context.ClearRenderTargetView(rtv, clear);
+        context.ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, test.initial);
+        context.OMSetRenderTargets(1, &rtv, targets.dsv.Get());
+        context.OMSetBlendState(colorOff.Get(), nullptr, 0xffffffffu);
+
+        // The triangle represents a pixel covered by both faces. At count zero,
+        // exchanging increment and saturating decrement leaves a false shadow.
+        context.OMSetDepthStencilState(test.reverse ? decrement.Get() : increment.Get(), 0x80);
+        if (!Submit(context, geometry, {3, 3}))
+            return false;
+        context.OMSetDepthStencilState(test.reverse ? increment.Get() : decrement.Get(), 0x80);
+        if (!Submit(context, geometry, {3, 3}))
+            return false;
+
+        context.OMSetBlendState(darken.Get(), nullptr, 0xffffffffu);
+        context.OMSetDepthStencilState(readCount.Get(), 1);
+        const bool submitted = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!submitted || !VerifyTarget(context, *targets.color.Get(), staging,
+                                        {{16, 16, test.expected, 1}, {0, 0, background}}, "Stencil shadow order"))
+            return false;
+    }
+    std::puts("Stencil volume order, occlusion bit and multiplicative shadow composite verified");
+    return true;
+}
+
 bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
                    const UploadedGeometry &geometry)
 {
@@ -758,7 +830,7 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11State
     }
     context.OMSetRenderTargets(0, nullptr, nullptr);
     std::puts("Depth and masked stencil re-read across passes verified");
-    return true;
+    return VerifyStencilComposite(context, states, targets, *staging.Get(), geometry);
 }
 }
 
