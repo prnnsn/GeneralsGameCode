@@ -3,9 +3,12 @@
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureSubresources.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <vector>
 
 namespace
 {
@@ -210,5 +213,65 @@ bool RunTextureStorageTests(ID3D11Device &device, ID3D11DeviceContext &context)
     if (!VerifyCube(device, context) || !VerifyVolume(device, context))
         return false;
     std::puts("Cube face order and volume slice pitches verified");
+    return true;
+}
+
+bool RunSRGBDDSFileTest(ID3D11Device &device, ID3D11DeviceContext &context, const char *path)
+{
+    constexpr std::uint32_t headerBytes = 148;
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const std::streamoff length = file.tellg();
+    if (length < headerBytes || static_cast<std::uint64_t>(length) > UINT32_MAX)
+        return false;
+    std::vector<unsigned char> data(static_cast<std::size_t>(length));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char *>(data.data()), length))
+        return false;
+
+    const auto bytes = static_cast<std::uint32_t>(length);
+    ComPtr<ID3D11Texture2D> texture;
+    if (!Check(DX11Textures::CreateSRGBDDSTexture2D(device, data.data(), bytes, texture), "Load sRGB DDS"))
+        return false;
+    const ComPtr<ID3D11Texture2D> original = texture;
+    if (DX11Textures::CreateSRGBDDSTexture2D(device, data.data(), bytes - 1, texture) != E_INVALIDARG ||
+        texture.Get() != original.Get())
+        return false;
+    const unsigned char arraySize = data[140];
+    data[140] = 2;
+    if (DX11Textures::CreateSRGBDDSTexture2D(device, data.data(), bytes, texture) != E_INVALIDARG ||
+        texture.Get() != original.Get())
+        return false;
+    data[140] = arraySize;
+
+    const auto word = [&](unsigned offset) {
+        std::uint32_t value;
+        std::memcpy(&value, data.data() + offset, sizeof(value));
+        return value;
+    };
+    const auto format = static_cast<DXGI_FORMAT>(word(128));
+    UINT levelCount = word(28);
+    if (!levelCount) levelCount = 1;
+    ComPtr<ID3D11Texture2D> staging;
+    if (!CopyTexture(device, context, *texture.Get(), format, levelCount, staging))
+        return false;
+
+    const UINT blockBytes = format == DXGI_FORMAT_BC1_UNORM_SRGB ? 8 : 16;
+    const UINT width = word(16), height = word(12);
+    UINT offset = headerBytes;
+    for (UINT level = 0; level < levelCount; ++level)
+    {
+        const UINT columns = (std::max(1u, width >> level) + 3) / 4;
+        const UINT rows = (std::max(1u, height >> level) + 3) / 4;
+        const UINT rowBytes = columns * blockBytes;
+        const UINT span = rows * rowBytes;
+        if (span > bytes - offset ||
+            !ReadRows(context, *staging.Get(), level, data.data() + offset, rowBytes, rowBytes, rows))
+            return false;
+        offset += span;
+    }
+    if (offset != bytes)
+        return false;
+    std::printf("Real sRGB DDS verified: DXGI format %u, %u payload bytes\n",
+                unsigned(format), bytes - headerBytes);
     return true;
 }
