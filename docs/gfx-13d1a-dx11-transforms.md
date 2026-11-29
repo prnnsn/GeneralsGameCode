@@ -7,3 +7,5 @@ The smoke applies asymmetric translation, scale and a camera-style perspective p
 ## Verify and roll back
 
 Build and run the Win32 Release standalone target from [13c.2a](gfx-13c2a-dx11-immutable-buffers.md) on hardware and WARP. Expect the fixed-function success line and all resource tests to pass. Revert this slice to restore the original indexed draw probe. The shader handles ordinary XYZ and diffuse only. Pretransformed vertices, lighting, fog, texture stages, projection bias and in-game migration remain later work.
+
+Win32 Release at `302e936816f6268e348987d88f0203e8c2521f07` passed on NVIDIA hardware and Microsoft WARP at feature level 11_0. The asymmetric transform and both depth clipping cases passed. The cumulative 13c.2 resource smoke also passed on both devices.
