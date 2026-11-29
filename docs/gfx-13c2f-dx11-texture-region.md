@@ -9,3 +9,7 @@ The destination box uses a texel origin and exclusive right and bottom bounds. T
 Build and run the standalone Win32 Release probe from [13c.2a](gfx-13c2a-dx11-immutable-buffers.md). The probe checks rejection of invalid destinations, coordinates, mip levels and input spans. It then updates an interior rectangle in mip zero and a rectangle ending at the right and bottom edges of mip one. The readback compares all pixels in all four mips. Existing static and dynamic texture tests run in the same process.
 
 Revert this slice to restore the existing immutable and full-update paths. This stage uses the same resource format and leaves the game and editor targets on their current paths. Block compression and other texture types remain later slices.
+
+## Local validation
+
+Win32 Release at `b685be5633e9ac40b6dd8727359c536849c1e020` passed on NVIDIA hardware and Microsoft WARP at feature level 11_0. Each run rejected ten invalid requests and verified 496 active bytes over four mips after the rejections and again after the two valid updates. Pixels outside the rectangles and all bytes in the unmodified mips matched. The preceding buffer and texture cases also passed. The installed game executable kept the same SHA-256.
