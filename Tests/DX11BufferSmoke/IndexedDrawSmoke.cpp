@@ -3,7 +3,7 @@
 #include "IndexedDrawSmoke.h"
 
 #include "WW3D2/Backend/DX11FixedFunctionStates.h"
-#include "WW3D2/Backend/DX11FixedFunctionVertex.h"
+#include "WW3D2/Backend/DX11FixedFunctionProgram.h"
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11IndexedDraw.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
@@ -93,10 +93,7 @@ bool Check(HRESULT result, const char *operation)
 bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode)
 {
     ComPtr<ID3DBlob> errors;
-    const auto &source = DX11FixedFunction::PositionDiffuseUVShader;
-    const HRESULT result = D3DCompile(source, sizeof(source) - 1, "DX11FixedFunctionVertex", nullptr, nullptr,
-                                      entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
-                                      bytecode.GetAddressOf(), errors.GetAddressOf());
+    const HRESULT result = DX11FixedFunction::Compile(entry, profile, bytecode, errors);
     if (errors)
         std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
     return Check(result, entry);
@@ -595,21 +592,13 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get()};
     context.PSSetShaderResources(0, 2, views);
     context.PSSetSamplers(0, 2, samplers);
-    D3D11_BUFFER_DESC constantsDesc = {};
-    constantsDesc.ByteWidth = sizeof(TextureStageConstants);
-    constantsDesc.Usage = D3D11_USAGE_DEFAULT;
-    constantsDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    ComPtr<ID3D11Buffer> constants;
-    ComPtr<ID3DBlob> code;
-    ComPtr<ID3D11PixelShader> shader;
-    if (!Check(device.CreateBuffer(&constantsDesc, nullptr, constants.GetAddressOf()), "Create stage constants") ||
-        !CompileShader("OutputTextureStages", "ps_5_0", code) ||
-        !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
-                                        shader.GetAddressOf()), "Create texture stage shader"))
+    TextureStageProgram program;
+    ComPtr<ID3DBlob> diagnostics;
+    const HRESULT created = program.Create(device, diagnostics);
+    if (diagnostics)
+        std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
+    if (!Check(created, "Create texture stage program"))
         return false;
-    auto *buffer = constants.Get();
-    context.PSSetConstantBuffers(1, 1, &buffer);
-    context.PSSetShader(shader.Get(), nullptr, 0);
     const struct
     {
         TextureStageConstants constants;
@@ -666,7 +655,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     for (unsigned i = 0; i < std::size(cases); ++i)
     {
         const auto &test = cases[i];
-        context.UpdateSubresource(constants.Get(), 0, nullptr, &test.constants, 0, 0);
+        if (!Check(program.Bind(context, test.constants), "Bind texture stage program"))
+            return false;
         BindClearedTarget(context, pipeline);
         const bool submitted = Submit(context, geometry, {3, 3});
         context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -705,7 +695,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         {remapped, {255, 97, 0, 96}, {100, 64, 255, 95}},
         {transformed, {255, 97, 0, 96}, {100, 64, 255, 96}}
     };
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind remapped texture stages"))
+        return false;
     for (const auto &test : coordinateCases)
     {
         context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &test.coordinates, 0, 0);
@@ -723,7 +714,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     projected.primary = {{0, 0, 0, 0.45f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition,
                          UVTransformMode::Projected, {}, {2, 0, 0, 2}};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    if (!Check(program.Bind(context, primaryTexture), "Bind projected primary texture"))
+        return false;
     BindClearedTarget(context, pipeline);
     const bool projectedDraw = Submit(context, geometry, {3, 3});
     context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -738,7 +730,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     projected.detail = projected.primary;
     projected.primary = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind projected detail texture"))
+        return false;
     BindClearedTarget(context, pipeline);
     const bool detailDraw = Submit(context, geometry, {3, 3});
     context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -752,7 +745,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition, UVTransformMode::Affine}, {}
     };
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &cameraAffine, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    if (!Check(program.Bind(context, primaryTexture), "Bind camera-space texture stage"))
+        return false;
     const auto identity = IdentityTransforms();
     for (const float shift : {0.0f, 0.5f})
     {
@@ -778,7 +772,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
 
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[1].constants, 0, 0);
+    if (!Check(program.Bind(context, cases[1].constants), "Bind modulated texture stage"))
+        return false;
     if (!VerifyLitSingleUV(device, context, pipeline, lit))
         return false;
 
@@ -789,8 +784,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         return false;
     auto *linearState = linear.Get();
     context.PSSetSamplers(0, 1, &linearState);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[0].constants, 0, 0);
-    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
+    if (!Check(program.Bind(context, cases[0].constants), "Bind texture select stage") ||
+        !VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
         return false;
 
     auto unsupported = linearSampler;
@@ -803,8 +798,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     ID3D11SamplerState *nullSamplers[2] = {};
     context.PSSetShaderResources(0, 2, nullViews);
     context.PSSetSamplers(0, 2, nullSamplers);
-    buffer = nullptr;
-    context.PSSetConstantBuffers(1, 1, &buffer);
+    ID3D11Buffer *nullConstants = nullptr;
+    context.PSSetConstantBuffers(1, 1, &nullConstants);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
     std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
