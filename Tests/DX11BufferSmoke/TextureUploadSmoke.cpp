@@ -186,6 +186,51 @@ bool VerifyDynamicTexture(ID3D11Device &device, ID3D11DeviceContext &context)
     return true;
 }
 
+bool VerifyStagedTexture(ID3D11Device &device, ID3D11DeviceContext &context, const std::array<Image, 4> &images)
+{
+    DX11Textures::StagedTexture2D staging;
+    DX11Textures::SampledTexture2D texture;
+    unsigned char *data[4] = {};
+    unsigned pitch[4] = {};
+    if (staging.Allocate(13, 9, WW3D_FORMAT_P8, 0) != E_INVALIDARG ||
+        !Check(staging.Allocate(13, 9, WW3D_FORMAT_A8R8G8B8, 0), "Allocate CPU mips") ||
+        staging.Map(data, pitch, 3) != 0 || data[0] || pitch[0] ||
+        staging.Publish(device, texture) != E_UNEXPECTED)
+        return false;
+    if (staging.Map(data, pitch, 4) != 4 ||
+        staging.Map(data, pitch, 4) != 0 ||
+        staging.Publish(device, texture) != E_UNEXPECTED ||
+        staging.Unmap(data, pitch, 3))
+        return false;
+
+    for (unsigned level = 0; level < images.size(); ++level)
+    {
+        const auto &image = images[level];
+        if (!data[level] || pitch[level] != image.width * 4)
+            return false;
+        for (unsigned y = 0; y < image.height; ++y)
+            std::memcpy(data[level] + y * pitch[level], image.pixels.data() + y * image.pitch, pitch[level]);
+    }
+
+    if (!staging.Unmap(data, pitch, 4))
+        return false;
+    for (unsigned level = 0; level < images.size(); ++level)
+        if (data[level] || pitch[level])
+            return false;
+    if (!Check(staging.Publish(device, texture), "Publish staged mips") ||
+        !texture.View() || staging.Publish(device, texture) != E_UNEXPECTED)
+        return false;
+
+    ComPtr<ID3D11Resource> resource;
+    ComPtr<ID3D11Texture2D> nativeTexture;
+    texture.View()->GetResource(resource.GetAddressOf());
+    if (!resource || !Check(resource.As(&nativeTexture), "Get published texture") ||
+        !VerifyTexture(device, context, *nativeTexture.Get(), images, "Published staged texture"))
+        return false;
+    std::puts("CPU mip staging and render-thread publication verified");
+    return true;
+}
+
 void ApplyExpectedRegion(Image &target, const TextureRegion &region, const Image &source)
 {
     for (UINT y = 0; y < source.height; ++y)
@@ -332,5 +377,6 @@ bool RunTextureUploadTests(ID3D11Device &device, ID3D11DeviceContext &context)
     return Check(DX11Textures::CreateImmutableTexture2D(device, chainDesc, chainSources.data(), chainSources.size(),
                                                        texture), "Upload NPOT mip chain") &&
            VerifyTexture(device, context, *texture.Get(), chain, "Mip chain") &&
+           VerifyStagedTexture(device, context, chain) &&
            VerifyDynamicTexture(device, context) && VerifyRegionUpdates(device, context, *texture.Get());
 }

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstring>
+#include <new>
 #include <utility>
 
 namespace DX11Textures
@@ -118,6 +119,97 @@ HRESULT SampledTexture2D::Create(ID3D11Device &device, const RenderTextures::Tex
     result = device.CreateShaderResourceView(texture.Get(), nullptr, next.GetAddressOf());
     if (SUCCEEDED(result))
         view = std::move(next);
+    return result;
+}
+
+HRESULT StagedTexture2D::Allocate(unsigned width, unsigned height, WW3DFormat format, unsigned levels)
+{
+    if (state != State::Empty)
+        return E_UNEXPECTED;
+    if (!levels)
+    {
+        levels = 1;
+        for (auto extent = width > height ? width : height; extent > 1; extent >>= 1)
+            ++levels;
+    }
+
+    const RenderTextures::Texture2DDesc requested = {width, height, levels, format};
+    RenderTextures::FormatLayout storage;
+    if (!SupportedTexture(requested) || !RenderTextures::TryFormatLayout(format, storage) ||
+        width % storage.block_width || height % storage.block_height)
+        return E_INVALIDARG;
+
+    RenderTextures::PackedMipChain layout = {};
+    std::uint64_t total = 0;
+    for (unsigned level = 0; level < levels; ++level)
+    {
+        RenderTextures::MipLayout mip;
+        if (!RenderTextures::TryMipLayout(requested, level, mip))
+            return E_INVALIDARG;
+        layout[level] = {mip, static_cast<std::uint32_t>(total)};
+        total += std::uint64_t(mip.row_bytes) * mip.row_count;
+        if (total > UINT32_MAX)
+            return E_INVALIDARG;
+    }
+
+    std::unique_ptr<unsigned char[]> memory(new (std::nothrow) unsigned char[static_cast<std::size_t>(total)]());
+    if (!memory)
+        return E_OUTOFMEMORY;
+    desc = requested;
+    mips = layout;
+    pixels = std::move(memory);
+    state = State::Allocated;
+    return S_OK;
+}
+
+unsigned StagedTexture2D::Map(unsigned char **data, unsigned *pitch, unsigned capacity)
+{
+    if (state != State::Allocated || !data || !pitch || capacity < desc.mip_levels)
+        return 0;
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        data[level] = pixels.get() + mips[level].offset;
+        pitch[level] = mips[level].layout.row_bytes;
+    }
+    state = State::Mapped;
+    return desc.mip_levels;
+}
+
+bool StagedTexture2D::Unmap(unsigned char **data, unsigned *pitch, unsigned count)
+{
+    if (state != State::Mapped || !data || !pitch || count != desc.mip_levels)
+        return false;
+    for (unsigned level = 0; level < count; ++level)
+    {
+        if (data[level] != pixels.get() + mips[level].offset || pitch[level] != mips[level].layout.row_bytes)
+            return false;
+    }
+    for (unsigned level = 0; level < count; ++level)
+    {
+        data[level] = nullptr;
+        pitch[level] = 0;
+    }
+    state = State::Ready;
+    return true;
+}
+
+HRESULT StagedTexture2D::Publish(ID3D11Device &device, SampledTexture2D &output)
+{
+    if (state != State::Ready)
+        return E_UNEXPECTED;
+    std::array<MipSource, D3D11_REQ_MIP_LEVELS> sources = {};
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        const auto &mip = mips[level];
+        sources[level] = {pixels.get() + mip.offset, mip.layout.row_bytes,
+                          mip.layout.row_bytes * mip.layout.row_count};
+    }
+    const HRESULT result = output.Create(device, desc, sources.data(), desc.mip_levels);
+    if (SUCCEEDED(result))
+    {
+        pixels.reset();
+        state = State::Empty;
+    }
     return result;
 }
 

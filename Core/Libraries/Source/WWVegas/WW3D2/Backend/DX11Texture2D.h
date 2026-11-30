@@ -36,6 +36,28 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
 };
 
+// Workers receive CPU pointers. After decoding completes, the render thread
+// relinquishes those pointers with Unmap and publishes the texture.
+class StagedTexture2D
+{
+public:
+    StagedTexture2D() = default;
+    StagedTexture2D(const StagedTexture2D &) = delete;
+    StagedTexture2D &operator=(const StagedTexture2D &) = delete;
+
+    HRESULT Allocate(unsigned width, unsigned height, WW3DFormat format, unsigned levels);
+    unsigned Map(unsigned char **data, unsigned *pitch, unsigned capacity);
+    bool Unmap(unsigned char **data, unsigned *pitch, unsigned count);
+    HRESULT Publish(ID3D11Device &device, SampledTexture2D &output);
+
+private:
+    RenderTextures::Texture2DDesc desc = {};
+    RenderTextures::PackedMipChain mips = {};
+    std::unique_ptr<unsigned char[]> pixels;
+    enum class State { Empty, Allocated, Mapped, Ready };
+    State state = State::Empty;
+};
+
 // Upload the packed mip payload from an already parsed legacy 2D DDS.
 HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
                                  const unsigned char *payload, std::uint32_t payloadBytes,
