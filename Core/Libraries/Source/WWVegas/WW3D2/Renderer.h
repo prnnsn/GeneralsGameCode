@@ -109,6 +109,9 @@ public:
     // Buffer allocation/binding and texture sampler policy remain separate.
     static void Set_Shader(const ShaderClass & shader);
     static void Set_Texture(unsigned stage, TextureBaseClass * texture);
+    // Apply the legacy opaque grayscale override for a 2D draw.
+    // The caller invalidates the shader after drawing so the next draw restores its state.
+    static void Apply_2D_Grayscale_State();
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
