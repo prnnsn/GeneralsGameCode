@@ -217,6 +217,16 @@ The diagnostic calls the DX11 bridge before `GameMain`. Normal DX11 startup stil
 
 The owner accepted the installed Contra DX8 build after the skirmish visual check of terrain, buildings and command icons while changing camera zoom.
 
+### DX11 indexed submission of W3D 2D batches
+
+Both `Render2DClass` implementations expose the positions, UVs, colors and 16-bit indices already used by the DX8 draw. `DX11Draw::Render2DStream` packs that batch into the clip-space vertex layout. It appends to reusable vertex and index buffers, discards either stream when it runs out of space, and preserves both element offsets in the indexed draw. It rejects an invalid index before mapping either stream. The caller supplies the clip-space shader, texture and render state.
+
+The tested source was `bd272d41dc7bfee97377c1b3bc0f621205a4695f`, based on `854fa41c04d91be6550c8b6d68757f5f09cf7bae`. The startup diagnostic creates two quads with the normal W3D 2D geometry builder. Pixel readback verifies the two texture samples and packed vertex modulation after nonzero offsets and stream rollover. The invalid index check, startup restart and injected failure passed. The two stock DDS uploads and standalone DX11 resource smoke also passed on hardware and WARP. Reproduce the diagnostic using the same build option and arguments as the 2D texture check above.
+
+Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra build launched and shut down normally in windowed mode. The normal Zero Hour executable links the DX8 implementation and omits the DX11 diagnostic. The DX11 indexed path runs before `GameMain` in the diagnostic build. Linking a native DX11 game `Renderer` and connecting normal shader/material state and W3D initialization remain open.
+
+The installed Contra executable has SHA-256 `9F1ECC9407A7855AA917F9E419662AEF1F4A4271E1072DC6AFC6FB5312F40939`. The separate DX11 diagnostic has SHA-256 `3A849232BA35E03D918B759041594FFD7EF9AD5B0EE74DD60F0F4B82BDED0098`. Logs and rollback are in project backup `GFX13e2-Render2DStream-20261130-194451Z`. Check menus, radar and command buttons including their disabled state in Contra. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 submission commit before the shared W3D batch commit for source rollback.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
