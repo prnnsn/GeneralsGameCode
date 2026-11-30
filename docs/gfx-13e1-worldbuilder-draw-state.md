@@ -34,3 +34,11 @@ two elevations and check the preview against the terrain. Toggle the
 wireframe view and return to the ordinary view to check state
 restoration. Close the map without saving. The Generals editor uses
 its own asset installation and needs a separate runtime check.
+
+The Win32 Release build at `d20c949a4` built both games and both
+editors. Both game test suites passed 294 tests. The Zero Hour editor
+opened and closed `[RANK] ZH Carrier is Over v2` with the mod assets
+in a startup check. The map file hash matched before and after.
+The owner confirmed the corrected visual overlay test in the 3D view.
+The tested editor executable has SHA-256
+`C26B424FBE33F5B20054CF2DF52559DEAE80D676F2F00A1CA8B9E06C4A85FDD3`.
