@@ -227,6 +227,8 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases. Thre
 
 The installed Contra executable has SHA-256 `9F1ECC9407A7855AA917F9E419662AEF1F4A4271E1072DC6AFC6FB5312F40939`. The separate DX11 diagnostic has SHA-256 `3A849232BA35E03D918B759041594FFD7EF9AD5B0EE74DD60F0F4B82BDED0098`. Logs and rollback are in project backup `GFX13e2-Render2DStream-20261130-194451Z`. Check menus, radar and command buttons including their disabled state in Contra. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 submission commit before the shared W3D batch commit for source rollback.
 
+The owner accepted the installed Contra DX8 build after the requested menu, radar and command button checks.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
