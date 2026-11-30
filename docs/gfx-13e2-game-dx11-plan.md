@@ -313,6 +313,8 @@ Both games, both World Builders and both W3DView variants built in Win32 Release
 
 For manual acceptance, load the same Contra skirmish with `TextureFilter = Bilinear` and then with `TextureFilter = Anisotropic` and `AnisotropyLevel = 8`. Compare terrain, building textures, and HUD icons while moving and zooming the camera. Restore the original `Options.ini` values after the test. For local rollback close the game and restore `mod-rollback/generals.exe.before`. For source rollback revert the DX11 sampler entry points before the shared sampler and device cache commit.
 
+The owner accepted the installed Contra DX8 build after running Nova Beach with bilinear filtering and 8× anisotropic filtering. Neither run showed flickering or missing textures. The original options were restored to `TextureFilter = Bilinear` and `AnisotropyLevel = 2`.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
