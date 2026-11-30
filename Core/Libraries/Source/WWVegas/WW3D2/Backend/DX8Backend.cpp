@@ -457,6 +457,12 @@ unsigned Renderer::Get_Max_Square_Texture_Size()
     return (std::min)(caps.MaxTextureWidth, caps.MaxTextureHeight);
 }
 
+bool Renderer::Supports_Texture_2D_Format(WW3DFormat format)
+{
+    return format > WW3D_FORMAT_UNKNOWN && format < WW3D_FORMAT_COUNT &&
+           DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format);
+}
+
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()
 {
     const DWORD caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().TextureFilterCaps;

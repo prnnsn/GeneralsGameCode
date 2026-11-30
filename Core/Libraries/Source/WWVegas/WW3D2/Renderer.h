@@ -91,6 +91,7 @@ public:
     static bool Is_Windowed();
     static int Get_Texture_Bitdepth();
     static unsigned Get_Max_Square_Texture_Size();
+    static bool Supports_Texture_2D_Format(WW3DFormat format);
     static int Get_Swap_Interval();
     static bool Has_Stencil();
     static WW3DFormat Get_Back_Buffer_Format();
