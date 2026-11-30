@@ -28,7 +28,7 @@ class Vector3;
 class Vector4;
 class TextureClass;
 class RenderInfoClass;
-class DX8IndexBufferClass;
+class IndexBufferClass;
 
 //#define USE_COPY_RECTS	1	//this was the old method that didn't render to texture. Just copied backbuffer into texture. Slow on Nvidia.
 
@@ -55,8 +55,8 @@ private:
 	ShareBufferClass<unsigned int> *m_RGBABuffer;		///< array of particle color and alpha
 	ShareBufferClass<float> *m_sizeBuffer;			///< array of particle sizes
 
-	TextureClass *m_backgroundTexture;
-	DX8IndexBufferClass	*m_indexBuffer;
+	TextureClass *m_backgroundTexture = nullptr;
+	IndexBufferClass *m_indexBuffer = nullptr;
 	Int m_backBufferWidth;
 	Int m_backBufferHeight;
 };

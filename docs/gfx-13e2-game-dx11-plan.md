@@ -18,7 +18,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
 - `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
-- Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge and profiler capture paths still acquire DX8 back buffers directly. `W3DDisplay` retains DX8 profiling controls, and `WW3D` still calls the DX8 mesh renderer. Inspect those dependencies before enabling a game or editor selection.
+- Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge pass uses `Renderer` for back-buffer acquisition, index-buffer setup and draw state. It still depends on native DX8 for render-to-texture probing and typed resource operations. The profiler capture still acquires DX8 back buffers directly, and `WW3D` still calls the DX8 mesh renderer. Inspect those dependencies before enabling a game or editor selection.
 
 The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
 
@@ -70,6 +70,14 @@ Game JPEG/PNG screenshots and legacy BMP/TGA and AVI capture now request the sam
 Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three reference replays passed strict CRC validation. Both World Builders displayed Tournament Desert and switched to wireframe and back. The fixture map hashes matched after closing.
 
 A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functions during rendering. Both outputs decoded at 2560×1440 and contained scene colors. The scripted F12 and Ctrl+F12 checks produced no files in the candidate or comparison run. The owner subsequently verified both shortcuts on the installed DX8 candidate, SHA-256 `08D285645AF0D78C58CC6575072BE9E8578437741760D21BADE8E69D9C9FFCB6`. F12 saved JPEG, Ctrl+F12 saved PNG, and both images contained the map and interface with correct colors. The legacy BMP/TGA and AVI paths were compiled without a runtime capture check. Logs, image samples and rollback are in project backup `GFX13e2-FrameCapture-20261130-160941Z`.
+
+### Heat distortion draw path
+
+`W3DSmudgeManager` uses the current back buffer through `Renderer`, allocates and maps its index buffer through the existing rewritable buffer API, and submits the distortion geometry through the existing renderer state and draw calls. The DX8 render-to-texture probe and texture copy retain their existing operations. If the back buffer or index buffer is unavailable, the pass skips drawing until resources are acquired again. The change keeps the existing render order, UV generation and shader state values. There are no changes to game data or formats.
+
+Win32 Release builds of both games and both editors succeeded, CTest passed 588 cases, and three strict replays passed without CRC mismatches. The installed DX8 candidate, SHA-256 `CA59A82278486A52B20A81CC875198ADD3649192C3CD2163017AE8F720183B98`, opened and closed Contra Invasion in windowed mode. In a skirmish, verify the distortion behind an F-16 XL in flight with Heat Effects enabled. Repeat after Alt+Tab and loading a second map to exercise resource recreation. Use USA - Air Force and build the Levitation pad after the Supply Center. Logs, executable hashes and the previously accepted executable for rollback are in project backup `GFX13e2-Smudge-20261130-162826Z`.
+
+Stock Generals and Zero Hour launched and closed normally. Both World Builders displayed Tournament Desert and the test map hashes matched after closing. The Generals editor repeated the known `0xC0000374` failure on exit. The in-game visual confirmation of heat distortion is pending.
 
 ### Experimental game build
 

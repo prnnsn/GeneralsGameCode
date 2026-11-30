@@ -442,10 +442,7 @@ void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
 
 SurfaceClass * Renderer::Copy_Back_Buffer()
 {
-    if (!DX8Wrapper::_Get_D3D_Device8())
-        return nullptr;
-
-    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(DX8Wrapper::_Get_DX8_Back_Buffer());
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(Get_Back_Buffer_Surface());
     if (!source.Peek())
         return nullptr;
 
@@ -456,6 +453,11 @@ SurfaceClass * Renderer::Copy_Back_Buffer()
     if (!Try_Copy_Surface(*source, *copy))
         return nullptr;
     return copy.Release();
+}
+
+SurfaceClass * Renderer::Get_Back_Buffer_Surface()
+{
+    return DX8Wrapper::_Get_D3D_Device8() ? DX8Wrapper::_Get_DX8_Back_Buffer() : nullptr;
 }
 
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
@@ -580,6 +582,11 @@ void Renderer::Set_Texture_Address_U(unsigned stage, TextureAddress address)
 void Renderer::Set_Texture_Address_V(unsigned stage, TextureAddress address)
 {
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSV, To_D3D_Texture_Address(address));
+}
+
+void Renderer::Set_Texture_Address_W(unsigned stage, TextureAddress address)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSW, To_D3D_Texture_Address(address));
 }
 
 void Renderer::Set_Texture_Border_Color(unsigned stage, unsigned argb)

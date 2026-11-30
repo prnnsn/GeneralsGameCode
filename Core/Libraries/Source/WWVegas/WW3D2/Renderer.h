@@ -163,6 +163,8 @@ public:
 
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
+    // One reference to the current back buffer. Release it before a device reset.
+    static SurfaceClass * Get_Back_Buffer_Surface();
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
     // The caller owns one reference to a lockable copy, or receives null on failure.
@@ -197,6 +199,7 @@ public:
     enum class TextureAddress { Wrap, Mirror, Clamp, Border, MirrorOnce };
     static void Set_Texture_Address_U(unsigned stage, TextureAddress address);
     static void Set_Texture_Address_V(unsigned stage, TextureAddress address);
+    static void Set_Texture_Address_W(unsigned stage, TextureAddress address);
     static void Set_Texture_Border_Color(unsigned stage, unsigned argb);
     enum class TextureFilter { None, Point, Linear, Anisotropic };
     struct TextureFilterCaps
