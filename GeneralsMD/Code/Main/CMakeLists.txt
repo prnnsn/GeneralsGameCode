@@ -59,6 +59,7 @@ if(RTS_BUILD_DX11_STARTUP_CHECK)
     target_sources(z_generals PRIVATE
         DX11StartupCheck.cpp
         DX11StartupCheck.h
+        "${ww3d}/Backend/DX11Backend.cpp"
         "${ww3d}/Backend/DX11RenderTargets.cpp"
         "${ww3d}/Backend/DX11SwapChain.cpp"
     )
