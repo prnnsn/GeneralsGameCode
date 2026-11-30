@@ -105,6 +105,15 @@
             }
         },
         {
+            "name": "win32-releaselog",
+            "inherits": "win32",
+            "displayName": "Windows 32bit Release Logging",
+            "cacheVariables": {
+                "RTS_DEBUG_LOGGING": "ON",
+                "RTS_DEBUG_CRASHING": "ON"
+            }
+        },
+        {
             "name": "win32-profile",
             "inherits": "win32",
             "displayName": "Windows 32bit Profile",
@@ -232,6 +241,13 @@
             "configuration": "Release"
         },
         {
+            "name": "win32-releaselog",
+            "configurePreset": "win32-releaselog",
+            "displayName": "Build Windows 32bit Release Logging",
+            "description": "Build Windows 32bit Release Logging",
+            "configuration": "Release"
+        },
+        {
             "name": "win32-profile",
             "configurePreset": "win32-profile",
             "displayName": "Build Windows 32bit Profile",
@@ -311,6 +327,14 @@
             "configurePreset": "win32",
             "displayName": "Test Windows 32bit Release",
             "description": "Test Windows 32bit Release",
+            "configuration": "Release"
+        },
+        {
+            "name": "win32-releaselog",
+            "inherits": "default",
+            "configurePreset": "win32-releaselog",
+            "displayName": "Test Windows 32bit Release Logging",
+            "description": "Test Windows 32bit Release Logging",
             "configuration": "Release"
         },
         {

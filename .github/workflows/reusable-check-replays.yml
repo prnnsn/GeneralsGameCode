@@ -18,7 +18,7 @@ on:
       preset:
         required: true
         type: string
-        description: "CMake preset"
+        description: "Build artifact suffix, including +t and +e"
 
 jobs:
   build:
@@ -43,9 +43,10 @@ jobs:
           name: ${{ inputs.game }}-${{ inputs.preset }}
           path: build
 
-      - name: Cache Game Data
+      # Restore approved data only. Never save extracted game files to a PR-readable cache.
+      - name: Restore Game Data Cache
         id: cache-gamedata
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: ${{ env.GAME_PATH }}
           key: gamedata-permanent-cache-v5
@@ -86,6 +87,7 @@ jobs:
 
           Write-Host "Downloading Game Data for Generals" -ForegroundColor Cyan
           aws s3 cp s3://github-ci/generals108_gamedata_trimmed_v2.7z generals108_gamedata_trimmed_v2.7z --endpoint-url $env:AWS_ENDPOINT_URL
+          if ($LASTEXITCODE -ne 0) { throw "Generals game data download failed" }
 
           Write-Host "Verifying File Integrity" -ForegroundColor Cyan
           $fileHash = (Get-FileHash -Path generals108_gamedata_trimmed_v2.7z -Algorithm SHA256).Hash
@@ -99,6 +101,7 @@ jobs:
           Write-Host "Extracting Archive" -ForegroundColor Cyan
           $extractPath = $env:GENERALS_PATH
           & 7z x generals108_gamedata_trimmed_v2.7z -o"$extractPath"
+          if ($LASTEXITCODE -ne 0) { throw "Generals game data extraction failed" }
           Remove-Item generals108_gamedata_trimmed_v2.7z -Verbose
 
           # Download GeneralsMD (ZH) Game Files
@@ -114,6 +117,7 @@ jobs:
 
           Write-Host "Downloading Game Data for GeneralsMD" -ForegroundColor Cyan
           aws s3 cp s3://github-ci/zerohour104_gamedata_trimmed.7z zerohour104_gamedata_trimmed.7z --endpoint-url $env:AWS_ENDPOINT_URL
+          if ($LASTEXITCODE -ne 0) { throw "Zero Hour game data download failed" }
 
           Write-Host "Verifying File Integrity" -ForegroundColor Cyan
           $fileHash = (Get-FileHash -Path zerohour104_gamedata_trimmed.7z -Algorithm SHA256).Hash
@@ -127,14 +131,33 @@ jobs:
           Write-Host "Extracting Archive" -ForegroundColor Cyan
           $extractPath = $env:GENERALSMD_PATH
           & 7z x zerohour104_gamedata_trimmed.7z -o"$extractPath"
+          if ($LASTEXITCODE -ne 0) { throw "Zero Hour game data extraction failed" }
           Remove-Item zerohour104_gamedata_trimmed.7z -Verbose
 
       - name: Set Up Game Data
         shell: pwsh
         run: |
-          $source = "$env:GAME_PATH\${{ inputs.game }}"
-          $destination = "build"
-          Copy-Item -Path $source\* -Destination $destination -Recurse -Force
+          # Zero Hour also uses the Generals installation through the registry.
+          # Validate the same inputs on a restore as on a fresh download.
+          $filesByGame = @{
+              Generals = @(
+                  'BINKW32.DLL', 'English.big', 'INI.big', 'Maps.big', 'mss32.dll', 'W3D.big',
+                  'Data\Scripts\MultiplayerScripts.scb', 'Data\Scripts\SkirmishScripts.scb'
+              )
+              GeneralsMD = @(
+                  'BINKW32.DLL', 'INIZH.big', 'MapsZH.big', 'mss32.dll', 'W3DZH.big',
+                  'Data\Scripts\MultiplayerScripts.scb', 'Data\Scripts\Scripts.ini', 'Data\Scripts\SkirmishScripts.scb'
+              )
+          }
+          foreach ($game in $filesByGame.Keys) {
+              foreach ($file in $filesByGame[$game]) {
+                  $requiredPath = Join-Path "$env:GAME_PATH\$game" $file
+                  if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf) -or (Get-Item -LiteralPath $requiredPath).Length -eq 0) {
+                      throw "Missing or empty $game data file: $file"
+                  }
+              }
+          }
+          Copy-Item -Path "$env:GAME_PATH\${{ inputs.game }}\*" -Destination build -Recurse -Force
 
       - name: Set Generals InstallPath in Registry
         shell: pwsh
@@ -174,13 +197,19 @@ jobs:
       - name: Run Replay Compatibility Tests
         shell: pwsh
         run: |
-          $exePath = "build/$env:GAME_EXE"
+          $buildPath = Join-Path $PWD "build"
+          $exePath = Join-Path $buildPath $env:GAME_EXE
           $arguments = "-jobs 4 -headless -replay *.rep"
           $timeoutSeconds = 10*60
-          $stdoutPath = "stdout.log"
-          $stderrPath = "stderr.log"
+          $stdoutPath = Join-Path $PWD "stdout.log"
+          $stderrPath = Join-Path $PWD "stderr.log"
+          $replayPath = "$env:USERPROFILE\Documents\$env:USER_DATA_PATH\Replays"
+          $expected = @(Get-ChildItem -LiteralPath $replayPath -File -Filter '*.rep' | ForEach-Object Name)
+          if ($expected.Count -eq 0) {
+              throw "The replay corpus is empty at $replayPath"
+          }
 
-          if (-not (Test-Path $exePath)) {
+          if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
               Write-Host "ERROR: Executable not found at $exePath"
               exit 1
           }
@@ -193,6 +222,7 @@ jobs:
           # Start the process
           Write-Host "Run $exePath $arguments"
           $process = Start-Process -FilePath $exePath `
+              -WorkingDirectory $buildPath `
               -ArgumentList $arguments `
               -RedirectStandardOutput $stdoutPath `
               -RedirectStandardError $stderrPath `
@@ -208,7 +238,8 @@ jobs:
 
           # Read output
           Write-Host "=== STDOUT ==="
-          Get-Content $stdoutPath
+          $stdout = Get-Content -LiteralPath $stdoutPath
+          $stdout | Write-Host
 
           if ((Test-Path $stderrPath) -and (Get-Item $stderrPath).Length -gt 0) {
               Write-Host "`n=== STDERR ==="
@@ -219,20 +250,29 @@ jobs:
               exit 1
           }
 
-          # Check exit code
+          # Require the process result and the existing replay runner output.
           $exitCode = $process.ExitCode
-          
-          # The above doesn't work on all Windows versions. If not, try this: (see https://stackoverflow.com/a/16018287)
-          #$process.HasExited | Out-Null # Needs to be called for the command below to work correctly
-          #$exitCode = $process.GetType().GetField('exitCode', 'NonPublic, Instance').GetValue($process)
-          #Write-Host "exit code $exitCode"
-
+          if ($null -eq $exitCode) {
+              throw "Could not determine the replay process exit code"
+          }
           if ($exitCode -ne 0) {
               Write-Host "ERROR: Process failed with exit code $exitCode"
               exit $exitCode
           }
 
-          Write-Host "Success!"
+          # A wildcard resolving to zero files can exit successfully.
+          # Match every reported replay and the worker pool's final status.
+          $simulated = @($stdout | Select-String -Pattern '^(?:\d+/\d+ )?Simulating Replay "([^"]+)"\s*$' |
+              ForEach-Object { Split-Path -Leaf $_.Matches[0].Groups[1].Value })
+          if ($expected.Count -ne $simulated.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $simulated)) {
+              throw "Replay corpus mismatch. Expected $($expected.Count), found $($simulated.Count) in process output."
+          }
+          $completed = @($stdout | Select-String -Pattern '^Simulation of all replays completed\. Errors occurred: 0\s*$')
+          if ($completed.Count -ne 1) {
+              throw "Missing or repeated completion summary with zero errors"
+          }
+
+          Write-Host "Successfully completed all $($expected.Count) replays."
 
       - name: Upload Debug Log
         if: always()
