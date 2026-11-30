@@ -684,9 +684,9 @@ void DeclineResolution()
 		optionPref["Resolution"] = prefString;
 		optionPref.write();
 
-		TheShell->recreateWindowLayouts();
-
+		// TheSuperHackers @bugfix Restore the resolution with the same window order as when applying it.
 		TheInGameUI->recreateControlBar();
+		TheShell->recreateWindowLayouts();
 	}
 }
 
