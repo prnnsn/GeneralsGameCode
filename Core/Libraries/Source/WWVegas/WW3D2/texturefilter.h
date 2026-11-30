@@ -113,8 +113,7 @@ public:
 	TextureFilterClass(MipCountType mip_level_count=MIP_LEVELS_1);
 
 	void Apply(unsigned int stage);
-	void Get_Resolved_Filters(unsigned stage, Renderer::TextureFilter &min, Renderer::TextureFilter &mag,
-		Renderer::TextureFilter &mip) const;
+	Renderer::TextureSampler Get_Resolved_Sampler(unsigned stage) const;
 
 	// Filter and MIPmap settings:
 	FilterType Get_Min_Filter() const { return TextureMinFilter; }

@@ -35,7 +35,7 @@ private:
 class Render2DPass
 {
 public:
-    explicit Render2DPass(ID3D11Device &device) : device(&device), states(device), stream(device) {}
+    Render2DPass(ID3D11Device &device, DX11States::Cache &cache) : device(&device), states(cache), stream(device) {}
     HRESULT Initialize(Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics);
     HRESULT Submit(ID3D11DeviceContext &context, const Render2DTriangles &batch, const ShaderClass &shader,
                    const TextureClass *texture, const DX11States::Sampler &sampler, Renderer::Cull cull,
@@ -45,7 +45,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     DX11FixedFunction::ClipSpace2DProgram vertexProgram;
     DX11FixedFunction::TextureStageProgram pixelProgram;
-    DX11States::Cache states;
+    DX11States::Cache &states;
     Render2DStream stream;
 };
 }

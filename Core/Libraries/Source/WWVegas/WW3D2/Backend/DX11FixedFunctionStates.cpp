@@ -61,8 +61,8 @@ BlendFactors Factors(Renderer::BlendFactor value)
     return Convert(value, table);
 }
 
-template <typename Key, typename State, typename Create>
-HRESULT FindOrCreate(std::map<Key, Microsoft::WRL::ComPtr<State>> &cache, const Key &key,
+template <typename Key, typename State, typename Less, typename Create>
+HRESULT FindOrCreate(std::map<Key, Microsoft::WRL::ComPtr<State>, Less> &cache, const Key &key,
                      Microsoft::WRL::ComPtr<State> &result, Create create)
 {
     auto found = cache.find(key);
@@ -132,6 +132,21 @@ HRESULT Cache::Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> 
     });
 }
 
+Sampler ResolveLegacySampler(Sampler state)
+{
+    using Filter = Renderer::TextureFilter;
+    // D3D11 cannot express anisotropy for only min or mag, or with point mip selection.
+    if (state.min != Filter::Anisotropic || state.mag != Filter::Anisotropic || state.mip == Filter::Point)
+    {
+        if (state.min == Filter::Anisotropic) state.min = Filter::Linear;
+        if (state.mag == Filter::Anisotropic) state.mag = Filter::Linear;
+        state.maxAnisotropy = 1;
+    }
+    if (state.min == Filter::None) state.min = Filter::Point;
+    if (state.mag == Filter::None) state.mag = Filter::Point;
+    return state;
+}
+
 HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result)
 {
     using Filter = Renderer::TextureFilter;
@@ -140,9 +155,9 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
         D3D11_SAMPLER_DESC desc = {};
         desc.AddressU = Address(state.u);
         desc.AddressV = Address(state.v);
-        desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.AddressW = Address(state.w);
         desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-        if (!desc.AddressU || !desc.AddressV || state.maxAnisotropy < 1 ||
+        if (!desc.AddressU || !desc.AddressV || !desc.AddressW || state.maxAnisotropy < 1 ||
             state.maxAnisotropy > D3D11_MAX_MAXANISOTROPY ||
             (state.mip != Filter::None && state.mip != Filter::Point && state.mip != Filter::Linear))
             return E_INVALIDARG;
@@ -172,5 +187,26 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
         desc.BorderColor[3] = (state.borderArgb >> 24) / 255.0f;
         return device_->CreateSamplerState(&desc, out);
     });
+}
+
+HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
+{
+    Microsoft::WRL::ComPtr<ID3D11Device> owner;
+    context.GetDevice(owner.GetAddressOf());
+    if (owner.Get() != device_.Get() || context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        return E_INVALIDARG;
+
+    ID3D11SamplerState *states[Renderer::TextureStageCount];
+    for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
+    {
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+        const HRESULT result = Get(ResolveLegacySampler(requestedSamplers_[stage]), sampler);
+        if (FAILED(result))
+            return result;
+        // The cache keeps every resolved state alive until after binding.
+        states[stage] = sampler.Get();
+    }
+    context.PSSetSamplers(0, Renderer::TextureStageCount, states);
+    return S_OK;
 }
 }

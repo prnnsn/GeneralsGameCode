@@ -170,7 +170,7 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
     if (SUCCEEDED(result))
         result = states.Get(effective.Get_Cull_Mode() ? cull : Renderer::Cull::None, rasterizer);
     if (SUCCEEDED(result) && textured)
-        result = states.Get(sampler, samplerState);
+        result = states.Get(DX11States::ResolveLegacySampler(sampler), samplerState);
     if (SUCCEEDED(result))
         result = vertexProgram.Bind(context);
     if (SUCCEEDED(result))
@@ -206,7 +206,7 @@ HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const Render
 
     if (!pass2D)
     {
-        std::unique_ptr<DX11Draw::Render2DPass> pass(new (std::nothrow) DX11Draw::Render2DPass(*NativeDevice()));
+        std::unique_ptr<DX11Draw::Render2DPass> pass(new (std::nothrow) DX11Draw::Render2DPass(*NativeDevice(), StateCache()));
         if (!pass)
             return E_OUTOFMEMORY;
         Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;
@@ -227,20 +227,8 @@ HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const Render
     {
         if (!texture->Is_Initialized())
             texture->Init();
-        const auto &filter = texture->Get_Filter();
-        filter.Get_Resolved_Filters(0, sampler.min, sampler.mag, sampler.mip);
-        using Filter = Renderer::TextureFilter;
-        using Address = Renderer::TextureAddress;
-        sampler.u = filter.Get_U_Addr_Mode() == TextureFilterClass::TEXTURE_ADDRESS_CLAMP ? Address::Clamp : Address::Wrap;
-        sampler.v = filter.Get_V_Addr_Mode() == TextureFilterClass::TEXTURE_ADDRESS_CLAMP ? Address::Clamp : Address::Wrap;
+        sampler = texture->Get_Filter().Get_Resolved_Sampler(0);
         sampler.maxAnisotropy = std::clamp<int>(WW3D::Get_Anisotropy_Level(), 1, D3D11_MAX_MAXANISOTROPY);
-        if (sampler.min != Filter::Anisotropic || sampler.mag != Filter::Anisotropic || sampler.mip == Filter::Point)
-        {
-            if (sampler.min == Filter::Anisotropic) sampler.min = Filter::Linear;
-            if (sampler.mag == Filter::Anisotropic) sampler.mag = Filter::Linear;
-        }
-        if (sampler.min == Filter::None) sampler.min = Filter::Point;
-        if (sampler.mag == Filter::None) sampler.mag = Filter::Point;
     }
 
     const auto cull = ShaderClass::Is_Backface_Culling_Inverted() ? Renderer::Cull::CounterClockwise : Renderer::Cull::Clockwise;

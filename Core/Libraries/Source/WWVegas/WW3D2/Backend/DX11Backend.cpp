@@ -2,6 +2,7 @@
 #include "WW3D2/Backend/DX11Backend.h"
 #include "WW3D2/Backend/DX11Render2D.h"
 
+#include <new>
 #include <utility>
 
 namespace DX11Backend
@@ -47,8 +48,13 @@ DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool w
     if (FAILED(created.code))
         return created;
 
+    std::unique_ptr<DX11States::Cache> nextCache(new (std::nothrow) DX11States::Cache(*nextGpu.device.Get()));
+    if (!nextCache)
+        return {E_OUTOFMEMORY, "create DX11 state cache"};
+
     gpu = std::move(nextGpu);
     targets = std::move(nextTargets);
+    stateCache = std::move(nextCache);
     renderThread = GetCurrentThreadId();
     return {S_OK, nullptr};
 }
@@ -84,6 +90,7 @@ void Device::Shutdown()
     if (gpu.context)
         gpu.context->ClearState();
     pass2D.reset();
+    stateCache.reset();
     missingTexture.Reset();
     missingDesc = {};
     targets = {};

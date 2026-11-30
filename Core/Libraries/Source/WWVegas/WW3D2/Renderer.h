@@ -248,6 +248,18 @@ public:
     static void Set_Texture_Address_W(unsigned stage, TextureAddress address);
     static void Set_Texture_Border_Color(unsigned stage, unsigned argb);
     enum class TextureFilter { None, Point, Linear, Anisotropic };
+    static constexpr unsigned TextureStageCount = 8;
+    struct TextureSampler
+    {
+        TextureAddress u = TextureAddress::Wrap;
+        TextureAddress v = TextureAddress::Wrap;
+        TextureAddress w = TextureAddress::Clamp;
+        TextureFilter min = TextureFilter::Point;
+        TextureFilter mag = TextureFilter::Point;
+        TextureFilter mip = TextureFilter::None;
+        unsigned maxAnisotropy = 1;
+        unsigned borderArgb = 0;
+    };
     struct TextureFilterCaps
     {
         bool minLinear, magLinear, mipLinear, minAnisotropic, magAnisotropic;

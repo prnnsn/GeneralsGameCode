@@ -7,6 +7,7 @@
 
 namespace DX11Textures { class LoadDevice; }
 namespace DX11Draw { class Render2DPass; }
+namespace DX11States { class Cache; }
 namespace RenderReadback { struct Image; }
 struct RenderViewport;
 struct Render2DTriangles;
@@ -53,6 +54,7 @@ public:
     // borrowed until Shutdown.
     ID3D11Device *NativeDevice() const { return gpu.device.Get(); }
     ID3D11DeviceContext *ImmediateContext() const { return gpu.context.Get(); }
+    DX11States::Cache &StateCache() const { return *stateCache; }
 
 private:
     friend class DX11Textures::LoadDevice;
@@ -62,6 +64,7 @@ private:
     DWORD renderThread = 0;
     mutable RenderTextures::ResidentTexture missingTexture;
     mutable RenderTextures::Texture2DDesc missingDesc = {};
+    std::unique_ptr<DX11States::Cache> stateCache;
     mutable std::unique_ptr<DX11Draw::Render2DPass> pass2D;
 };
 }

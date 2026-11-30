@@ -47,19 +47,10 @@ struct Blend
     }
 };
 
-struct Sampler
-{
-    Renderer::TextureAddress u = Renderer::TextureAddress::Wrap;
-    Renderer::TextureAddress v = Renderer::TextureAddress::Wrap;
-    Renderer::TextureFilter min = Renderer::TextureFilter::Point;
-    Renderer::TextureFilter mag = Renderer::TextureFilter::Point;
-    Renderer::TextureFilter mip = Renderer::TextureFilter::None;
-    UINT maxAnisotropy = 1;
-    UINT borderArgb = 0;
+using Sampler = Renderer::TextureSampler;
 
-    auto Key() const { return std::tie(u, v, min, mag, mip, maxAnisotropy, borderArgb); }
-    bool operator<(const Sampler &other) const { return Key() < other.Key(); }
-};
+// Translates legacy mixed filters into a sampler that D3D11 can create.
+Sampler ResolveLegacySampler(Sampler state);
 
 // Owned and used by one rendering thread. Recreate with the device on device loss.
 // Stencil reference and sampler slots are binding parameters, outside the keys.
@@ -72,12 +63,24 @@ public:
     HRESULT Get(Renderer::Cull cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result);
     HRESULT Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> &result);
     HRESULT Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result);
+    Sampler &RequestedSampler(unsigned stage) { return requestedSamplers_[stage]; }
+    HRESULT ApplySamplers(ID3D11DeviceContext &context);
 
 private:
+    struct SamplerLess
+    {
+        bool operator()(const Sampler &left, const Sampler &right) const
+        {
+            return std::tie(left.u, left.v, left.w, left.min, left.mag, left.mip, left.maxAnisotropy, left.borderArgb) <
+                std::tie(right.u, right.v, right.w, right.min, right.mag, right.mip, right.maxAnisotropy, right.borderArgb);
+        }
+    };
+
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::map<DepthStencil, Microsoft::WRL::ComPtr<ID3D11DepthStencilState>> depthStencil_;
     std::map<Renderer::Cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState>> rasterizer_;
     std::map<Blend, Microsoft::WRL::ComPtr<ID3D11BlendState>> blend_;
-    std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>> sampler_;
+    std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>, SamplerLess> sampler_;
+    Sampler requestedSamplers_[Renderer::TextureStageCount];
 };
 }
