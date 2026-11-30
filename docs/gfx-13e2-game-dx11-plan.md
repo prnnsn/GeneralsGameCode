@@ -135,7 +135,27 @@ The Win32 Release diagnostic executable with SHA-256 `99B32F0D99B19CDB880306D82B
 
 With the option disabled, both games and both World Builders built in Win32 Release. CTest passed 588 cases. Three strict headless replays reached their reference markers without CRC mismatches. Zero Hour and Contra Invasion opened and closed normally on the default build. The diagnostic build also reached the Zero Hour main menu and closed normally when launched with regular game arguments. The default Zero Hour executable imports neither `d3d11.dll` nor `dxgi.dll`. The diagnostic executable is stored separately from the installed Contra build.
 
-The next integration checkpoint is a Zero Hour target with an explicit DX11 `Renderer` and the resource and shader initialization required by normal W3D. Its link contract and ownership design remain the architecture review point. The first textured game draw belongs to 13e.2e.
+### 13e.2d/e game backend candidate
+
+The approved build contract selects one `Renderer` implementation per executable. Zero Hour DX11 will use a separate opt-in build directory and output name. The default game and editor builds use DX8. The architecture decision is recorded in [issue #125](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7288142752).
+
+| Commit | Scope |
+| --- | --- |
+| `4a7e06d2dacb1332ee8ee38f7973a79b6f97f772` | Moves `DX8Backend.cpp` out of the common W3D source list. Both edition libraries select the DX8 implementation explicitly. |
+| `4957a53bc8073b881ac8d1b7b3e6fff4737a09c2` | Adds the DX11 device owner using the existing swap chain and back-buffer factories. It publishes the device and color/depth targets after successful creation and handles clear, present and shutdown. The existing Zero Hour window diagnostic now uses this owner. |
+| `a33438a69742fd2e9077a689b91a317703029f0f` | Adds DX11 ownership for sampled 2D textures, retained BGRA mip readback surfaces and immutable indexed geometry. The standalone resource tests exercise replacement failure and surface retention after releasing the original texture reference. |
+| `86daabec35ad782933321fed88b4028f1cb68bb0` | Shares compilation and binding of the existing fixed-function texture-stage pixel shader. The standalone indexed draw tests use it with the existing sampler cache, texture stages and alpha-reference cases. |
+
+These are source changes for the first game resource path. The current DX11 callers are the window diagnostic and the standalone resource tests. The experimental Zero Hour `Renderer` link target and first textured frame from normal W3D remain open. Build and runtime verification on these commits await owner authorization. The earlier diagnostic results above refer to the prior executable.
+
+| Order | Remaining dependency | Acceptance evidence |
+| --- | --- | --- |
+| 1 | Attach the DX11 `Renderer` implementation to the experimental Zero Hour build. Route `WW3D::Init`, device selection, frame clear/present and shutdown through the device owner. Validate the `corei_ww3d2` dependency closure and give the experimental EXE a separate output name. | The CMake source graph and link symbols identify exactly one `Renderer` per executable. Explicit initialization failure reports its operation and HRESULT. The DX8 executable passes its startup reference check. |
+| 2 | Connect the W3D asset objects to the DX11 owners. In `TextureLoader`, populate CPU mip storage before the render-thread upload and preserve the existing W3D object's identity and replacement order. Connect texture mip acquisition and first-draw VB/IB allocation and binding. Retain the indices' 16-bit layout and element offsets. | A known stock texture loads with the intended format and pitch. A retained surface survives replacement. Failed texture upload or buffer creation preserves the previous resource. A draw with nonzero base and index offsets lands at the expected pixels. |
+| 3 | Enter normal `W3DDisplay` initialization with backend-specific shader setup. Connect the first `Render2DClass` texture and dynamic geometry path to DX11. Reuse the fixed-function transforms, texture-stage shader, input layout and state cache. Explicitly gate DX8-only shader initialization and terrain, shadow, water and postprocessing passes before they issue native calls. | `WinMain` enters `GameMain` and ordinary W3D initialization. An existing Zero Hour asset produces a textured frame with the expected color and alpha. Compare the output with DX8 and repeat after a fresh start. |
+| 4 | Migrate the remaining game and editor passes, streaming/rewrite paths, legacy asset formats, resize and resource recreation. | Record the 13e.3 functional, lifecycle and performance checks below. Keep device removal and debug-layer live-object checks in the acceptance matrix. |
+
+After authorization, use one Win32 Release verification batch for the default game/editor targets, the existing DX11 device and resource tests, and the experimental game target once its link closure is complete. Exercise hardware and WARP, failure before present, failed publication, readback and startup with stock assets. Revert the implementation commits in reverse order to roll back the source changes.
 
 ## GFX 13e.3 acceptance
 
