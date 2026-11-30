@@ -61,6 +61,8 @@ Both standalones built in Win32 Release. The device smoke passed all six hardwar
 
 Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three strict replays passed without a CRC mismatch. Stock Generals and Zero Hour opened responsive windows and closed normally. Contra Invasion opened and closed with each requested MSAA value 0, 2, 4 and 8. These startup checks do not measure the effective sample count. The Zero Hour intro displayed video frames and transitioned to the shell. Restore the original `Options.ini` after any MSAA comparison. Logs, executable and source hashes are in project backup `GFX13e2-StartupOptions-20261130-155857Z`.
 
+The owner accepted the Contra Invasion executable with SHA-256 `DE4686F2E2C0277A5F07E9237F4F5904A4CBDBF90623E37CD5CA73A8B4E3E140`. The intro video played normally. Textures in a skirmish stayed visible without flickering.
+
 ### Experimental game build
 
 The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. Address direct DX8 resource ownership, frame capture and draw state before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
