@@ -303,6 +303,16 @@ For manual acceptance, open the fullscreen Contra options menu and verify that t
 
 The owner accepted the installed Contra DX8 build. The resolution list had no duplicates, changing and restoring the display mode worked, and menu buttons remained responsive.
 
+### W3D texture sampler states
+
+W3D resolves per-texture minification, magnification, mip filtering and U/V addressing for both backends. DX8 sends the same filter and address settings in the existing order. The DX11 renderer stages sampler changes per W3D slot and binds the pixel-shader slots together at `Apply_Render_State_Changes`. The 2D pass uses the same device-owned state cache with the sampler resolved for its texture. Both DX11 paths translate mixed legacy anisotropic filter combinations to linear where required. The underlying cache retains strict native descriptor validation and preserves the previous binding if a batch cannot be resolved. Sampler settings survive a resize and return to defaults with a new device. The slice changes no game data or persistent settings formats. [D3D11 sampler descriptor](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_sampler_desc)
+
+The tested source was `121f65d289eea89553f1cbd16dce2accd200c109`, dependent on `8f0bd5f2127e88dd45ea405e3f1136bc436fcccb`. The lifecycle smoke verified independent slots, anisotropy, mixed-filter conversion, U/V/W and ARGB border mapping, invalid stage and descriptor rejection, rebinding after resize and defaults on a fresh device. Hardware and WARP passed. The resource smoke passed on both after moving legacy conversion outside the strict cache. The existing diagnostic also passed seven startup cases and six stock DDS cases. The exclusive game link probe went from 103 to 93 unresolved decorated `Renderer` symbols. This includes the sampler implementation of `Apply_Render_State_Changes`. Binding the other 3D states and starting the game through DX11 remain open.
+
+Both games, both World Builders and both W3DView variants built in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers with zero CRC mismatches. Generals, Zero Hour and the installed Contra DX8 EXE passed windowed startup and shutdown. The installed Contra EXE has SHA-256 `A36C81BA2233A5BD77DCFFDC3D686CE9A966898CD22235A88C2B0F7C9B2109AD`. The lifecycle smoke EXE has SHA-256 `B34C25A3FD71444ABD4898BB2B72C712D0C8D2200B656DB810976F0CE8195F0D`. Logs and rollback are in project backup `GFX13e2-SamplerStates-20261130-212501Z`.
+
+For manual acceptance, load the same Contra skirmish with `TextureFilter = Bilinear` and then with `TextureFilter = Anisotropic` and `AnisotropyLevel = 8`. Compare terrain, building textures, and HUD icons while moving and zooming the camera. Restore the original `Options.ini` values after the test. For local rollback close the game and restore `mod-rollback/generals.exe.before`. For source rollback revert the DX11 sampler entry points before the shared sampler and device cache commit.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
