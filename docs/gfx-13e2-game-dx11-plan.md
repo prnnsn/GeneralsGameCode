@@ -255,6 +255,16 @@ For reproduction, enable `RTS_BUILD_DX11_STARTUP_CHECK` and run the diagnostic w
 
 The owner accepted the installed Contra DX8 build after the two-skirmish texture loading check.
 
+### DX11 renderer device lifecycle
+
+`DX11RendererLifecycle.cpp` implements the `Renderer` entry points for window initialization, explicit hardware or WARP selection, windowed 32-bit resolution changes, frame preparation, clear, present and shutdown. It reuses the device owner and the swap-chain and target factories. The device owner recreates the default color and depth targets after resize. When DXGI rejects a resize, the implementation tries to rebuild the original targets and restore the old client size. The windowed implementation reports unsupported fullscreen, non-32-bit modes and active device replacement explicitly.
+
+`W3DDisplay` now asks its renderer whether it requires the legacy screen UV bias. `W3DShaderManager` initializes its DX8 tables only when the renderer supports their native programs. DX8 retains both. The independent `Tests/DX11Smoke` target links the DX11 lifecycle implementation. Normal `GameMain` still links DX8. Completing the DX11 renderer link closure and wiring the normal W3D 2D and texture paths remain the next game startup dependencies.
+
+The tested source was `d073baa66867b4ea984275b9c37bffc0aa90b28b`, dependent on `77d6c36d4956c3ab1031afaf85a4e09eeffc0313`. The DX11 smoke passed on hardware and WARP with `--failures`. It verified RGBA readback and successful presentation, resize rollback with an outstanding back-buffer reference, a subsequent resize on the same device, minimize/restore and a fresh device after shutdown. The separate Zero Hour diagnostic retained its 2D and stock DDS results on both devices. Fullscreen DX11, genuine device removal and normal gameplay are open.
+
+Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra DX8 executable passed windowed startup and shutdown. The installed Contra EXE has SHA-256 `C5D84FF1E67426BEE46AB3C423DB37871786ED68D726DEC69DC6EC422803ABFB`. Check fullscreen resolution changes, menu click targets and text alignment, then load one skirmish and inspect the HUD. Logs and the prior mod executable are in project backup `GFX13e2-RendererLifecycle-20261130-203902Z`. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 lifecycle commit before the W3D capability commit for source rollback.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
