@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <memory>
 
 #include "WW3D2/Backend/DX8ManagedBufferWrite.h"
@@ -37,6 +38,7 @@
 #include "WW3D2/formconv.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
+#include "WWMath/vector2.h"
 #include "WWMath/vector3.h"
 #include "WWLib/ref_ptr.h"
 #include "WWLib/thread.h"
@@ -809,6 +811,55 @@ bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass & access, const void
     if (!uploaded)
         access.Retire_DX8_Buffer();
     return uploaded;
+}
+
+void Renderer::Draw_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale)
+{
+    if (!DX8Wrapper::_Get_D3D_Device8() || !batch.vertex_count || !batch.index_count ||
+        batch.vertex_count > RenderBuffers::MaxElements || batch.index_count > RenderBuffers::MaxElements ||
+        batch.index_count % 3 != 0)
+        return;
+
+    DX8_THREAD_ASSERT();
+    DX8_Assert();
+    DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type,
+                                  static_cast<unsigned short>(batch.vertex_count));
+    if (!vertices.VertexBuffer)
+        return;
+
+    auto * buffer = static_cast<DX8VertexBufferClass *>(vertices.VertexBuffer);
+    const auto & format = vertices.FVF_Info();
+    const unsigned stride = format.Get_FVF_Size();
+    const bool uploaded = DX8StreamingBufferWrite::Write(buffer->Get_DX8_Vertex_Buffer(),
+        buffer->Get_Vertex_Count(), stride, vertices.VertexBufferOffset, batch.vertex_count, D3DLOCK_NOSYSLOCK,
+        [&](unsigned char * destination, unsigned) {
+            for (unsigned i = 0; i < batch.vertex_count; ++i, destination += stride)
+            {
+                const Vector3 position(batch.positions[i].X, batch.positions[i].Y, batch.z);
+                const auto color = static_cast<unsigned>(batch.colors[i]);
+                std::memcpy(destination + format.Get_Location_Offset(), &position, sizeof(position));
+                std::memcpy(destination + format.Get_Diffuse_Offset(), &color, sizeof(color));
+                std::memcpy(destination + format.Get_Tex_Offset(0), &batch.uv[i], sizeof(batch.uv[i]));
+            }
+        });
+    if (!uploaded)
+    {
+        vertices.Retire_DX8_Buffer();
+        return;
+    }
+
+    DynamicIBAccessClass indices(BUFFER_TYPE_DYNAMIC_DX8, static_cast<unsigned short>(batch.index_count));
+    if (!Upload_Dynamic_Indices(indices, batch.indices))
+        return;
+
+    Set_Vertex_Buffer(vertices);
+    Set_Index_Buffer(indices, 0);
+    if (grayscale)
+        Apply_2D_Grayscale_State();
+    else
+        Set_Shader(shader);
+    Draw_Triangles(0, static_cast<unsigned short>(batch.index_count / 3), 0,
+                   static_cast<unsigned short>(batch.vertex_count));
 }
 
 bool Renderer::Upload_Dynamic_Indices(DynamicIBAccessClass & access, const unsigned short * source)

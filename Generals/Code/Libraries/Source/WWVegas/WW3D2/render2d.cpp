@@ -39,11 +39,7 @@
 #include "texture.h"
 #include "WWMath/matrix4.h"
 #include "WWMath/matrix3d.h"
-#include "dx8indexbuffer.h"
-#include "dx8vertexbuffer.h"
-#include "sortingrenderer.h"
 #include "vertmaterial.h"
-#include "dx8fvf.h"
 #include "WWDebug/wwprofile.h"
 #include "WWDebug/wwmemlog.h"
 #include "assetmgr.h"
@@ -524,7 +520,8 @@ void	Render2DClass::Add_Outline( const RectClass & rect, float width, const Rect
 
 void Render2DClass::Render()
 {
-	if ( !Indices.Count() || IsHidden) {
+	if (!Indices.Count() || !Vertices.Count() || UVCoordinates.Count() < Vertices.Count() ||
+		Colors.Count() < Vertices.Count() || IsHidden) {
 		return;
 	}
 
@@ -558,44 +555,9 @@ void Render2DClass::Render()
 	Renderer::Set_View_Identity();
 	Renderer::Set_Transform(RenderTransform_Projection,identity);
 
-	DynamicVBAccessClass vb(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,Vertices.Count());
-	{
-		DynamicVBAccessClass::WriteLockClass Lock(&vb);
-		const FVFInfoClass &fi=vb.FVF_Info();
-		unsigned char *vb=(unsigned char*)Lock.Get_Formatted_Vertex_Array();
-		int i;
-
-		for (i=0; i<Vertices.Count(); i++)
-		{
-			Vector3 temp(Vertices[i].X,Vertices[i].Y,ZValue);
-			*(Vector3*)(vb+fi.Get_Location_Offset())=temp;
-			*(unsigned int*)(vb+fi.Get_Diffuse_Offset())=Colors[i];
-			*(Vector2*)(vb+fi.Get_Tex_Offset(0))=UVCoordinates[i];
-			vb+=fi.Get_FVF_Size();
-		}
-	}
-
-	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_DX8,Indices.Count());
-	{
-		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
-		for (int i=0; i<Indices.Count(); i++)
-			mem[i]=Indices[i];
-	}
-
-	Renderer::Set_Vertex_Buffer(vb);
-	Renderer::Set_Index_Buffer(ib,0);
-
-	if (IsGrayScale)
-	{
-		Renderer::Apply_2D_Grayscale_State();
-	}
-	else
-		Renderer::Set_Shader(Shader);
-
-	Renderer::Draw_Triangles(0,Indices.Count()/3,0,Vertices.Count());
-//	SphereClass sphere(Vector3(0.0f,0.0f,0.0f),0.0f);
-//	SortingRendererClass::Insert_Triangles(sphere,0,Indices.Count()/3,0,Vertices.Count());
+	const Render2DTriangles batch = { &Vertices[0], &UVCoordinates[0], &Colors[0], &Indices[0],
+		static_cast<unsigned>(Vertices.Count()), static_cast<unsigned>(Indices.Count()), ZValue };
+	Renderer::Draw_2D_Triangles(batch, Shader, IsGrayScale);
 
 	Renderer::Set_Transform(RenderTransform_View,view);
 	Renderer::Set_Transform(RenderTransform_Projection,proj);

@@ -34,6 +34,7 @@ class LightEnvironmentClass;
 class Matrix3D;
 class Matrix4x4;
 class RenderDeviceDescClass;
+class Vector2;
 class Vector3;
 class ShaderClass;
 class TextureBaseClass;
@@ -65,6 +66,17 @@ struct RenderViewport
     unsigned int height;
     float min_z;
     float max_z;
+};
+
+struct Render2DTriangles
+{
+    const Vector2 *positions;
+    const Vector2 *uv;
+    const unsigned long *colors;
+    const unsigned short *indices;
+    unsigned vertex_count;
+    unsigned index_count;
+    float z;
 };
 
 enum RenderTransform
@@ -151,6 +163,8 @@ public:
     // Apply the legacy opaque grayscale override for a 2D draw.
     // The caller invalidates the shader after drawing so the next draw restores its state.
     static void Apply_2D_Grayscale_State();
+    // Positions are already in W3D's normalized 2D coordinates.
+    static void Draw_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale);
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
