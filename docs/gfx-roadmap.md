@@ -1,9 +1,11 @@
-# GFX roadmap — DX11 first
+# GFX roadmap — DX11, SIM/render separation, then visual upgrades
 
 Owner decision: 2026-11-27. Follow [AGENTS.md](../AGENTS.md) and the existing contribution policies.
 This is a planning snapshot, not a claim that untested features work. Refresh main, PRs and profiles before choosing work.
 Baseline main for original snapshot: `f01d1eb38654cdcef3eefbf750f7f1d7ed911d80`; delivery audit: `669bdff725182da2b279bc8f7787a55ddab2f837`.
 C/R = relative engineering complexity / regression risk (1–5), not measurements.
+
+Owner priority revision 2026-11-30, coordinated by MAIN #146: #124 → #125 (validated full DX11 transition, including 13e.3) → #128 (complete SIM/render separation and measured performance/stability acceptance) → #127 (optional visual upgrades). The previously approved early backend-independent same-thread presentation lane remains permitted without displacing GFX13. GFX13f remains a separate owner/MAIN decision. No optional visual effect may start solely because DX11 is available.
 
 ## Completed and ongoing work
 
@@ -104,7 +106,7 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 
 #95 contains the standalone 13c.1 code candidate; Windows compilation and device tests are pending. A standalone device test is not a playable backend. Avoid promising DX11 FPS improvements or feature parity before 13e.3. Do not ship a partially migrated backend as the default. DX11 work may use Reforged as a reference, but its D3D9-era semantics and resource paths need explicit adaptation to our DX8 baseline. Check source/license and attribute any borrowed code.
 
-## Deferred optimization backlog — after stable DX11 and new profiles
+## Deferred optimization backlog — measured prerequisites and reassessment
 
 | ID | Task |
 | --- | --- |
@@ -117,9 +119,11 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 | 11d | Reduce quad-worker overhead |
 | 12c | Static shadow parallel preparation |
 
-Reassess each against matched DX8/DX11 traces. Only advance an item early if it is a demonstrated migration dependency or urgent defect/performance regression. Preserve #71/#75 diagnostics and keep both PRs open, but resume work only for a critical defect, severe regression, demonstrated migration dependency, or explicit owner reprioritization. Do not open DX8 optimization PRs solely from these profiles.
+Reassess each against matched DX8/DX11 traces and the post-separation architecture. Do not reactivate the entire backlog after DX11. Advance only demonstrated migration or separation prerequisites, critical defects, severe regressions, or specifically owner-approved work; reassess remaining candidates after the separation gate. Preserve #71/#75 diagnostics and keep both PRs open, but resume work only for a critical defect, severe regression, demonstrated migration dependency, or explicit owner reprioritization. Do not open DX8 optimization PRs solely from these profiles.
 
-## After compatible DX11 — visual features (GFX 14–29, #127)
+## After accepted SIM/render separation — visual features (GFX 14–29, #127)
+
+Deferred until #128 acceptance, not merely DX11 compatibility. Shader cache, GPU particles and instancing are not automatically activated; evaluate exceptions as measured prerequisites under the existing owner/MAIN rules.
 
 | ID | Task | C/R |
 | --- | --- | --- |
@@ -140,18 +144,20 @@ Reassess each against matched DX8/DX11 traces. Only advance an item early if it 
 | 28 | Visual building destruction | 4/4 |
 | 29 | Battle marks | 3/2 |
 
-These are planning candidates, not guarantees of donor feature availability or implementation compatibility. Revalidate scope and risk before starting.
+These are planning candidates, not guarantees of donor feature availability or implementation compatibility. After #128 acceptance, re-profile representative workloads and establish CPU/GPU/VRAM and frame-time budgets; revalidate scope, benefit and risk before starting.
 
-## Independent early presentation lane — GFX 30–32 (#128)
+## GFX 30–32 (#128) — next primary priority after validated DX11
 
-This lane may proceed before compatible DX11 when it is presentation-only, backend-independent and does not block #124/#125. Existing drafts retain independent acceptance gates.
+Early presentation-only, backend-independent same-thread slices may proceed before compatible DX11 without blocking #124/#125. Once 13e.3 is accepted, focus GFX development on complete SIM/render separation. Existing drafts retain independent acceptance gates. The owner-approved 30b.2 contract in #128 comment 7263696480 governs #144 (read-only API, mandatory SIM review) and #145 (consumer primitives, stacked on #144); neither enables interpolation yet.
 
 | ID | Scope | C/R | Status / dependency |
 | --- | --- | --- | --- |
 | 30a / 32a | Audit existing interpolation and SIM/presentation boundaries | 2/1 | #123 documentation draft |
 | 31a | SIM/GFX timing baseline, no pacing change | 1/1 | #121 code draft; capture baseline before #122 |
 | 30b.1 | Same-thread radar value capture | 2/2 | #122 code draft; no interpolation or threading yet |
-| 30b.2–3 | Radar history, interpolation, optional visual resolution | 3/2 | After #122 acceptance and visibility/lifetime review; no DX8-only path |
+| 30b.2a | Read-only radar shroud eligibility, both titles | 3/3 | #144 draft; SIM API review, safe phase and fixture gates |
+| 30b.2b | Full read-only radar predicate and position history primitives | 2/3 | #145 draft stacked on #144; no active consumer |
+| 30b.2–3 remaining | Connect radar history/interpolation; evaluate optional visual resolution | 3/2 | #121 baseline, #122 acceptance, #123 audit, SIM API review, safe phase/lifetime/visibility gates; no DX8-only path |
 | 30c–f / 31b–c | Presentation transform/timer audit and safe visual-only interpolation | 4/4 | Only after relevant ownership and timing review; no SIM/NET semantics changes |
 | 32b–c | Immutable snapshot contract and same-thread consumers | 4/3 | Design first; coordinate state ownership, visibility and lifetime through MAIN |
 
@@ -162,6 +168,10 @@ This lane may proceed before compatible DX11 when it is presentation-only, backe
 | 31 remaining | Independent render cadence where not already supported | 5/4 | Stable compatible DX11 for broader changes, approved SIM/RNG/NET contracts, verified pause/stall/tick semantics |
 | 32d | Actual render thread and backend submission separation | 5/5 | Stable compatible DX11; ownership, lifetime, synchronization, reset, bounded queues and cross-direction review |
 
+### Separation acceptance gate before GFX 14–29
+
+Require immutable snapshot ownership/publication, verified interpolation and independent render cadence, actual separate render thread/backend submission, no live SIM access by the render thread, bounded queues/memory, synchronization, resource lifetime and reset/recovery. Assess independent render jobs and worker scaling where measurements justify them; no arbitrary thread count or promise of FPS gain. Compare against the accepted DX11 baseline with matched scenes and CPU/GPU frame times, snapshot capture/consume costs, frame pacing and memory, including weak GPUs and low/high core counts. Verify visibility, pause/save/load/reset, race/lifetime tests, both games/shared consumers, stock ZH/Invasion, replay/MP and per-tick CRC/RNG. Only measured stability/performance acceptance permits optional effects.
+
 Never change authoritative SIM tick behavior, RNG/CRC, network or replay formats incidentally to GFX. Verify per-tick replay CRC/RNG and multiplayer with differing render rates and hardware before accepting cross-direction changes.
 
 ### Proposed GFX 13f — separate owner/MAIN decision
@@ -170,7 +180,7 @@ Complete removal of DX8 is not approved or scheduled as implementation. After co
 
 ## Review workflow
 
-Use focused PRs with explicit dependencies and real validation status. Start from current main, keep unrelated SIM/INI/network work out, and do not auto-merge. In the initial DX11 compatibility milestone preserve existing rendering, assets, gameplay and editor behavior; add new effects only after the reference backend is stable.
+Use focused PRs with explicit dependencies and real validation status. Start from current main, keep unrelated SIM/INI/network work out, and do not auto-merge. In the initial DX11 compatibility milestone preserve existing rendering, assets, gameplay and editor behavior; add optional new effects only after the full separation and measured acceptance gate.
 
 ## Delivery batching — 2026-11-28
 
@@ -183,7 +193,7 @@ Use focused PRs with explicit dependencies and real validation status. Start fro
 
 ## GFX umbrella issues — owner decision 2026-11-28
 
-Track requirements and acceptance separately from delivery PRs. [#124](https://github.com/prnnsn/GeneralsGameCode/issues/124) covers 13a–13b Renderer abstraction; [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) covers 13c–13e DX11 backend; [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126) covers 01–12 performance (remaining nonurgent work deferred); [#127](https://github.com/prnnsn/GeneralsGameCode/issues/127) covers 14–29 visual/graphics improvements (after stable DX11); [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128) covers 30–32 SIM/presentation separation. #120 integrated #115–119, including #118, and reports four successful Win32 Release builds, 294 CTest cases per game, and a mod gameplay check; #94/#95 remain separate. Link future implementation PRs to the appropriate issue without automatic closing keywords. Keep checkbox completion distinct from runtime acceptance; no duplicate implementation or artificial milestones/deadlines.
+Track requirements and acceptance separately from delivery PRs. [#124](https://github.com/prnnsn/GeneralsGameCode/issues/124) covers 13a–13b Renderer abstraction; [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) covers 13c–13e DX11 backend; [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126) covers 01–12 performance (remaining nonurgent work deferred); [#127](https://github.com/prnnsn/GeneralsGameCode/issues/127) covers 14–29 visual/graphics improvements (after accepted SIM/render separation); [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128) covers 30–32 SIM/presentation separation. #120 integrated #115–119, including #118, and reports four successful Win32 Release builds, 294 CTest cases per game, and a mod gameplay check; #94/#95 remain separate. Link future implementation PRs to the appropriate issue without automatic closing keywords. Keep checkbox completion distinct from runtime acceptance; no duplicate implementation or artificial milestones/deadlines.
 
 ## GFX Architect handoff — 2026-11-28
 
@@ -202,8 +212,12 @@ Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordi
 | #128 / #121 | Keep profiling-only baseline and coordinate common measurements with PERF/SIM | Authorized captures before #122, CRC/tick comparison | 1/1; no scheduler changes |
 | #128 / #122, #123 | Value-only radar scratch and audit; plan stable visible history/interpolation tests, avoid stale hidden data | Pixel and visibility comparison, map/observer/reset, snapshot cost | 2/2; #122 accepted before interpolation |
 | #128 / broader 30–32 | Presentation boundary design only until SIM/RNG/NET/PERF agree on state ownership, ordering, visibility and lifetime | Cross-direction validation, multiplayer/replay, race and load tests | Do not split threads or alter pacing yet; 5/5 |
-| #126 / #127 | Preserve backlog; reassess after stable DX11 | Matched measurements and compatibility tests when authorized | Deferred; no new DX8-only optimization |
+| #126 / #127 | Preserve backlog; measured prerequisites only for #126; optional #127 after #128 acceptance | Matched measurements and compatibility tests when authorized | Deferred; no new DX8-only optimization or optional effects |
 
 #120 is the last confirmed integrated GFX batch at main 669bdff725182da2b279bc8f7787a55ddab2f837 (four successful builds, 294 tests per game, mod check reported). No new native validation is claimed here. #94 has reported terrain UV failure-path risk and needs reconciliation with the accepted batch; #95 needs stronger resize/failure checks (see docs/gfx-dx8-batch-validation.md). #118 is 0 commits ahead of main; never apply it again. #93/#100 remain superseded. #96 and #135 both touch AGENTS.md. The coordination block matches #135 at 5120b83; the proposed milestone table uses RNG — Determinism/Diagnostics for #2/#4/#5/#131–134 and keeps OPT-D #37/#51/#52 outside the active plan. MAIN's coordination document remains authoritative; integrate #135 first or together with #96 under owner control and verify the resulting AGENTS.md retains the link and both sets of rules. No milestones provisioned. Keep #96 as the existing GFX roadmap review. Existing GFX issue labels/tracking references suffice.
 
-Early #128 work is an explicitly permitted parallel lane, not a prerequisite for #124/#125. The full removal of DX8 (proposed GFX 13f) is a decision gate after compatible DX11, including dependency audit, both editors, failure/recovery and compatibility tests; do not schedule removal as an approved implementation before owner/MAIN agreement. No builds, compilation, packaging or automatic merges without explicit owner permission. Remote implementation remains candidate code, with independent review and local validation; no upstream automated submissions. Record branch, scope, files, risks, actual tests and next local step before each handoff.
+## Owner-approved integration checkpoint — 2026-11-30
+
+See #124/#125 for the current progress and the approved first integration checkpoint after 13e.1. The local agent owns ongoing 13e.1 implementation; do not duplicate or interrupt it. Prepare candidate packages A (residual abstractions), B (DX11 infrastructure/resources), C (states/shader contracts), D (game consumers), reconcile actual branch ancestry and dependencies, preserve independent review/rollback and exclude unaccepted slices. DX8 remains the default at that checkpoint. 13e.2 experimental gameplay backend and 13e.3 compatibility/performance remain separate gates. No CI-triggering PR to main, builds, compilation, packaging or merges without separate owner permission. The latest progress evidence is tracked in #124/#125, not inferred from stage numbering.
+
+Early #128 work is an explicitly permitted parallel lane, not a prerequisite for #124/#125; it becomes the next primary priority after validated DX11. The full removal of DX8 (proposed GFX 13f) is a decision gate after compatible DX11, including dependency audit, both editors, failure/recovery and compatibility tests; do not schedule removal as an approved implementation before owner/MAIN agreement. No builds, compilation, packaging or automatic merges without explicit owner permission. Remote implementation remains candidate code, with independent review and local validation; no upstream automated submissions. Record branch, scope, files, risks, actual tests and next local step before each handoff.
