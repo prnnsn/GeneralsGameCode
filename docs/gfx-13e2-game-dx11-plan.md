@@ -69,7 +69,7 @@ Game JPEG/PNG screenshots and legacy BMP/TGA and AVI capture now request the sam
 
 Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three reference replays passed strict CRC validation. Both World Builders displayed Tournament Desert and switched to wireframe and back. The fixture map hashes matched after closing.
 
-A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functions during rendering. Both outputs decoded at 2560×1440 and contained scene colors. The scripted F12 and Ctrl+F12 checks produced no files in the candidate or the comparison run on the accepted DX8 build. Physical hotkeys remain pending in-game confirmation. The legacy BMP/TGA and AVI paths were compiled without a runtime capture check. Logs, image samples and rollback are in project backup `GFX13e2-FrameCapture-20261130-160941Z`.
+A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functions during rendering. Both outputs decoded at 2560×1440 and contained scene colors. The scripted F12 and Ctrl+F12 checks produced no files in the candidate or comparison run. The owner subsequently verified both shortcuts on the installed DX8 candidate, SHA-256 `08D285645AF0D78C58CC6575072BE9E8578437741760D21BADE8E69D9C9FFCB6`. F12 saved JPEG, Ctrl+F12 saved PNG, and both images contained the map and interface with correct colors. The legacy BMP/TGA and AVI paths were compiled without a runtime capture check. Logs, image samples and rollback are in project backup `GFX13e2-FrameCapture-20261130-160941Z`.
 
 ### Experimental game build
 
