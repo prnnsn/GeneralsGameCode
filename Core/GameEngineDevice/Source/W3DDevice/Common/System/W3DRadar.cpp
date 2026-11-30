@@ -30,6 +30,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include <algorithm>
+#include <cstring>
 
 #include "Common/AudioEventRTS.h"
 #include "Common/Debug.h"
@@ -996,7 +997,6 @@ void W3DRadar::newMap( TerrainLogic *terrain )
 // ------------------------------------------------------------------------------------------------
 void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 {
-	SurfaceClass *surface;
 	RGBColor waterColor;
 
 	// we will want to reconstruct our new view box now
@@ -1007,9 +1007,15 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 	waterColor.green = TheWaterTransparency->m_radarColor.green;
 	waterColor.blue = TheWaterTransparency->m_radarColor.blue;
 
-	// get the terrain surface to draw in
-	surface = m_terrainTexture->Get_Surface_Level();
-	DEBUG_ASSERTCRASH( surface, ("W3DRadar: Can't get surface for terrain texture") );
+	Renderer::TextureMipWrite write;
+	if (!m_terrainTexture || !write.Try_Begin(*m_terrainTexture))
+		return;
+
+	const auto &view = write.View();
+	if (view.layout.width < static_cast<unsigned>(m_textureWidth) ||
+		view.layout.height < static_cast<unsigned>(m_textureHeight) ||
+		view.pixel_bytes > sizeof(unsigned int))
+		return;
 
 	// build the terrain
 	RGBColor sampleColor;
@@ -1020,16 +1026,11 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 	Coord3D worldPoint;
 	Bridge *bridge;
 
-	SurfaceClass::SurfaceDescription surfaceDesc;
-	surface->Get_Description(surfaceDesc);
-	int pitch;
-	void *pBits = surface->Lock(&pitch);
-	const unsigned int bytesPerPixel = Get_Bytes_Per_Pixel(surfaceDesc.Format);
-
 	for( y = 0; y < m_textureHeight; y++ )
 	{
 
-		for( x = 0; x < m_textureWidth; x++ )
+		auto *pixel = view.data + y * view.pitch;
+		for( x = 0; x < m_textureWidth; x++, pixel += view.pixel_bytes )
 		{
 
 			// what point are we inspecting
@@ -1214,16 +1215,12 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 			// draw the pixel for the terrain at this point, note that because of the orientation
 			// of our world we draw it with positive y in the "up" direction
 			const Color argbColor = GameMakeColor( color.red * 255, color.green * 255, color.blue * 255, 255 );
-			const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(surfaceDesc.Format, argbColor);
-			surface->Draw_Pixel( x, y, pixelColor, bytesPerPixel, pBits, pitch );
+			const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(view.format, argbColor);
+			std::memcpy(pixel, &pixelColor, view.pixel_bytes);
 
 		}
 
 	}
-
-	// all done with the surface
-	surface->Unlock();
-	REF_PTR_RELEASE(surface);
 
 }
 
