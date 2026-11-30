@@ -47,7 +47,9 @@ jobs:
               - 'cmake/**'
               - 'Core/**'
               - 'Dependencies/**'
+              - 'GeneralsReplays'
               - 'GeneralsReplays/**'
+              - 'scripts/ci/**'
               - 'Tests/**'
               - 'vcpkg.json'
 
@@ -223,8 +225,7 @@ jobs:
     uses: ./.github/workflows/reusable-check-replays.yml
     with:
       game: "Generals"
-      userdata: "GeneralsReplays/Generals/1.08"
-      preset: "win32+t+e"
+      preset: "win32"
     secrets: inherit
 
   replaycheck-generals-releaselog:
@@ -233,8 +234,7 @@ jobs:
     uses: ./.github/workflows/reusable-check-replays.yml
     with:
       game: "Generals"
-      userdata: "GeneralsReplays/Generals/1.08"
-      preset: "win32-releaselog+t+e"
+      preset: "win32-releaselog"
     secrets: inherit
 
   replaycheck-generalsmd:
@@ -243,8 +243,7 @@ jobs:
     uses: ./.github/workflows/reusable-check-replays.yml
     with:
       game: "GeneralsMD"
-      userdata: "GeneralsReplays/GeneralsZH/1.04"
-      preset: "win32+t+e"
+      preset: "win32"
     secrets: inherit
 
   replaycheck-generalsmd-releaselog:
@@ -253,8 +252,7 @@ jobs:
     uses: ./.github/workflows/reusable-check-replays.yml
     with:
       game: "GeneralsMD"
-      userdata: "GeneralsReplays/GeneralsZH/1.04"
-      preset: "win32-releaselog+t+e"
+      preset: "win32-releaselog"
     secrets: inherit
 
   # Release preset only. mingw-w64-i686-profile is excluded because profiling uses MSVC inline assembly, which GCC does not compile.
