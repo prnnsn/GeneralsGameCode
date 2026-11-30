@@ -45,6 +45,7 @@
 
 class	Font3DInstanceClass;
 class TextureClass;
+struct Render2DTriangles;
 class	Vector3;
 class	Vector4;
 
@@ -97,6 +98,8 @@ public:
 
 	virtual	void	Reset();
 	void	Render();
+	// Borrows the visible batch until the next change to the geometry.
+	bool	Get_Triangle_Batch(Render2DTriangles &batch) const;
 
 	void	Set_Coordinate_Range( const RectClass & range );
 

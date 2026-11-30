@@ -518,10 +518,21 @@ void	Render2DClass::Add_Outline( const RectClass & rect, float width, const Rect
 	Add_Line (Vector2 (rect.Right, rect.Bottom),	Vector2 (rect.Left + 1, rect.Bottom),	width, color);
 }
 
-void Render2DClass::Render()
+bool Render2DClass::Get_Triangle_Batch(Render2DTriangles &batch) const
 {
 	if (!Indices.Count() || !Vertices.Count() || UVCoordinates.Count() < Vertices.Count() ||
 		Colors.Count() < Vertices.Count() || IsHidden) {
+		return false;
+	}
+	batch = { &Vertices[0], &UVCoordinates[0], &Colors[0], &Indices[0],
+		static_cast<unsigned>(Vertices.Count()), static_cast<unsigned>(Indices.Count()), ZValue };
+	return true;
+}
+
+void Render2DClass::Render()
+{
+	Render2DTriangles batch;
+	if (!Get_Triangle_Batch(batch)) {
 		return;
 	}
 
@@ -555,8 +566,6 @@ void Render2DClass::Render()
 	Renderer::Set_View_Identity();
 	Renderer::Set_Transform(RenderTransform_Projection,identity);
 
-	const Render2DTriangles batch = { &Vertices[0], &UVCoordinates[0], &Colors[0], &Indices[0],
-		static_cast<unsigned>(Vertices.Count()), static_cast<unsigned>(Indices.Count()), ZValue };
 	Renderer::Draw_2D_Triangles(batch, Shader, IsGrayScale);
 
 	Renderer::Set_Transform(RenderTransform_View,view);
