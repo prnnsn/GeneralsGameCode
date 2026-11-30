@@ -32,7 +32,6 @@ Owner priority revision 2026-11-30, coordinated by MAIN #146: #124 → #125 (val
 | 13b.2 documentation | Complete buffer adapter implementation notes | Merged #98 |
 | 13b.3e–f | Regular 2D allocation/handoff and mip surface acquisition/description | Merged #101–102 |
 | 13b.3g–i | Radar mip clear, shroud mapping and object overlay in a single mapping | Merged #103, #105, #107; 288 tests reported per game |
-
 | 13c.1 / 13c.2a–k | Standalone DX11 device, resources and sRGB | Integrated #148; hardware/WARP functional validation reported |
 | 13d.1 / 13d.2 | Implemented standalone shader/state contracts and reference adapters | Integrated #148; game parity pending |
 | 13e.1 | First game/editor consumer migration package | Integrated #148; residual native dependencies remain |
