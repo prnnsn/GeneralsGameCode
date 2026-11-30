@@ -187,6 +187,8 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases. Thre
 
 The first textured game frame still depends on connecting the DX11 resource owner to W3D texture objects and linking the experimental renderer. The DX8 runs in this slice verify the shared loader contract.
 
+The owner accepted the installed Contra DX8 build after the requested visual comparison on Nova Beach at high and low detail.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
