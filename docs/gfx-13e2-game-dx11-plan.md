@@ -229,6 +229,18 @@ The installed Contra executable has SHA-256 `9F1ECC9407A7855AA917F9E419662AEF1F4
 
 The owner accepted the installed Contra DX8 build after the requested menu, radar and command button checks.
 
+### W3D shader state for DX11 2D drawing
+
+`RenderShaderOutput.h` shares the blend and alpha-test interpretation of `ShaderClass` between DX8 and the DX11 2D pass. It preserves the legacy source and destination factors, color-write suppression, and the alpha cutoff `0x60`. `Render2DPass` binds the existing clip-space and texture-stage programs, state cache and indexed streams from a W3D batch and shader. The call accepts the sampler and cull direction from the caller. It reports `E_NOTIMPL` for effects outside the 2D pass, including fog, detail stages and N-patches.
+
+The diagnostic uses W3D quad geometry and shader state to check four RGBA samples. It verifies source-alpha blending, modulation, diffuse-only drawing, alpha rejection over an existing pixel and the RGB of disabled-button grayscale. The grayscale shader follows the legacy texture factor and [Direct3D texture operations](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dtextureop). Matched screenshots from gameplay are still needed to establish visual parity.
+
+The tested source was `6b5c15702025905d71c419604d571b8c1208a3fb`, dependent on `d4c7461b5d65968f87d5275a66eb6c9e2995d308`. Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. The diagnostic, standalone resource smoke and both stock DDS checks passed on hardware and WARP. Use the same `RTS_BUILD_DX11_STARTUP_CHECK` option and launch arguments as the 2D texture check above.
+
+The Contra DX8 build has SHA-256 `646E2E57FD2324B8C1EB90EACCA3A29CEC6F166FFB9BBDC24A9E568E79C7858C`. The DX11 diagnostic has SHA-256 `3E76396A6032377DC1A320323D2324EA4CE344871091D0784C61BCC519B4B625`. Logs and rollback are in project backup `GFX13e2-Render2DShader-20261130-195413Z`. For the DX8 visual check inspect transparency in the pause menu and in skirmish effects. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 shader binding before the shared shader-output change for source rollback.
+
+The DX11 pass is exercised by the diagnostic before `GameMain`. The separate DX11 game renderer and its connection to normal W3D initialization still gate gameplay validation.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
