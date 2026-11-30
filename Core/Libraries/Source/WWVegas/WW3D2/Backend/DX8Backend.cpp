@@ -165,9 +165,38 @@ bool Renderer::Is_Windowed()
     return DX8Wrapper::Is_Windowed();
 }
 
+void Renderer::Set_Texture_Bitdepth(int bitdepth)
+{
+    DX8Wrapper::Set_Texture_Bitdepth(bitdepth);
+}
+
 int Renderer::Get_Texture_Bitdepth()
 {
     return DX8Wrapper::Get_Texture_Bitdepth();
+}
+
+void Renderer::Set_MSAA_Samples(unsigned samples)
+{
+    D3DMULTISAMPLE_TYPE mode;
+    switch (samples)
+    {
+        case 2: mode = D3DMULTISAMPLE_2_SAMPLES; break;
+        case 4: mode = D3DMULTISAMPLE_4_SAMPLES; break;
+        case 8: mode = D3DMULTISAMPLE_8_SAMPLES; break;
+        default: mode = D3DMULTISAMPLE_NONE; break;
+    }
+    DX8Wrapper::Set_MSAA_Mode(mode);
+}
+
+unsigned Renderer::Get_MSAA_Samples()
+{
+    switch (DX8Wrapper::Get_MSAA_Mode())
+    {
+        case D3DMULTISAMPLE_2_SAMPLES: return 2;
+        case D3DMULTISAMPLE_4_SAMPLES: return 4;
+        case D3DMULTISAMPLE_8_SAMPLES: return 8;
+        default: return 0;
+    }
 }
 
 int Renderer::Get_Swap_Interval()

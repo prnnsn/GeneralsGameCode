@@ -1305,7 +1305,7 @@ void WW3D::Update_Pixel_Center()
 
 void WW3D::Set_Texture_Bitdepth(int bitdepth)
 {
-	DX8Wrapper::Set_Texture_Bitdepth(bitdepth);
+	Renderer::Set_Texture_Bitdepth(bitdepth);
 }
 
 int WW3D::Get_Texture_Bitdepth()
@@ -1315,48 +1315,12 @@ int WW3D::Get_Texture_Bitdepth()
 
 void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
 {
-	switch (mode) {
-
-	default:
-	case MULTISAMPLE_MODE_NONE:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_NONE);
-		break;
-
-	case MULTISAMPLE_MODE_2X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_2_SAMPLES);
-		break;
-
-	case MULTISAMPLE_MODE_4X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_4_SAMPLES);
-		break;
-
-	case MULTISAMPLE_MODE_8X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_8_SAMPLES);
-		break;
-
-	}
+	Renderer::Set_MSAA_Samples(static_cast<unsigned>(mode));
 }
 
 WW3D::MultiSampleModeEnum WW3D::Get_MSAA_Mode()
 {
-	D3DMULTISAMPLE_TYPE type = DX8Wrapper::Get_MSAA_Mode();
-
-	switch (type) {
-
-	default:
-	case D3DMULTISAMPLE_NONE:
-		return MULTISAMPLE_MODE_NONE;
-
-	case D3DMULTISAMPLE_2_SAMPLES:
-		return MULTISAMPLE_MODE_2X;
-
-	case D3DMULTISAMPLE_4_SAMPLES:
-		return MULTISAMPLE_MODE_4X;
-
-	case D3DMULTISAMPLE_8_SAMPLES:
-		return MULTISAMPLE_MODE_8X;
-
-	}
+	return static_cast<MultiSampleModeEnum>(Renderer::Get_MSAA_Samples());
 }
 
 void WW3D::Add_To_Static_Sort_List(RenderObjClass *robj, unsigned int sort_level)

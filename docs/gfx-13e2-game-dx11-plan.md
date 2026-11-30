@@ -18,7 +18,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
 - `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
-- `W3DDisplay` still queries DX8 capabilities. WW3D still uses native DX8 paths for screenshot capture, surface copies and several rendering settings. Inspect those and both World Builders before enabling a game or editor selection.
+- Video texture format queries, texture bit depth and MSAA now use `Renderer`. WW3D still uses native DX8 paths for screenshot and movie capture and scene polygon modes. `W3DDisplay` retains DX8 profiling controls in its diagnostic paths. Inspect those and both World Builders before enabling a game or editor selection.
 
 The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
 
@@ -55,7 +55,15 @@ The owner accepted the corrected Contra Invasion build, SHA-256 `834DED8F2EF701E
 
 Both standalones built in Win32 Release. The device smoke passed all six hardware and WARP runs, including injected failures and fresh startup. The buffer and texture smoke passed on both drivers, covering the existing offscreen targets and resource recovery. DX11 Debug Layer and live-object validation remain BLOCKED because the SDK layer is unavailable. Executable hashes and eight run logs are in project backup `GFX13e2-DX11Targets-20261130-155420Z`.
 
-The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. The current game still contains direct DX8 capabilities, screenshot and typed resource ownership paths, which must be handled before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
+### Startup texture options and video validation
+
+`WW3D` delegates texture bit depth and MSAA to `Renderer`. The DX8 backend still uses the same disabled, 2×, 4× and 8× mappings and reports the mode selected after device creation. `W3DDisplay` checks video texture support through the existing `Renderer` query, retaining the same format preference and low-memory fallback. There are no game data format changes.
+
+Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three strict replays passed without a CRC mismatch. Stock Generals and Zero Hour opened responsive windows and closed normally. Contra Invasion opened and closed with each requested MSAA value 0, 2, 4 and 8. These startup checks do not measure the effective sample count. The Zero Hour intro displayed video frames and transitioned to the shell. Restore the original `Options.ini` after any MSAA comparison. Logs, executable and source hashes are in project backup `GFX13e2-StartupOptions-20261130-155857Z`.
+
+### Experimental game build
+
+The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. Address direct DX8 resource ownership, frame capture and draw state before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
 
 ## GFX 13e.3 acceptance
 

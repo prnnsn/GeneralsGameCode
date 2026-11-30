@@ -100,7 +100,11 @@ public:
     static int Get_Device_Resolution_Width();
     static int Get_Device_Resolution_Height();
     static bool Is_Windowed();
+    static void Set_Texture_Bitdepth(int bitdepth);
     static int Get_Texture_Bitdepth();
+    // Zero disables multisampling. The getter reports the mode selected by the backend.
+    static void Set_MSAA_Samples(unsigned samples);
+    static unsigned Get_MSAA_Samples();
     static unsigned Get_Max_Square_Texture_Size();
     static bool Supports_Texture_2D_Format(WW3DFormat format);
     static int Get_Swap_Interval();
