@@ -267,6 +267,16 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases. Thre
 
 The owner accepted the installed Contra DX8 build. Menu hit targets, text and icons remained aligned after a fullscreen resolution change.
 
+### DX11 renderer entry points for 2D textures and drawing
+
+Both editions pass the complete 2D draw to `Renderer`, including the viewport, shader and texture. DX8 retains the previous order of material setup, transform changes, indexed drawing and transform restoration. The experimental DX11 implementation validates the viewport and uses the device-owned shader, sampler cache and streaming buffers. Texture filtering follows the game's resolved settings. DX11 uses linear filtering when its anisotropic sampler cannot represent the requested combination of legacy minification, magnification and mip filters.
+
+The selectable DX11 archive implements regular sampled texture staging, mapping, publication, format support and mip descriptions through the existing load adapter. The device owns the reusable missing-texture view. The window diagnostic now uses the same device draw and texture helpers, including the normal W3D winding. On hardware and WARP, it verified four rendered RGBA samples, viewport and index rejection, both stock DDS mip chains, an out-of-range mip request and the fallback shared by two load adapters. The separate device and resource checks also passed.
+
+The tested source was `9594d0d274b0ffeaecc8f3d46bc304358542bf28`, dependent on `ebc3fefb82bf0320a148054c51116aca1912c91d`. The probe rebuilds `z_ww3d2` with `corei_ww3d2_dx11` in place of `corei_ww3d2_dx8`, checks the static archive members and links the normal Zero Hour objects against that archive. The first probe with just the DX11 lifecycle left 112 distinct unresolved `Renderer` names. The combined checkpoint leaves 99. The remaining groups include mode enumeration and settings, render surfaces, gameplay VB/IB and mesh submission, transforms and 3D state. The probe produces no playable DX11 executable. Direct DX8 callers still require startup and pass migration after the link closes.
+
+Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra DX8 executable passed windowed startup and shutdown. The installed Contra EXE has SHA-256 `58CE8F05F22E4B8E05CF051DCA002F50AF298FCA090D592EEC488DD9D9173D0F`. The diagnostic has SHA-256 `9BACBE34C7C07EC0A31646793A3C3AB8D767D7CDC80572B1718FBF704FFB8700`. Logs, the link probe configuration and rollback are in project backup `GFX13e2-RendererLink-20261130-204520Z`. For manual acceptance, check menu text, translucent panels, the skirmish radar and the disabled command buttons. Restore `mod-rollback/generals.exe.before` after closing the game for local rollback. Revert the DX11 entry points before the shared W3D draw change for source rollback.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
