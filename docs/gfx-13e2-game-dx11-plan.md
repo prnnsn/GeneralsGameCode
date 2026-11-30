@@ -279,6 +279,16 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases. Thre
 
 The owner accepted the installed Contra DX8 build. Panel transparency, radar and grayscale command icons displayed correctly in the manual check.
 
+### Frame capture through Renderer
+
+Screenshots and legacy movie capture now consume CPU-owned pixels from `Renderer::Read_Back_Buffer`. The DX8 backend uses the existing back-buffer copy, and the DX11 backend stages its current color target. DX11 normalizes the swap chain's RGBA pixels to the W3D capture layout. The shared converter handles 32-bit and RGB565 input, row pitch, channel order, and optional gamma. JPEG and PNG still use the existing asynchronous writer. The legacy AVI path uses the back-buffer dimensions and DWORD-aligned bottom-up BGR rows. It skips mismatched frames if the capture resolution changes during recording. File extensions, shortcuts and game data formats are unchanged.
+
+The tested source was `39216a4b2e9c6f9f02b3478f5925774110af338d`, dependent on `6e864d4053b89bc585589354f4b55a9a3396a835`. Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers with zero CRC mismatches. Generals, Zero Hour and the installed Contra DX8 executable passed windowed startup and shutdown.
+
+The DX11 diagnostic verified the back-buffer readback, pixel colors and alpha, RGB565 conversion and bottom-up padding on hardware and WARP. Startup error and restart cases, both stock DDS checks, and standalone lifecycle and resource checks also passed. Enable `RTS_BUILD_DX11_STARTUP_CHECK` for the diagnostic and run it with `-dx11-startup-check hardware` or `-dx11-startup-check warp`. Use the default build option `OFF` for DX8. With only the DX11 renderer archive selected, the game link probe went from 109 to 108 unresolved decorated `Renderer` symbols. The only removed dependency was `Copy_Back_Buffer`. Normal game startup through DX11 still requires the remaining renderer entries and migration of direct DX8 callers.
+
+The installed Contra DX8 executable has SHA-256 `1AF7967B3CCA73028A3FE903EA9341AEA5DBF97D9C4DB758A1C8A36B5DA0FCBF`. The DX11 diagnostic has SHA-256 `BB8842C4F9312D8F1FB9B5E49BBFF2206D8110536566A0402F0C811BFDB14B17`. Build logs and rollback are in project backup `GFX13e2-FrameReadback-20261130-210238Z`. In a Contra skirmish, use F12 and Ctrl+F12. Check the new JPEG and PNG for the map and HUD, channel order, orientation and dimensions. Legacy AVI encoding was not exercised. Restore `mod-rollback/generals.exe.before` after closing the game for local rollback. Revert the DX11 capture commit before the shared capture commit for source rollback.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
