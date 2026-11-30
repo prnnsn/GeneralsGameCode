@@ -505,7 +505,7 @@ inline Bool isResolutionSupported(const ResolutionDescClass &res)
 Int W3DDisplay::getDisplayModeCount()
 {
 	const RenderDeviceDescClass &devDesc=WW3D::Get_Render_Device_Desc(0);
-	const DynamicVectorClass <ResolutionDescClass> &resolutions=devDesc.Enumerate_Resolutions();
+	const auto &resolutions=devDesc.Enumerate_Resolutions();
 
 	Int numResolutions=0;
 /*	Bool needStencil=false;
@@ -521,10 +521,10 @@ Int W3DDisplay::getDisplayModeCount()
 	{	minBitDepth=32;
 	}
 */
-	for (int res = 0; res < resolutions.Count ();  res ++)
+	for (const auto &mode : resolutions)
 	{
 		// Is this the resolution we are looking for?
-		if (isResolutionSupported(resolutions[res]))
+		if (isResolutionSupported(mode))
 		{
 			numResolutions++;
 		}
@@ -537,19 +537,19 @@ void W3DDisplay::getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, 
 {
 	Int numResolutions=0;
 	const RenderDeviceDescClass &devDesc=WW3D::Get_Render_Device_Desc(0);
-	const DynamicVectorClass <ResolutionDescClass> &resolutions=devDesc.Enumerate_Resolutions();
+	const auto &resolutions=devDesc.Enumerate_Resolutions();
 
-	for (int res = 0; res < resolutions.Count ();  res ++)
+	for (const auto &mode : resolutions)
 	{
 		// Is this the resolution we are looking for?
-		if (isResolutionSupported(resolutions[res]))
+		if (isResolutionSupported(mode))
 		{
 			if (numResolutions == modeIndex)
 			{
 				//found the mode
-				*xres=resolutions[res].Width;
-				*yres=resolutions[res].Height;
-				*bitDepth=resolutions[res].BitDepth;
+				*xres=mode.Width;
+				*yres=mode.Height;
+				*bitDepth=mode.BitDepth;
 				return;
 			}
 			numResolutions++;

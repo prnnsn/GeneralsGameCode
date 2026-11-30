@@ -102,7 +102,7 @@ ResolutionDialogClass::OnInitDialog ()
 	//	Get information about the current render device
 	//
 	const RenderDeviceDescClass &device_info = WW3D::Get_Render_Device_Desc ();
-	const DynamicVectorClass<ResolutionDescClass> &res_list = device_info.Enumerate_Resolutions ();
+	const auto &res_list = device_info.Enumerate_Resolutions ();
 
 	//
 	//	Get the current resolution
@@ -118,7 +118,7 @@ ResolutionDialogClass::OnInitDialog ()
 	//	Loop over all the resolutions available to us
 	//
 	bool found = false;
-	int index = res_list.Count ();
+	int index = static_cast<int>(res_list.size());
 	while (index --) {
 
 		int width	= res_list[index].Width;
@@ -193,7 +193,7 @@ ResolutionDialogClass::OnOK ()
 			//	Lookup the selected resolution information
 			//
 			const RenderDeviceDescClass &device_info = WW3D::Get_Render_Device_Desc ();
-			const DynamicVectorClass<ResolutionDescClass> &res_list = device_info.Enumerate_Resolutions ();
+			const auto &res_list = device_info.Enumerate_Resolutions ();
 			g_iWidth				= res_list[index].Width;
 			g_iHeight			= res_list[index].Height;
 			g_iBitsPerPixel	= res_list[index].BitDepth;

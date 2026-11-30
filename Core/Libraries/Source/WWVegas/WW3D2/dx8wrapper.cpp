@@ -741,15 +741,14 @@ void DX8Wrapper::Enumerate_Devices()
 
 			desc.set_driver_version(buf);
 
-			D3DInterface->GetDeviceCaps(adapter_index,WW3D_DEVTYPE,&desc.Caps);
-			D3DInterface->GetAdapterIdentifier(adapter_index,D3DENUM_NO_WHQL_LEVEL,&desc.AdapterIdentifier);
+			D3DCAPS8 caps = {};
+			D3DInterface->GetDeviceCaps(adapter_index,WW3D_DEVTYPE,&caps);
 
-			DX8Caps dx8caps(D3DInterface,desc.Caps,WW3D_FORMAT_UNKNOWN,desc.AdapterIdentifier);
+			DX8Caps dx8caps(D3DInterface,caps,WW3D_FORMAT_UNKNOWN,id);
 
 			/*
 			** Enumerate the resolutions
 			*/
-			desc.reset_resolution_list();
 			int mode_count = D3DInterface->GetAdapterModeCount(adapter_index);
 			for (int mode_index=0; mode_index<mode_count; mode_index++) {
 				D3DDISPLAYMODE d3dmode;
@@ -785,7 +784,7 @@ void DX8Wrapper::Enumerate_Devices()
 
 			// IML: If the device has one or more valid resolutions add it to the device list.
 			// NOTE: Testing has shown that there are drivers with zero resolutions.
-			if (desc.Enumerate_Resolutions().Count() > 0) {
+			if (!desc.Enumerate_Resolutions().empty()) {
 
 				/*
 				** Set up the device name
@@ -1158,26 +1157,25 @@ bool DX8Wrapper::Toggle_Windowed()
 
 		// Get information about the current render device's resolutions
 		const RenderDeviceDescClass &render_device = Get_Render_Device_Desc ();
-		const DynamicVectorClass<ResolutionDescClass> &resolutions = render_device.Enumerate_Resolutions ();
+		const auto &resolutions = render_device.Enumerate_Resolutions ();
 
 		// Loop through all the resolutions supported by the current device.
 		// If we aren't currently running under one of these resolutions,
 		// then we should probably		 to the closest resolution before
 		// toggling the windowed state.
-		int curr_res = -1;
-		for (int res = 0;
-		     (res < resolutions.Count ()) && (curr_res == -1);
-			  res ++) {
+		bool hasCurrentResolution = false;
+		for (const auto &mode : resolutions) {
 
 			// Is this the resolution we are looking for?
-			if ((resolutions[res].Width == ResolutionWidth) &&
-				 (resolutions[res].Height == ResolutionHeight) &&
-				 (resolutions[res].BitDepth == BitDepth)) {
-				curr_res = res;
+			if ((mode.Width == ResolutionWidth) &&
+				 (mode.Height == ResolutionHeight) &&
+				 (mode.BitDepth == BitDepth)) {
+				hasCurrentResolution = true;
+				break;
 			}
 		}
 
-		if (curr_res == -1) {
+		if (!hasCurrentResolution) {
 
 			// We don't match any of the standard resolutions,
 			// so set the first resolution and toggle the windowed state.
