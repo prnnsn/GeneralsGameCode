@@ -1,5 +1,7 @@
 # CI 01a–d. Локальная передача на ревью
 
+> Уточнения после ревью RNG/SIM/NET, включая терминальный блокер и актуальный путь доступа к данным, описаны в [ревью CI 01b](ci-replay-contract-review.md).
+
 Ветка `ci/modernize-msvc-replay-weekly` основана на `origin/main` `b3541b66e183c52e8fb082f993f02b1006db1865`. Владелец этапа MAIN, технический координатор GFX Architect. Приёмка Replay Check требует ревью RNG, SIM и NET. [Задача №149](https://github.com/prnnsn/GeneralsGameCode/issues/149)
 
 | Этап | Коммит | Изменённые файлы |
