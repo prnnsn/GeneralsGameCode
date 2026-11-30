@@ -4,6 +4,7 @@ Owner decision: 2026-11-27. Follow [AGENTS.md](../AGENTS.md) and the existing co
 This is a planning snapshot, not a claim that untested features work. Refresh main, PRs and profiles before choosing work.
 Baseline main for original snapshot: `f01d1eb38654cdcef3eefbf750f7f1d7ed911d80`; delivery audit: `669bdff725182da2b279bc8f7787a55ddab2f837`.
 C/R = relative engineering complexity / regression risk (1–5), not measurements.
+Current integration baseline: `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` (#148, 2026-11-30). Active next stage: 13e.2; game backend remains DX8. #124/#125 are the live acceptance registers.
 
 Owner priority revision 2026-11-30, coordinated by MAIN #146: #124 → #125 (validated full DX11 transition, including 13e.3) → #128 (complete SIM/render separation and measured performance/stability acceptance) → #127 (optional visual upgrades). The previously approved early backend-independent same-thread presentation lane remains permitted without displacing GFX13. GFX13f remains a separate owner/MAIN decision. No optional visual effect may start solely because DX11 is available.
 
@@ -31,6 +32,10 @@ Owner priority revision 2026-11-30, coordinated by MAIN #146: #124 → #125 (val
 | 13b.2 documentation | Complete buffer adapter implementation notes | Merged #98 |
 | 13b.3e–f | Regular 2D allocation/handoff and mip surface acquisition/description | Merged #101–102 |
 | 13b.3g–i | Radar mip clear, shroud mapping and object overlay in a single mapping | Merged #103, #105, #107; 288 tests reported per game |
+
+| 13c.1 / 13c.2a–k | Standalone DX11 device, resources and sRGB | Integrated #148; hardware/WARP functional validation reported |
+| 13d.1 / 13d.2 | Implemented standalone shader/state contracts and reference adapters | Integrated #148; game parity pending |
+| 13e.1 | First game/editor consumer migration package | Integrated #148; residual native dependencies remain |
 
 The reports in #30 and #70 do not justify lowering the default quad worker threshold or parallelizing static shadow strips. #75 identifies small dynamic buffer requests as a candidate for optimization after DX11, not a migration prerequisite.
 
@@ -86,10 +91,10 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 
 ### Execution lanes and review gates
 
-- Device: #95 implements an isolated DX11 smoke executable, independent of the game. Review/build/run on Windows hardware and WARP; do not select it in gameplay. After acceptance, 13c.2 buffer slice can use #88 contracts, then texture/target slices after ownership contracts.
+- Device: #95 standalone code was transferred in #148; reported hardware/WARP functional and injected-failure checks passed. Do not replay #95. Debug-layer/live-object and actual device failure coverage remain open. The 13c.2 resource foundations are integrated; connect them to game ownership in 13e.2.
 - Resources: #94 uses #105; #115/#116 descriptor-only code is integrated. Continue actual resource migrations after local review. Preserve DX8 baseline, W3D identity and all unconverted paths. Split 13b.4 into targets/depth, copy/readback/editor previews, reset/recreation/cursor; then 13b.5 remaining VB/IB, textures and escape audit.
 - States: #117/#119 merged; #118 head is already contained in main. Reconcile only remaining Renderer header/backend consumers. Preserve original call order and cache invalidation. No new visual effects.
-- Host checks: #94 passed 80 isolated atlas combinations; #115 passed 6,285 volume and 198 cube cases; #116 seven depth formats and boundary cases. These are hash-verified host harnesses, descriptor harness uses minimal format stubs. Not game builds or native GPU tests. #117–119 original static validation superseded by the combined #120 integration evidence (four Win32 Release builds, 294 tests per game, reported mod gameplay checks); #95 Windows build/runtime pending. Main #107 reported four successful builds, 288 tests per game and game checks, not integrated-candidate results or CRC.
+- Host checks: #94 passed 80 isolated atlas combinations; #115 passed 6,285 volume and 198 cube cases; #116 seven depth formats and boundary cases. These are hash-verified host harnesses, descriptor harness uses minimal format stubs. Not game builds or native GPU tests. #117–119 original static validation superseded by the combined #120 integration evidence (four Win32 Release builds, 294 tests per game, reported mod gameplay checks); #95/#148 standalone functional validation reported; debug-layer and real failure gates remain open. Main #107 reported four successful builds, 288 tests per game and game checks, not integrated-candidate results or CRC.
 - Refresh current main before applying; merge nothing automatically. #71/#75 remain deferred.
 
 ## Phase C — actual DX11 backend
@@ -104,7 +109,21 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 | 13e.2 | Explicit backend selection/build integration, fallback or clear startup error, resize/fullscreen, device removal, legacy asset tests | 4/4 |
 | 13e.3 | Compatibility and performance gate: both game/editor variants, replay/save/network CRC and RNG, matching screenshots, frame-time/CPU/GPU captures, and stable extended zoom | 4/4 |
 
-#95 contains the standalone 13c.1 code candidate; Windows compilation and device tests are pending. A standalone device test is not a playable backend. Avoid promising DX11 FPS improvements or feature parity before 13e.3. Do not ship a partially migrated backend as the default. DX11 work may use Reforged as a reference, but its D3D9-era semantics and resource paths need explicit adaptation to our DX8 baseline. Check source/license and attribute any borrowed code.
+#148 integrated the implemented 13c.1, 13c.2a–k + sRGB, 13d shader/state slices, and first 13e.1 consumer package. A standalone device test is not a playable backend. Keep all residual resource, shader/state and game/editor acceptance gates open. Avoid promising DX11 FPS improvements or feature parity before 13e.3. Do not ship a partially migrated backend as the default. DX11 work may use Reforged as a reference, but its D3D9-era semantics and resource paths need explicit adaptation to our DX8 baseline. Check source/license and attribute any borrowed code.
+
+### 13e.2 — next implementation checkpoint (working decomposition, #125)
+
+| ID | Scope |
+| --- | --- |
+| 13e.2a | Refresh native escape inventory with #124: first frame / full parity / DX8 removal |
+| 13e.2b | Backend selection and neutral resource ownership, explicit experimental opt-in |
+| 13e.2c | Game device/context/swap-chain init, clear/present, shutdown and explicit startup error or agreed fallback |
+| 13e.2d | Integrate buffer/texture/surface/target operations with game resource lifetime |
+| 13e.2e | First experimental native DX11 game frame, simple geometry/textures |
+| 13e.2f | Remaining game/editor render passes and shader/state parity; excluded mesh decals only after validation |
+| 13e.2g | Window/fullscreen/resize/minimize, reset, real device removal/recovery, debug layer/live objects |
+
+All remain open. Preserve DX8 reference; no mixed native handles, default backend switch or full DX8 removal by implication. Group compatible slices by dependencies and test scope rather than creating duplicate Issues. Full 13e.3 acceptance is unchanged.
 
 ## Deferred optimization backlog — measured prerequisites and reassessment
 
@@ -187,13 +206,13 @@ Use focused PRs with explicit dependencies and real validation status. Start fro
 - #115, #116, #117, #119 confirmed merged; #118 is still open against the old #117 branch, but its head is already an ancestor of main (0 commits ahead). Do not rebuild or reapply #118; reconcile its metadata with reviewer separately. #96 is the roadmap review, #93/#100 superseded briefs are references only.
 - Phase A residuals: combine inventory/doc-only changes without game compilation; batch small, semantically equivalent state/consumer migrations into one draft per existing renderer interface when all preserve the same call order/cache semantics and share the same trace/visual tests. Keep separate commits per consumer. Do not combine state semantics with resource ownership, reset or backend migration.
 - Phase B: group descriptor-only CPU validation with its focused unit tests where no native lifetime changes occur; group proven equivalent ordinary 2D call-site conversions only once mapping/ownership contract is accepted. Keep terrain atlas #94, cube/volume native loader ownership, targets/reset/recreation and native escape changes isolated because failure modes differ. Never rerun completed descriptor PRs as new work.
-- DX11 device smoke #95 stays independent; buffer, texture and target/reset milestones remain separate until validated. Do not mix game backend switch with new effects.
+- DX11 device smoke #95 was integrated through #148; do not reapply it. Keep standalone tests separate from native game resource lifetime and reset validation. Do not mix game backend switch with new effects.
 - GFX 30–32: #123 is documentary audit; #121 is independent profiling baseline; #122 is same-thread radar value capture. Keep #121 and #122 separate code reviews; reuse a baseline and one integrated comparison session only after capturing the pre-change measurements and passing individual gates. Do not combine snapshot lifetime, interpolation or worker/thread changes into one PR.
 - #71/#75 remain paused; no extra work. No new merge into main or test claim. Preserve draft review gates and explicit dependencies; only one full build per safe thematic integration candidate where feasible, tests per slice still mandatory. Split when risk, test isolation or rollback worsens.
 
 ## GFX umbrella issues — owner decision 2026-11-28
 
-Track requirements and acceptance separately from delivery PRs. [#124](https://github.com/prnnsn/GeneralsGameCode/issues/124) covers 13a–13b Renderer abstraction; [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) covers 13c–13e DX11 backend; [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126) covers 01–12 performance (remaining nonurgent work deferred); [#127](https://github.com/prnnsn/GeneralsGameCode/issues/127) covers 14–29 visual/graphics improvements (after accepted SIM/render separation); [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128) covers 30–32 SIM/presentation separation. #120 integrated #115–119, including #118, and reports four successful Win32 Release builds, 294 CTest cases per game, and a mod gameplay check; #94/#95 remain separate. Link future implementation PRs to the appropriate issue without automatic closing keywords. Keep checkbox completion distinct from runtime acceptance; no duplicate implementation or artificial milestones/deadlines.
+Track requirements and acceptance separately from delivery PRs. [#124](https://github.com/prnnsn/GeneralsGameCode/issues/124) covers 13a–13b Renderer abstraction; [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) covers 13c–13e DX11 backend; [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126) covers 01–12 performance (remaining nonurgent work deferred); [#127](https://github.com/prnnsn/GeneralsGameCode/issues/127) covers 14–29 visual/graphics improvements (after accepted SIM/render separation); [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128) covers 30–32 SIM/presentation separation. #120 integrated #115–119, including #118, and reports four successful Win32 Release builds, 294 CTest cases per game, and a mod gameplay check; #94 remains separate; #95 implementation is integrated through #148, with residual acceptance gates. Link future implementation PRs to the appropriate issue without automatic closing keywords. Keep checkbox completion distinct from runtime acceptance; no duplicate implementation or artificial milestones/deadlines.
 
 ## GFX Architect handoff — 2026-11-28
 
@@ -203,21 +222,23 @@ Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordi
 
 | Work / issue | Remote GFX Architect preparation | Local agent / acceptance | Gate / C/R |
 | --- | --- | --- | --- |
-| #94, #124 / 13b.3j | Inspect branch against #120; investigate zero-height failure reaching terrain UV calculations; propose narrowly scoped fix and failure tests once local work ownership is checked | Reconcile backend edits; compare real mod atlas and failure recovery | Independent from #95; 3/3 |
-| #95, #125 / 13c.1 | Inspect resize/cleanup/error contracts; prepare failure handling and test scenarios without Windows execution | Authorized hardware and WARP runs, debug layer, readback, resize and failures | Separate smoke target; 3/3 |
-| #124 / 13a.10 and residual states | Refresh source inventory against accepted #120; prepare typed state/draw call conversions in small equivalent batches | Trace equivalence, both games/editors, visual/CRC review | No #118 replay; 3/2 to 4/3 |
+| #94, #124 / 13b.3j | Inspect branch against #148; investigate zero-height failure reaching terrain UV calculations; propose narrowly scoped fix and failure tests once local work ownership is checked | Reconcile backend edits; compare real mod atlas and failure recovery | Independent from #95; 3/3 |
+| #95, #125 / 13c.1 | Retain integrated smoke and audit residual failure/cleanup contracts | Debug layer/live objects and real device failure tests, when authorized | Standalone functional tests reported PASS; 3/3 |
+| #124 / 13a.10 and residual states | Refresh source inventory against accepted #148; prepare typed state/draw call conversions in small equivalent batches | Trace equivalence, both games/editors, visual/CRC review | No #118 replay; 3/2 to 4/3 |
 | #124 / 13b.2, 13b.3l–n | Source-based buffer/texture ownership audit, checked CPU helpers and unit tests; narrow consumer conversions where semantics are established | Native lifetime, actual asset formats, pitch and reset tests | Existing #88–107/#115 contracts; 4/3 to 4/4 |
 | #124 / 13b.4b+ | Target/depth/viewport, copy/readback and editor contract slices; prepare descriptors and safe wrappers after source audit | Native target lifetime, preview/screenshots, failure and reset | #116 descriptors only; isolate reset, 4/4 |
-| #125 / 13c.2 and 13d | Design and prepare DX11 buffer/layout adapters and state/shader translation from vetted Reforged algorithms | SDK build, GPU/debug tests, shader comparison, game bring-up | #95 device gate; approved neutral contracts, 4/4 to 5/4 |
+| #125 / 13c.2 and 13d | Reuse integrated DX11 resource and shader/state contracts; audit unsupported variants and lifetime | Native game/editor GPU/debug tests, shader comparison and bring-up in 13e.2 | Standalone validated in reported scope; game parity open, 4/4 to 5/4 |
 | #128 / #121 | Keep profiling-only baseline and coordinate common measurements with PERF/SIM | Authorized captures before #122, CRC/tick comparison | 1/1; no scheduler changes |
 | #128 / #122, #123 | Value-only radar scratch and audit; plan stable visible history/interpolation tests, avoid stale hidden data | Pixel and visibility comparison, map/observer/reset, snapshot cost | 2/2; #122 accepted before interpolation |
 | #128 / broader 30–32 | Presentation boundary design only until SIM/RNG/NET/PERF agree on state ownership, ordering, visibility and lifetime | Cross-direction validation, multiplayer/replay, race and load tests | Do not split threads or alter pacing yet; 5/5 |
 | #126 / #127 | Preserve backlog; measured prerequisites only for #126; optional #127 after #128 acceptance | Matched measurements and compatibility tests when authorized | Deferred; no new DX8-only optimization or optional effects |
 
-#120 is the last confirmed integrated GFX batch at main 669bdff725182da2b279bc8f7787a55ddab2f837 (four successful builds, 294 tests per game, mod check reported). No new native validation is claimed here. #94 has reported terrain UV failure-path risk and needs reconciliation with the accepted batch; #95 needs stronger resize/failure checks (see docs/gfx-dx8-batch-validation.md). #118 is 0 commits ahead of main; never apply it again. #93/#100 remain superseded. #96 and #135 both touch AGENTS.md. The coordination block matches #135 at 5120b83; the proposed milestone table uses RNG — Determinism/Diagnostics for #2/#4/#5/#131–134 and keeps OPT-D #37/#51/#52 outside the active plan. MAIN's coordination document remains authoritative; integrate #135 first or together with #96 under owner control and verify the resulting AGENTS.md retains the link and both sets of rules. No milestones provisioned. Keep #96 as the existing GFX roadmap review. Existing GFX issue labels/tracking references suffice.
+#148 is the latest integrated GFX batch: main `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab`, candidate `9234950374e2d5843a2306ace198c3b20a5c0d16`, 84 preserved logical commits, 105 files. #120 and #118 were already integrated; #93/#100 remain reference-only. #94 and mesh decals are excluded; #128 is independent. Reconcile #94 against the new main, preserving its separate failure/mip/editor/CRC gates. MAIN coordination remains authoritative; do not duplicate or modify other directions.
 
-## Owner-approved integration checkpoint — 2026-11-30
+## First integration checkpoint — completed 2026-11-30
 
-See #124/#125 for the current progress and the approved first integration checkpoint after 13e.1. The local agent owns ongoing 13e.1 implementation; do not duplicate or interrupt it. Prepare candidate packages A (residual abstractions), B (DX11 infrastructure/resources), C (states/shader contracts), D (game consumers), reconcile actual branch ancestry and dependencies, preserve independent review/rollback and exclude unaccepted slices. DX8 remains the default at that checkpoint. 13e.2 experimental gameplay backend and 13e.3 compatibility/performance remain separate gates. No CI-triggering PR to main, builds, compilation, packaging or merges without separate owner permission. The latest progress evidence is tracked in #124/#125, not inferred from stage numbering.
+#148 integrated B–D (device/resources, states/shaders, first game/editor consumer conversions), not the excluded A/#94. See [source review](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7275255144), [local acceptance](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7278010665), and [merge verification](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7281938388). Reported 4/4 clean Win32 Release targets, 294/294 tests per game, functional hardware/WARP standalone probes, 9,957 matching diagnostic replay ticks, 153 common LAN CRC checkpoints, mixed LAN and editor overlays. Older replay failures on both revisions, incomplete visual/replay/live RNG/GPU coverage, existing archive enumeration/WB exit defects, unavailable debug layer and native gameplay DX11 remain explicit limitations. No FPS gain established.
+
+The owner authorized a one-time accelerated merge despite GenCI failure; see #148 and #149. Do not label failed/cancelled/skipped CI jobs PASS. #149 continues independently. DX8 is still active; next focus is 13e.2, not more implementation of the accepted B–D slices. #124/#125 stay open through their respective acceptance gates. Preserve all working branches and existing independent reviews. No builds, CI, packaging, merges or branch deletions without separate owner permission.
 
 Early #128 work is an explicitly permitted parallel lane, not a prerequisite for #124/#125; it becomes the next primary priority after validated DX11. The full removal of DX8 (proposed GFX 13f) is a decision gate after compatible DX11, including dependency audit, both editors, failure/recovery and compatibility tests; do not schedule removal as an approved implementation before owner/MAIN agreement. No builds, compilation, packaging or automatic merges without explicit owner permission. Remote implementation remains candidate code, with independent review and local validation; no upstream automated submissions. Record branch, scope, files, risks, actual tests and next local step before each handoff.
