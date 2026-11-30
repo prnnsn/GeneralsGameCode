@@ -12,7 +12,7 @@ The reference is fork main at `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` with tr
 | Game frame | Bind the existing fixed-function shaders, state cache and indexed draw path to the game device. Bring up the shell/UI and a skirmish, then shadows, terrain/water, world meshes, particles, decals and minimap. Preserve DX8 ordering and asset semantics. | Batch call sites that preserve the same state and ownership contract. Run screenshot comparisons and a gameplay smoke on original Generals, Zero Hour and Contra Invasion before exposing DX11 for wider testing. |
 | Window and device lifecycle | Connect resize, fullscreen mode changes, minimize/restore and device removal to the game resource lifecycle. Retest resource recreation on game data. | Independently test failure rollback, repeated map loads and window transitions. Log the failing operation and DXGI removal reason. Keep DX8 selectable as the reference. |
 
-Backend selection is opt-in at startup for the first game build. Prefer retaining the current one-backend-per-build link contract for the first playable target, subject to architect review. An unavailable DX11 selection should report a clear error. A future startup fallback must finish DX11 cleanup before initializing DX8 and must report the backend actually selected.
+The architect approved one `Renderer` implementation per executable. Normal game builds use DX8. The experimental Zero Hour game build will link DX11 and report the operation and HRESULT if device initialization fails.
 
 ### Native dependencies that still gate game startup
 
@@ -200,6 +200,20 @@ The old Ninja configuration did not record MSVC's localized include messages and
 Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra EXE opened and closed normally. The installed Contra DX8 EXE has SHA-256 `791731D05A501610B08311B7102CDEA377113409264F15E6422851E6377048E3`. For visual acceptance, check texture restoration after fullscreen Alt+Tab and after loading a second skirmish. Close the game and restore `mod-rollback/generals.exe.before` from the same backup for local rollback.
 
 The owner accepted the installed Contra DX8 build after the requested fullscreen Alt+Tab, second skirmish and shutdown checks.
+
+### DX11 publication and binding of W3D 2D textures
+
+`DX11W3DTexture` commits an initialized regular 2D `TextureClass` after staged upload and shader resource view creation. It records the uploaded dimensions and format while retaining the W3D object's requested mip policy. The DX11 pixel shader binding checks the backend tag, slot, immediate context and owning device. The DX8 accessor uses the same tagged borrow and preserves its access timestamp.
+
+The opt-in Zero Hour startup diagnostic uploads a texture to a `TextureClass`, rejects a second publication from empty staging, submits an indexed draw through the existing shader and state code, and checks two back-buffer pixels. It clears the shader resource slot before invalidating the texture and verifies that the invalidated resource cannot be rebound. An optional stock DDS exercises the existing `DDSFileClass::Try_Read_Packed_2D` and `PackedDDSData::CopyTo` path, including W3D's retained mip count. The check compares the published native descriptor and each retained compressed mip with GPU readback.
+
+Configure Win32 Release with `RTS_BUILD_DX11_STARTUP_CHECK=ON` and build `z_generals` for this diagnostic. Run the separate artifact with `-dx11-startup-check hardware` or `-dx11-startup-check warp`. Append a path to a trusted legacy compressed 2D DDS from the installed game to verify that asset. `-dx11-startup-check fail` expects exit code 1 and `0x80004004` immediately before Present. Run the ordinary DX8 build with `RTS_BUILD_DX11_STARTUP_CHECK=OFF`.
+
+The tested source was `00309dbd8ed1fc9de68557adea11766aeb042489`, dependent on `bf9759233a366f9e276dfe98c58cbfa0bb39644d`. Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra DX8 build passed windowed startup and shutdown. DX11 resource smoke and the startup diagnostic passed on hardware and WARP. All six retained mip levels of `aametal.dds` and all seven of `abbarracks.dds` from stock `TexturesZH.big` matched readback byte for byte on both devices. The startup check also verified restart, invalid arguments, a missing DDS file and the injected failure before Present.
+
+The installed Contra executable has SHA-256 `02A64B80CA8CA08004720C33BDC8FC0FFD1D2F0A36F78470238B525AB23A41FD`. The DX11 diagnostic has SHA-256 `346B3F54136015F72CF065B80E060C6524A7F6EE27ED4A1FB9BD7705159F2CE7`. Logs and the prior mod executable are in project backup `GFX13e2-W3DTexture-20261130-193228Z`. For the DX8 visual check, load a skirmish and inspect the terrain, buildings and command icons while changing camera zoom. After closing the game, restore `mod-rollback/generals.exe.before` from that backup for local rollback. Revert the diagnostic source commit before the texture bridge commit for source rollback.
+
+The diagnostic calls the DX11 bridge before `GameMain`. Normal DX11 startup still requires a separate linked `Renderer`, routing `TextureLoader` and regular texture binding through that implementation, and backend-specific setup in `W3DShaderManager`. `SurfaceClass`, legacy texture creation and W3D gameplay VB/IB owners still hold native DX8 dependencies. The stock DDS check covers upload and readback. The presented fixture uses a two-color test texture.
 
 ## GFX 13e.3 acceptance
 
