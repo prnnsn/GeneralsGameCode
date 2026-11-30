@@ -17,7 +17,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 ### Native dependencies that still gate game startup
 
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
-- `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
+- `TextureBaseClass` owns its resident texture through a backend-tagged reference. Legacy texture creation and binding still use DX8 methods. `SurfaceClass` and the vertex/index buffer classes still own typed DX8 handles.
 - Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge pass uses `Renderer` for back-buffer acquisition, index-buffer setup and draw state. It still depends on native DX8 for render-to-texture probing and typed resource operations. The profiler capture still acquires DX8 back buffers directly. Mesh type registration, decal enqueueing and World Builder mesh-lighting overrides still use the native mesh renderer. Inspect those dependencies before enabling a game or editor selection.
 - The water reflection and projector passes use `Renderer` for offscreen target bindings. Water shader creation and texture sampling, the projected-shadow surface copy, and profiler capture target management still use DX8 operations.
 
@@ -188,6 +188,16 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases. Thre
 The first textured game frame still depends on connecting the DX11 resource owner to W3D texture objects and linking the experimental renderer. The DX8 runs in this slice verify the shared loader contract.
 
 The owner accepted the installed Contra DX8 build after the requested visual comparison on Nova Beach at high and low detail.
+
+### W3D resident texture ownership
+
+`TextureBaseClass` owns one resident reference with a backend tag and backend-specific release function. Invalidation and destruction release that reference. The DX8 accessors borrow only DX8 resources. The DX8 replacement path acquires its new reference before releasing the previous one, including when both references name the same texture. The resident check in `TextureClass::Init` keeps the texture access timestamp.
+
+The DX11 staging publisher now transfers the shader resource view into the same owner type. The standalone resource test verifies a successful publication, rejection of a DX8 borrow, preservation after rejected publication and readback of all four mips. The game still needs the DX11 publish and texture-bind methods wired into its experimental `Renderer`.
+
+The old Ninja configuration did not record MSVC's localized include messages and reused an outdated precompiled header. The retry used a clean Win32 Release build with a UTF-8 build console, and the Ninja dependency log confirmed that `texture.h` was recorded. Both games and both editors built. CTest passed 588 cases. The DX11 resource and pixel tests passed on hardware and WARP. Build and runtime evidence is in project backup `GFX13e2-ResidentTexture-20261130-192106Z`.
+
+Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra EXE opened and closed normally. The installed Contra DX8 EXE has SHA-256 `791731D05A501610B08311B7102CDEA377113409264F15E6422851E6377048E3`. For visual acceptance, check texture restoration after fullscreen Alt+Tab and after loading a second skirmish. Close the game and restore `mod-rollback/generals.exe.before` from the same backup for local rollback.
 
 ## GFX 13e.3 acceptance
 
