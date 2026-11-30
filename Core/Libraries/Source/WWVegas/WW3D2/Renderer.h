@@ -214,7 +214,7 @@ public:
     enum class Compare { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always };
     enum class BlendFactor { Zero, One, SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha, DestAlpha, InvDestAlpha, DestColor, InvDestColor, SrcAlphaSat };
     enum class Cull { None, Clockwise, CounterClockwise };
-    enum class FillMode { Solid, Wireframe };
+    enum class FillMode { Solid, Wireframe, Point };
     enum class StencilOp { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap };
     static void Set_Depth_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Depth_Write(bool value, StateWrite mode = StateWrite::Cached);

@@ -1047,7 +1047,13 @@ void Renderer::Set_Cull(Cull value, StateWrite mode)
 
 void Renderer::Set_Fill_Mode(FillMode value)
 {
-    const auto fill = value == FillMode::Wireframe ? D3DFILL_WIREFRAME : D3DFILL_SOLID;
+    D3DFILLMODE fill = D3DFILL_SOLID;
+    switch (value)
+    {
+        case FillMode::Solid: break;
+        case FillMode::Wireframe: fill = D3DFILL_WIREFRAME; break;
+        case FillMode::Point: fill = D3DFILL_POINT; break;
+    }
     DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE, fill);
 }
 

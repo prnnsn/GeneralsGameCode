@@ -18,7 +18,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
 - `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
-- Video texture format queries, texture bit depth and MSAA now use `Renderer`. WW3D still uses native DX8 paths for screenshot and movie capture and scene polygon modes. `W3DDisplay` retains DX8 profiling controls in its diagnostic paths. Inspect those and both World Builders before enabling a game or editor selection.
+- Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge and profiler capture paths still acquire DX8 back buffers directly. `W3DDisplay` retains DX8 profiling controls, and `WW3D` still calls the DX8 mesh renderer. Inspect those dependencies before enabling a game or editor selection.
 
 The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
 
@@ -62,6 +62,14 @@ Both standalones built in Win32 Release. The device smoke passed all six hardwar
 Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three strict replays passed without a CRC mismatch. Stock Generals and Zero Hour opened responsive windows and closed normally. Contra Invasion opened and closed with each requested MSAA value 0, 2, 4 and 8. These startup checks do not measure the effective sample count. The Zero Hour intro displayed video frames and transitioned to the shell. Restore the original `Options.ini` after any MSAA comparison. Logs, executable and source hashes are in project backup `GFX13e2-StartupOptions-20261130-155857Z`.
 
 The owner accepted the Contra Invasion executable with SHA-256 `DE4686F2E2C0277A5F07E9237F4F5904A4CBDBF90623E37CD5CA73A8B4E3E140`. The intro video played normally. Textures in a skirmish stayed visible without flickering.
+
+### Frame capture and polygon mode validation
+
+Game JPEG/PNG screenshots and legacy BMP/TGA and AVI capture now request the same lockable back-buffer copy from `Renderer`. The DX8 backend releases its source reference after copying and returns no image if native copying fails. Encoders, pixel formats, naming and destinations remain compatible. `WW3D` routes solid, wireframe and point polygon fills through the existing renderer state setter. DX8 retains all three modes.
+
+Both games and both World Builders built in Win32 Release. CTest passed 588 cases, and three reference replays passed strict CRC validation. Both World Builders displayed Tournament Desert and switched to wireframe and back. The fixture map hashes matched after closing.
+
+A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functions during rendering. Both outputs decoded at 2560×1440 and contained scene colors. The scripted F12 and Ctrl+F12 checks produced no files in the candidate or the comparison run on the accepted DX8 build. Physical hotkeys remain pending in-game confirmation. The legacy BMP/TGA and AVI paths were compiled without a runtime capture check. Logs, image samples and rollback are in project backup `GFX13e2-FrameCapture-20261130-160941Z`.
 
 ### Experimental game build
 
