@@ -29,3 +29,11 @@ following colored icon. Reopen the menu and, if available, repeat
 in a different resolution to check the viewport and text placement.
 The large-font device limit and the non-DOT3 fallback need dedicated
 coverage if the gameplay scenario does not reach them.
+
+The Win32 Release reference build at `646de5cb6` built both games
+and both World Builders. Both suites passed 294 automated tests. The
+owner confirmed the UI and font gameplay check in Contra Invasion 2023
+Online RC. The cumulative DX8 executable has SHA-256
+`0C361399E41B077F4664FEE3A7D2EEEAC2F8DC32CA63277A32C2187FA3AB5068`.
+Separate runtime coverage of the large-font limit and non-DOT3 fallback
+remains open.
