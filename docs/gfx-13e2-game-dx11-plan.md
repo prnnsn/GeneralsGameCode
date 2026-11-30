@@ -253,6 +253,8 @@ The tested source was `26613c179847fa521354027c7f5616e027706d8f`, dependent on `
 
 For reproduction, enable `RTS_BUILD_DX11_STARTUP_CHECK` and run the diagnostic with `-dx11-startup-check hardware path.dds` or `-dx11-startup-check warp path.dds`. The installed Contra DX8 build has SHA-256 `3BFD88234249AD76C07C6FBC63F889392165DD052986DBFD89AD32AC43CE8ABD`. The DX11 diagnostic has SHA-256 `30E3FF38407C37276D8B2C8539D2D808AAE248E748ECBCC5C0569A38E0BFDEC3`. Logs and rollback are in project backup `GFX13e2-TextureLoadDevice-20261130-200519Z`. Check texture loading in two consecutive Contra skirmishes. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 adapter before the shared texture task commit for source rollback.
 
+The owner accepted the installed Contra DX8 build after the two-skirmish texture loading check.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
