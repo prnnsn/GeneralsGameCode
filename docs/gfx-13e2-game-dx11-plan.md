@@ -167,7 +167,15 @@ The DX11 clip-space vertex program consumes a position, packed color and UV in a
 
 The combined package built both games and both editors in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers without CRC mismatches. The DX11 resource and pixel tests passed on hardware and WARP. Generals, Zero Hour and the installed Contra candidate opened and closed normally. The installed Contra EXE has SHA-256 `38778130590878C9A20FF4EDB33DE2E6AB7145CC1437A247134978FE4F99BDC6`.
 
-The next acceptance check is visual. In Contra, check the text and icons in the main menu and Options. Open a skirmish and check the radar, command bar, disabled icons and pause menu. Look for misplaced text, color or alpha differences, and missing elements. Logs and rollback are in project backup `GFX13e2-Render2D-20261130-190103Z`. Close the game and restore `mod-rollback/generals.exe.before` as `generals.exe` to roll back the local installation.
+The next acceptance check is visual. In Contra, check the text and icons in the main menu and Options. Open a skirmish and check the radar, command bar, disabled icons and pause menu. Look for misplaced text, color or alpha differences, and missing elements. Logs and rollback for the first 2D build are in project backup `GFX13e2-Render2D-20261130-190103Z`.
+
+### CPU mip staging and texture publication
+
+The W3D 2D texture loader handles failed renderer publication and requests the backend's missing texture. The DX8 backend retains the current missing texture and reference semantics. Cube and volume fallbacks remain in their existing loader paths.
+
+`StagedTexture2D` provides CPU memory, checked row pitches and all-level map/unmap for the DX11 adapter. After unmap, a successful render-thread upload publishes the texture view and frees CPU staging. A failed upload preserves the pending CPU data and the destination view. The resource test writes a four-level chain through the staging pointers and verifies the uploaded pixels at each mip. The normal Zero Hour executable still uses the DX8 renderer. Connecting the DX11 staging owner to W3D texture identity and the experimental renderer remains the next implementation step.
+
+Both games and both editors built in Win32 Release. CTest passed 588 cases and all three strict replays completed without CRC mismatches. The DX11 pixel and mip staging tests passed on local hardware and WARP. The cumulative Contra EXE has SHA-256 `3D91FC6DE90322489780825C7869DA9F7B98775FA60266E11114FF7C68D9239D` and passed windowed startup and shutdown. It includes the 2D changes for the manual visual check above. Build logs and the previous 2D executable are in project backup `GFX13e2-TextureStaging-20261130-190714Z`.
 
 ## GFX 13e.3 acceptance
 
