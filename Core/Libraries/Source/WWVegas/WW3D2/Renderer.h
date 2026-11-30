@@ -176,6 +176,7 @@ public:
     enum class Compare { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always };
     enum class BlendFactor { Zero, One, SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha, DestAlpha, InvDestAlpha, DestColor, InvDestColor, SrcAlphaSat };
     enum class Cull { None, Clockwise, CounterClockwise };
+    enum class FillMode { Solid, Wireframe };
     enum class StencilOp { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap };
     static void Set_Depth_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Depth_Write(bool value, StateWrite mode = StateWrite::Cached);
@@ -187,6 +188,8 @@ public:
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Cull(Cull value, StateWrite mode = StateWrite::Cached);
+    static void Set_Fill_Mode(FillMode value);
+    static void Set_Lighting(bool value);
     static void Set_Stencil_Enable(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Reference(unsigned value, StateWrite mode = StateWrite::Cached);

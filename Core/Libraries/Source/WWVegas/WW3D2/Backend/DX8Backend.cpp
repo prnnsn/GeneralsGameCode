@@ -832,6 +832,18 @@ void Renderer::Set_Cull(Cull value, StateWrite mode)
 {
     Write_Render_State(D3DRS_CULLMODE,To_D3D_Cull(value),mode);
 }
+
+void Renderer::Set_Fill_Mode(FillMode value)
+{
+    const auto fill = value == FillMode::Wireframe ? D3DFILL_WIREFRAME : D3DFILL_SOLID;
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE, fill);
+}
+
+void Renderer::Set_Lighting(bool value)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING, value ? TRUE : FALSE);
+}
+
 void Renderer::Set_Stencil_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_STENCILENABLE,value ? TRUE : FALSE,mode);
