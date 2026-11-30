@@ -20,7 +20,7 @@
 #include "Common/GlobalData.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/Renderer.h"
 #include "WW3D2/surfaceclass.h"
 #include "WWLib/mpsc_intrusive_queue.h"
 #include <stb_image_write.h>
@@ -168,12 +168,11 @@ void W3D_TakeCompressedScreenshot(ScreenshotFormat format, Int jpegQuality)
 	sprintf(leafname, "sshot_%04d%02d%02d_%02d%02d%02d_%03d.%s",
 		st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, extension);
 
-	// TheSuperHackers @bugfix xezon 21/05/2025 Get the back buffer and create a copy of the surface.
-	// Originally this code took the front buffer and tried to lock it. This does not work when the
-	// render view clips outside the desktop boundaries. It crashed the game.
-	SurfaceClass* surface = DX8Wrapper::_Get_DX8_Back_Buffer();
+	SurfaceClass* surfaceCopy = Renderer::Copy_Back_Buffer();
+	if (surfaceCopy == nullptr)
+		return;
 	SurfaceClass::SurfaceDescription surfaceDesc;
-	surface->Get_Description(surfaceDesc);
+	surfaceCopy->Get_Description(surfaceDesc);
 
 	// TheSuperHackers @bugfix bobtista 08/07/2026 Support the 16 bit back buffer format that the
 	// game uses when running in 16 bit color mode. Reading it with the 32 bit stride read garbage.
@@ -183,15 +182,9 @@ void W3D_TakeCompressedScreenshot(ScreenshotFormat format, Int jpegQuality)
 	if (!is32Bit && !is16Bit)
 	{
 		DEBUG_LOG(("Screenshot does not support back buffer format %d", (int)surfaceDesc.Format));
-		surface->Release_Ref();
+		surfaceCopy->Release_Ref();
 		return;
 	}
-
-	SurfaceClass* surfaceCopy = NEW_REF(SurfaceClass, (surfaceDesc.Width, surfaceDesc.Height, surfaceDesc.Format));
-	DX8Wrapper::_Copy_DX8_Rects(surface->Peek_D3D_Surface(), nullptr, 0, surfaceCopy->Peek_D3D_Surface(), nullptr);
-
-	surface->Release_Ref();
-	surface = nullptr;
 
 	struct Rect
 	{

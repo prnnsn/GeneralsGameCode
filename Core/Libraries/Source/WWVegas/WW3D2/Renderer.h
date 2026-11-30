@@ -165,6 +165,8 @@ public:
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
+    // The caller owns one reference to a lockable copy, or receives null on failure.
+    static SurfaceClass * Copy_Back_Buffer();
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);

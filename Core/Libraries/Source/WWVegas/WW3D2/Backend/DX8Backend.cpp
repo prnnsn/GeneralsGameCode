@@ -36,6 +36,7 @@
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
 #include "WWMath/vector3.h"
+#include "WWLib/ref_ptr.h"
 #include "WWLib/thread.h"
 #include "WW3D2/lightenvironment.h"
 #include "WWDebug/wwdebug.h"
@@ -422,9 +423,39 @@ SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture
     return surface ? new SurfaceClass(surface.get()) : nullptr;
 }
 
+static bool Try_Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
+{
+    auto * src = source.Peek_D3D_Surface();
+    auto * dst = destination.Peek_D3D_Surface();
+    if (!DX8Wrapper::_Get_D3D_Device8() || !src || !dst)
+        return false;
+
+    HRESULT result;
+    DX8CALL_HRES(CopyRects(src, nullptr, 0, dst, nullptr), result);
+    return SUCCEEDED(result);
+}
+
 void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
 {
-    DX8Wrapper::_Copy_DX8_Rects(source.Peek_D3D_Surface(), nullptr, 0, destination.Peek_D3D_Surface(), nullptr);
+    Try_Copy_Surface(source, destination);
+}
+
+SurfaceClass * Renderer::Copy_Back_Buffer()
+{
+    if (!DX8Wrapper::_Get_D3D_Device8())
+        return nullptr;
+
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(DX8Wrapper::_Get_DX8_Back_Buffer());
+    if (!source.Peek())
+        return nullptr;
+
+    // Use a back-buffer copy so a window partly outside the desktop can still be captured.
+    SurfaceClass::SurfaceDescription desc;
+    source->Get_Description(desc);
+    auto copy = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(new SurfaceClass(desc.Width, desc.Height, desc.Format));
+    if (!Try_Copy_Surface(*source, *copy))
+        return nullptr;
+    return copy.Release();
 }
 
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
