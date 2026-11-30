@@ -54,6 +54,11 @@ HRESULT DX11Backend::LastRendererResult()
     return state.lastResult;
 }
 
+bool DX11Backend::ReportRendererResult(HRESULT result, const char *operation)
+{
+    return Report(result, operation);
+}
+
 bool Renderer::Init(void *window, bool lite)
 {
     if (state.window || !IsWindow(static_cast<HWND>(window)))
@@ -193,4 +198,9 @@ void Renderer::End_Scene(bool flipFrame)
 {
     if (flipFrame)
         Flip_To_Primary();
+}
+
+void Renderer::Set_Viewport(const RenderViewport &viewport)
+{
+    Report(state.device.SetViewport(viewport), "set DX11 viewport");
 }

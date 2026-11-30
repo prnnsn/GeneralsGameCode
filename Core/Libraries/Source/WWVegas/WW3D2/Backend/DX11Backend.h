@@ -3,6 +3,14 @@
 
 #include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11SwapChain.h"
+#include "WW3D2/RenderTexture.h"
+
+namespace DX11Textures { class LoadDevice; }
+namespace DX11Draw { class Render2DPass; }
+struct RenderViewport;
+struct Render2DTriangles;
+class ShaderClass;
+class TextureClass;
 
 namespace DX11Backend
 {
@@ -17,7 +25,7 @@ struct DeviceInitResult
 class Device
 {
 public:
-    Device() = default;
+    Device();
     ~Device();
     Device(const Device &) = delete;
     Device &operator=(const Device &) = delete;
@@ -28,11 +36,15 @@ public:
 
     HRESULT DeviceStatus() const;
     HRESULT BeginFrame();
+    HRESULT SetViewport(const RenderViewport &viewport) const;
+    HRESULT Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
+                   const ShaderClass &shader, TextureClass *texture, bool grayscale) const;
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);
     HRESULT Present(UINT syncInterval);
 
     D3D_FEATURE_LEVEL FeatureLevel() const { return gpu.feature_level; }
     bool DebugLayerUnavailable() const { return gpu.debug_layer_unavailable; }
+    bool IsRenderThread() const { return renderThread == GetCurrentThreadId(); }
     UINT Width() const { return static_cast<UINT>(targets.viewport.Width); }
     UINT Height() const { return static_cast<UINT>(targets.viewport.Height); }
     // Native access stays inside the DX11 implementation. Both pointers are
@@ -41,7 +53,13 @@ public:
     ID3D11DeviceContext *ImmediateContext() const { return gpu.context.Get(); }
 
 private:
+    friend class DX11Textures::LoadDevice;
+
     DX11Presentation::DeviceSwapChain gpu;
     DX11Targets::TargetSet targets;
+    DWORD renderThread = 0;
+    mutable RenderTextures::ResidentTexture missingTexture;
+    mutable RenderTextures::Texture2DDesc missingDesc = {};
+    mutable std::unique_ptr<DX11Draw::Render2DPass> pass2D;
 };
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11Backend.h"
+#include "WW3D2/Backend/DX11Render2D.h"
 
 #include <utility>
 
@@ -15,6 +16,8 @@ static DeviceInitResult CreateDefaultTargets(DX11Presentation::DeviceSwapChain &
     result = DX11Targets::CreateBackBufferTargets(*gpu.device.Get(), *backBuffer.Get(), targets);
     return {result, FAILED(result) ? "create color and depth targets" : nullptr};
 }
+
+Device::Device() = default;
 
 Device::~Device()
 {
@@ -46,6 +49,7 @@ DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool w
 
     gpu = std::move(nextGpu);
     targets = std::move(nextTargets);
+    renderThread = GetCurrentThreadId();
     return {S_OK, nullptr};
 }
 
@@ -79,11 +83,15 @@ void Device::Shutdown()
 {
     if (gpu.context)
         gpu.context->ClearState();
+    pass2D.reset();
+    missingTexture.Reset();
+    missingDesc = {};
     targets = {};
     gpu.swap_chain.Reset();
     if (gpu.context)
         gpu.context->Flush();
     gpu = {};
+    renderThread = 0;
 }
 
 HRESULT Device::DeviceStatus() const
@@ -116,6 +124,23 @@ HRESULT Device::Clear(const float *color, UINT depthStencilFlags, float depth, U
         gpu.context->ClearRenderTargetView(targets.rtv.Get(), color);
     if (depthStencilFlags)
         gpu.context->ClearDepthStencilView(targets.dsv.Get(), depthStencilFlags, depth, stencil);
+    return S_OK;
+}
+
+HRESULT Device::SetViewport(const RenderViewport &viewport) const
+{
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
+    constexpr unsigned bound = D3D11_VIEWPORT_BOUNDS_MAX;
+    if (!viewport.width || !viewport.height || viewport.x > bound || viewport.y > bound ||
+        viewport.width > bound - viewport.x || viewport.height > bound - viewport.y ||
+        !(viewport.min_z >= 0.0f && viewport.min_z <= viewport.max_z && viewport.max_z <= 1.0f))
+        return E_INVALIDARG;
+
+    const D3D11_VIEWPORT native = {static_cast<float>(viewport.x), static_cast<float>(viewport.y),
+                                  static_cast<float>(viewport.width), static_cast<float>(viewport.height),
+                                  viewport.min_z, viewport.max_z};
+    gpu.context->RSSetViewports(1, &native);
     return S_OK;
 }
 

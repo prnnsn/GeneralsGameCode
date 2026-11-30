@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <d3d11.h>
-#include <wrl/client.h>
-
+#include "WW3D2/Backend/DX11Backend.h"
 #include "WW3D2/textureloader.h"
 
 namespace DX11Textures
@@ -13,7 +11,11 @@ namespace DX11Textures
 class LoadDevice final : public TextureLoad2DDevice
 {
 public:
-    explicit LoadDevice(ID3D11Device &device) : device(&device), renderThread(GetCurrentThreadId()) {}
+    explicit LoadDevice(const DX11Backend::Device &device) : device(device) {}
+
+    bool Supports_Format(WW3DFormat format) const;
+    bool Supports_Block_Compression() const;
+    bool Try_Describe_Mip(const TextureClass &texture, unsigned mip, RenderTextures::MipLayout &layout) const;
 
     bool Is_Render_Thread() const override;
     Renderer::TextureLimits Get_Limits() const override;
@@ -28,9 +30,6 @@ public:
 private:
     HRESULT Create_Missing_Texture() const;
 
-    Microsoft::WRL::ComPtr<ID3D11Device> device;
-    DWORD renderThread;
-    mutable RenderTextures::ResidentTexture missingTexture;
-    mutable RenderTextures::Texture2DDesc missingDesc = {};
+    const DX11Backend::Device &device;
 };
 }

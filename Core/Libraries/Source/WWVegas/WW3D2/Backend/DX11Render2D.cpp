@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11Render2D.h"
+#include "WW3D2/Backend/DX11Backend.h"
 #include "WW3D2/Backend/DX11IndexedDraw.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/RenderShaderOutput.h"
+#include "WW3D2/texture.h"
+#include "WW3D2/ww3d.h"
 #include "WWMath/vector2.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <new>
 #include <utility>
 
@@ -188,4 +192,57 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
     context.OMSetBlendState(blendState.Get(), nullptr, 0xffffffffu);
     return stream.Submit(context, batch);
 }
+}
+
+HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
+                                   const ShaderClass &shader, TextureClass *texture, bool grayscale) const
+{
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
+
+    const HRESULT viewportResult = SetViewport(viewport);
+    if (FAILED(viewportResult))
+        return viewportResult;
+
+    if (!pass2D)
+    {
+        std::unique_ptr<DX11Draw::Render2DPass> pass(new (std::nothrow) DX11Draw::Render2DPass(*NativeDevice()));
+        if (!pass)
+            return E_OUTOFMEMORY;
+        Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;
+        const HRESULT result = pass->Initialize(diagnostics);
+        if (FAILED(result))
+        {
+            if (diagnostics)
+                std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
+            return result;
+        }
+        pass2D = std::move(pass);
+    }
+
+    if (!WW3D::Is_Texturing_Enabled())
+        texture = nullptr;
+    DX11States::Sampler sampler;
+    if (texture && (shader.Uses_Texture() || grayscale))
+    {
+        if (!texture->Is_Initialized())
+            texture->Init();
+        const auto &filter = texture->Get_Filter();
+        filter.Get_Resolved_Filters(0, sampler.min, sampler.mag, sampler.mip);
+        using Filter = Renderer::TextureFilter;
+        using Address = Renderer::TextureAddress;
+        sampler.u = filter.Get_U_Addr_Mode() == TextureFilterClass::TEXTURE_ADDRESS_CLAMP ? Address::Clamp : Address::Wrap;
+        sampler.v = filter.Get_V_Addr_Mode() == TextureFilterClass::TEXTURE_ADDRESS_CLAMP ? Address::Clamp : Address::Wrap;
+        sampler.maxAnisotropy = std::clamp<int>(WW3D::Get_Anisotropy_Level(), 1, D3D11_MAX_MAXANISOTROPY);
+        if (sampler.min != Filter::Anisotropic || sampler.mag != Filter::Anisotropic || sampler.mip == Filter::Point)
+        {
+            if (sampler.min == Filter::Anisotropic) sampler.min = Filter::Linear;
+            if (sampler.mag == Filter::Anisotropic) sampler.mag = Filter::Linear;
+        }
+        if (sampler.min == Filter::None) sampler.min = Filter::Point;
+        if (sampler.mag == Filter::None) sampler.mag = Filter::Point;
+    }
+
+    const auto cull = ShaderClass::Is_Backface_Culling_Inverted() ? Renderer::Cull::CounterClockwise : Renderer::Cull::Clockwise;
+    return pass2D->Submit(*ImmediateContext(), batch, shader, texture, sampler, cull, grayscale && texture);
 }

@@ -28,13 +28,47 @@ static bool SupportsFormat(void *context, WW3DFormat format)
     const auto native = NativeTextureFormat(format);
     const UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
     UINT support = 0;
-    return native != DXGI_FORMAT_UNKNOWN && SUCCEEDED(device->CheckFormatSupport(native, &support)) &&
+    return device && native != DXGI_FORMAT_UNKNOWN && SUCCEEDED(device->CheckFormatSupport(native, &support)) &&
            (support & required) == required;
 }
 
 bool LoadDevice::Is_Render_Thread() const
 {
-    return GetCurrentThreadId() == renderThread;
+    return device.IsRenderThread();
+}
+
+bool LoadDevice::Supports_Format(WW3DFormat format) const
+{
+    return SupportsFormat(device.NativeDevice(), format);
+}
+
+bool LoadDevice::Supports_Block_Compression() const
+{
+    return Supports_Format(WW3D_FORMAT_DXT1) || Supports_Format(WW3D_FORMAT_DXT2);
+}
+
+bool LoadDevice::Try_Describe_Mip(const TextureClass &texture, unsigned mip, RenderTextures::MipLayout &layout) const
+{
+    if (!Is_Render_Thread())
+        return false;
+    auto *view = static_cast<ID3D11ShaderResourceView *>(texture.Borrow_Resident_Texture(TextureBackend::DX11));
+    if (!view)
+        return false;
+    Microsoft::WRL::ComPtr<ID3D11Device> owner;
+    view->GetDevice(owner.GetAddressOf());
+    if (owner.Get() != device.NativeDevice())
+        return false;
+
+    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+    view->GetResource(resource.GetAddressOf());
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture2D;
+    if (FAILED(resource.As(&texture2D)))
+        return false;
+    D3D11_TEXTURE2D_DESC native = {};
+    texture2D->GetDesc(&native);
+    const auto format = texture.Get_Texture_Format();
+    return native.Format == NativeTextureFormat(format) &&
+        RenderTextures::TryMipLayout({native.Width, native.Height, native.MipLevels, format}, mip, layout);
 }
 
 Renderer::TextureLimits LoadDevice::Get_Limits() const
@@ -45,14 +79,15 @@ Renderer::TextureLimits LoadDevice::Get_Limits() const
 
 WW3DFormat LoadDevice::Choose_Format(WW3DFormat format, bool allow_compression) const
 {
-    const bool bc = SupportsFormat(device.Get(), WW3D_FORMAT_DXT1) || SupportsFormat(device.Get(), WW3D_FORMAT_DXT2);
-    const TextureFormatSupport support = {bc, 32, device.Get(), SupportsFormat};
+    if (!device.NativeDevice())
+        return WW3D_FORMAT_UNKNOWN;
+    const TextureFormatSupport support = {Supports_Block_Compression(), 32, device.NativeDevice(), SupportsFormat};
     return Get_Valid_Texture_Format(format, allow_compression, support);
 }
 
 RenderTexture2DHandle LoadDevice::Create(unsigned width, unsigned height, WW3DFormat format, unsigned levels) const
 {
-    if (!Is_Render_Thread() || !SupportsFormat(device.Get(), format))
+    if (!Is_Render_Thread() || !Supports_Format(format))
         return {};
     std::unique_ptr<StagedTexture2D> staging(new (std::nothrow) StagedTexture2D);
     if (!staging || FAILED(staging->Allocate(width, height, format, levels)))
@@ -77,7 +112,7 @@ bool LoadDevice::Publish(TextureBaseClass &target, RenderTexture2DHandle &textur
     auto *staging = BorrowStaging(texture);
     auto *regular = target.As_TextureClass();
     if (!staging || !regular || !initialize || !Is_Render_Thread() ||
-        FAILED(PublishW3DTexture2D(*device.Get(), *staging, *regular)))
+        FAILED(PublishW3DTexture2D(*device.NativeDevice(), *staging, *regular)))
         return false;
     Release(texture);
     return true;
@@ -112,18 +147,18 @@ HRESULT LoadDevice::Create_Missing_Texture() const
     }
     if (!staging.Unmap(data, pitches, levels))
         return E_FAIL;
-    return staging.Publish(*device.Get(), missingTexture, &missingDesc);
+    return staging.Publish(*device.NativeDevice(), device.missingTexture, &device.missingDesc);
 }
 
 void LoadDevice::Apply_Missing(TextureBaseClass &target) const
 {
     auto *regular = target.As_TextureClass();
     if (!Is_Render_Thread() || !regular || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR ||
-        (!missingTexture && FAILED(Create_Missing_Texture())))
+        (!device.missingTexture && FAILED(Create_Missing_Texture())))
         return;
 
-    auto *view = static_cast<ID3D11ShaderResourceView *>(missingTexture.Borrow(TextureBackend::DX11));
+    auto *view = static_cast<ID3D11ShaderResourceView *>(device.missingTexture.Borrow(TextureBackend::DX11));
     view->AddRef();
-    regular->Adopt_Loaded_2D(RenderTextures::ResidentTexture(TextureBackend::DX11, view, ReleaseTextureView), missingDesc);
+    regular->Adopt_Loaded_2D(RenderTextures::ResidentTexture(TextureBackend::DX11, view, ReleaseTextureView), device.missingDesc);
 }
 }

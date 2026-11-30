@@ -147,7 +147,7 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
             (state.mip != Filter::None && state.mip != Filter::Point && state.mip != Filter::Linear))
             return E_INVALIDARG;
 
-        if (state.min == Filter::Anisotropic && state.mag == Filter::Anisotropic && state.mip == Filter::Linear)
+        if (state.min == Filter::Anisotropic && state.mag == Filter::Anisotropic && state.mip != Filter::Point)
         {
             desc.Filter = D3D11_FILTER_ANISOTROPIC;
             desc.MaxAnisotropy = state.maxAnisotropy;

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DX11StartupCheck.h"
 #include "WW3D2/Backend/DX11Backend.h"
-#include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11TextureLoadDevice.h"
@@ -84,18 +83,8 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
     return S_OK;
 }
 
-static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context, const TextureClass &texture)
+static HRESULT DrawW3DTexture(const DX11Backend::Device &device, TextureClass &texture)
 {
-    DX11Draw::Render2DPass pass(device);
-    ComPtr<ID3DBlob> diagnostics;
-    HRESULT result = pass.Initialize(diagnostics);
-    if (FAILED(result))
-    {
-        if (diagnostics)
-            std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
-        return result;
-    }
-
     const RectClass range(0.0f, 0.0f, 2.0f, 2.0f);
     const RectClass firstTexel(0.0f, 0.0f, 0.5f, 1.0f);
     const RectClass secondTexel(0.5f, 0.0f, 1.0f, 1.0f);
@@ -121,13 +110,13 @@ static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context
     Render2DTriangles firstBatch;
     if (!quads[0].Get_Triangle_Batch(firstBatch))
         return E_FAIL;
-    const DX11States::Sampler sampler;
+    const RenderViewport viewport = {0, 0, device.Width(), device.Height(), 0.0f, 1.0f};
     auto warmup = *quads[0].Get_Shader();
     warmup.Set_Color_Mask(ShaderClass::COLOR_WRITE_DISABLE);
     // Exceed the initial stream space without changing the back-buffer color.
     for (unsigned i = 0; i < 16; ++i)
     {
-        result = pass.Submit(context, firstBatch, warmup, &texture, sampler, Renderer::Cull::None, false);
+        const HRESULT result = device.Draw2D(firstBatch, viewport, warmup, &texture, false);
         if (FAILED(result))
             return result;
     }
@@ -135,27 +124,30 @@ static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context
     auto rejected = firstBatch;
     rejected.indices = invalidIndices;
     rejected.index_count = 3;
-    if (pass.Submit(context, rejected, *quads[0].Get_Shader(), &texture, sampler, Renderer::Cull::None, false) != E_INVALIDARG)
+    if (device.Draw2D(rejected, viewport, *quads[0].Get_Shader(), &texture, false) != E_INVALIDARG)
         return E_FAIL;
 
     auto fog = *quads[0].Get_Shader();
     fog.Set_Fog_Func(ShaderClass::FOG_ENABLE);
-    if (pass.Submit(context, firstBatch, fog, &texture, sampler, Renderer::Cull::None, false) != E_NOTIMPL)
+    if (device.Draw2D(firstBatch, viewport, fog, &texture, false) != E_NOTIMPL)
+        return E_FAIL;
+    auto invalidViewport = viewport;
+    invalidViewport.width = 0;
+    if (device.Draw2D(firstBatch, invalidViewport, *quads[0].Get_Shader(), &texture, false) != E_INVALIDARG)
         return E_FAIL;
     for (unsigned index = 0; index < 5; ++index)
     {
         Render2DTriangles batch;
         if (!quads[index].Get_Triangle_Batch(batch))
             return E_FAIL;
-        result = pass.Submit(context, batch, *quads[index].Get_Shader(), &texture, sampler,
-                             Renderer::Cull::None, index == 3);
+        const HRESULT result = device.Draw2D(batch, viewport, *quads[index].Get_Shader(), &texture, index == 3);
         if (FAILED(result))
             return result;
     }
-    return VerifyTexturedPixels(device, context);
+    return VerifyTexturedPixels(*device.NativeDevice(), *device.ImmediateContext());
 }
 
-static HRESULT CheckW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context)
+static HRESULT CheckW3DTexture(const DX11Backend::Device &device)
 {
     TextureClass texture(1, 1, MIP_LEVELS_1);
     DX11Textures::StagedTexture2D staged;
@@ -171,15 +163,16 @@ static HRESULT CheckW3DTexture(ID3D11Device &device, ID3D11DeviceContext &contex
     if (!staged.Unmap(&data, &pitch, 1))
         return E_FAIL;
 
-    result = DX11Textures::PublishW3DTexture2D(device, staged, texture);
+    result = DX11Textures::PublishW3DTexture2D(*device.NativeDevice(), staged, texture);
     if (FAILED(result))
         return result;
-    if (DX11Textures::PublishW3DTexture2D(device, staged, texture) != E_UNEXPECTED ||
+    if (DX11Textures::PublishW3DTexture2D(*device.NativeDevice(), staged, texture) != E_UNEXPECTED ||
         texture.Peek_D3D_Base_Texture() || !texture.Is_Initialized() || texture.Get_Width() != 2 ||
         texture.Get_Height() != 1 || texture.Get_Texture_Format() != WW3D_FORMAT_A8R8G8B8)
         return E_FAIL;
 
-    result = DrawW3DTexture(device, context, texture);
+    result = DrawW3DTexture(device, texture);
+    auto &context = *device.ImmediateContext();
     ID3D11ShaderResourceView *empty = nullptr;
     context.PSSetShaderResources(0, 1, &empty);
     texture.Invalidate();
@@ -247,9 +240,12 @@ static bool HasMissingTexture(const TextureClass &texture)
            texture.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) && !texture.Peek_D3D_Base_Texture();
 }
 
-static HRESULT CheckStockDDS(ID3D11Device &device, ID3D11DeviceContext &context, const char *path)
+static HRESULT CheckStockDDS(const DX11Backend::Device &device, const char *path)
 {
     DX11Textures::LoadDevice loader(device);
+    if (!loader.Supports_Block_Compression() || !loader.Supports_Format(WW3D_FORMAT_A8R8G8B8) ||
+        loader.Supports_Format(WW3D_FORMAT_UNKNOWN))
+        return E_FAIL;
     TextureClass texture(path, path);
     TextureLoadTaskClass task(loader);
     task.Init(&texture, TextureLoadTaskClass::TASK_LOAD, TextureLoadTaskClass::PRIORITY_HIGH);
@@ -276,7 +272,19 @@ static HRESULT CheckStockDDS(ID3D11Device &device, ID3D11DeviceContext &context,
         DDSFileClass::PackedLoadResult::Loaded)
         return E_INVALIDARG;
 
-    const HRESULT result = VerifyPackedMips(device, context, texture, packed, desc);
+    RenderTextures::MipLayout layout = {};
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        const auto &expected = packed.mips[level].layout;
+        if (!loader.Try_Describe_Mip(texture, level, layout) || layout.width != expected.width ||
+            layout.height != expected.height || layout.row_bytes != expected.row_bytes ||
+            layout.row_count != expected.row_count)
+            return E_FAIL;
+    }
+    if (loader.Try_Describe_Mip(texture, desc.mip_levels, layout) || layout.width != packed.mips[desc.mip_levels - 1].layout.width)
+        return E_FAIL;
+
+    const HRESULT result = VerifyPackedMips(*device.NativeDevice(), *device.ImmediateContext(), texture, packed, desc);
     if (FAILED(result))
         return result;
     std::printf("Stock W3D DDS %s (%ux%u, %u mips) matched GPU readback byte for byte after a W3D load task\n",
@@ -293,6 +301,15 @@ static HRESULT CheckStockDDS(ID3D11Device &device, ID3D11DeviceContext &context,
     if (unexpectedDecode || !HasMissingTexture(unreadable))
         return E_FAIL;
     std::puts("W3D decode failure after staging published the DX11 fallback texture");
+
+    TextureClass secondMissing(1, 1, MIP_LEVELS_ALL);
+    DX11Textures::LoadDevice secondAdapter(device);
+    secondAdapter.Apply_Missing(secondMissing);
+    if (!HasMissingTexture(secondMissing) ||
+        secondMissing.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) !=
+        unreadable.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11))
+        return E_FAIL;
+    std::puts("W3D DX11 mip descriptors and shared device fallback passed");
     return S_OK;
 }
 
@@ -321,7 +338,7 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     if (FAILED(result))
         return StartupFailure("clear targets", result);
 
-    result = CheckW3DTexture(*device.NativeDevice(), *device.ImmediateContext());
+    result = CheckW3DTexture(device);
     if (FAILED(result))
         return StartupFailure("publish, bind and verify a W3D 2D texture", result);
     std::puts("W3D texture publication, rejected replacement, four back-buffer pixels and invalidation passed");
@@ -329,7 +346,7 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
 
     if (legacyDDS)
     {
-        result = CheckStockDDS(*device.NativeDevice(), *device.ImmediateContext(), legacyDDS);
+        result = CheckStockDDS(device, legacyDDS);
         if (FAILED(result))
             return StartupFailure("read, publish and verify stock W3D DDS", result);
     }

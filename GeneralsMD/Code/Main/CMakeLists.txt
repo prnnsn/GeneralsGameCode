@@ -55,26 +55,12 @@ if(RTS_BUILD_DX11_STARTUP_CHECK)
     if(NOT WIN32 OR IS_VS6_BUILD)
         message(FATAL_ERROR "The Zero Hour DX11 startup diagnostic requires a modern Windows toolchain")
     endif()
-    set(ww3d "${CMAKE_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WW3D2")
     target_sources(z_generals PRIVATE
         DX11StartupCheck.cpp
         DX11StartupCheck.h
-        "${ww3d}/Backend/DX11Backend.cpp"
-        "${ww3d}/Backend/DX11FixedFunctionProgram.cpp"
-        "${ww3d}/Backend/DX11FixedFunctionStates.cpp"
-        "${ww3d}/Backend/DX11ImmutableBuffer.cpp"
-        "${ww3d}/Backend/DX11IndexedDraw.cpp"
-        "${ww3d}/Backend/DX11InputLayout.cpp"
-        "${ww3d}/Backend/DX11Render2D.cpp"
-        "${ww3d}/Backend/DX11RenderTargets.cpp"
-        "${ww3d}/Backend/DX11StreamingBuffer.cpp"
-        "${ww3d}/Backend/DX11SwapChain.cpp"
-        "${ww3d}/Backend/DX11Texture2D.cpp"
-        "${ww3d}/Backend/DX11TextureLoadDevice.cpp"
-        "${ww3d}/Backend/DX11W3DTexture.cpp"
     )
     target_compile_definitions(z_generals PRIVATE RTS_DX11_STARTUP_CHECK)
-    target_link_libraries(z_generals PRIVATE d3d11 d3dcompiler dxgi)
+    target_link_libraries(z_generals PRIVATE corei_ww3d2_dx11_runtime)
 endif()
 
 # RC files optional for MinGW builds

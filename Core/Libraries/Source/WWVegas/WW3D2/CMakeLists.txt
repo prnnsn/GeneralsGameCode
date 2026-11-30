@@ -259,3 +259,32 @@ target_link_libraries(corei_ww3d2 INTERFACE
 
 add_library(corei_ww3d2_dx8 INTERFACE)
 target_sources(corei_ww3d2_dx8 INTERFACE Backend/DX8Backend.cpp)
+
+if(WIN32 AND NOT IS_VS6_BUILD)
+    add_library(corei_ww3d2_dx11_runtime INTERFACE)
+    target_sources(corei_ww3d2_dx11_runtime INTERFACE
+        Backend/DX11Backend.cpp
+        Backend/DX11FixedFunctionProgram.cpp
+        Backend/DX11FixedFunctionStates.cpp
+        Backend/DX11ImmutableBuffer.cpp
+        Backend/DX11IndexedDraw.cpp
+        Backend/DX11InputLayout.cpp
+        Backend/DX11Render2D.cpp
+        Backend/DX11RenderTargets.cpp
+        Backend/DX11StreamingBuffer.cpp
+        Backend/DX11SwapChain.cpp
+        Backend/DX11Texture2D.cpp
+        Backend/DX11TextureLoadDevice.cpp
+        Backend/DX11W3DTexture.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx11_runtime INTERFACE d3d11 d3dcompiler dxgi)
+
+    # Select this together with the common W3D library when the DX11-only link closes.
+    add_library(corei_ww3d2_dx11 INTERFACE)
+    target_sources(corei_ww3d2_dx11 INTERFACE
+        Backend/DX11Renderer2D.cpp
+        Backend/DX11RendererLifecycle.cpp
+        Backend/DX11RendererTextures.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx11 INTERFACE corei_ww3d2_dx11_runtime)
+endif()
