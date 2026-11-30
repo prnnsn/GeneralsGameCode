@@ -98,6 +98,68 @@ static bool VerifyDisplayModes()
     return true;
 }
 
+static bool ReadSampler(unsigned stage, D3D11_SAMPLER_DESC &desc)
+{
+    ComPtr<ID3D11SamplerState> bound;
+    DX11Backend::RendererDevice().ImmediateContext()->PSGetSamplers(stage, 1, bound.GetAddressOf());
+    if (!bound)
+        return false;
+    bound->GetDesc(&desc);
+    return true;
+}
+
+static bool VerifyProgrammedSamplers()
+{
+    D3D11_SAMPLER_DESC aniso = {}, mixed = {};
+    return ReadSampler(0, aniso) && ReadSampler(1, mixed) &&
+        aniso.Filter == D3D11_FILTER_ANISOTROPIC && aniso.MaxAnisotropy == 8 &&
+        aniso.AddressU == D3D11_TEXTURE_ADDRESS_BORDER && aniso.AddressV == D3D11_TEXTURE_ADDRESS_MIRROR &&
+        aniso.AddressW == D3D11_TEXTURE_ADDRESS_WRAP && aniso.BorderColor[0] == 1 &&
+        aniso.BorderColor[1] == 0 && aniso.BorderColor[2] == 1 && aniso.BorderColor[3] == 1 &&
+        mixed.Filter == D3D11_FILTER_MIN_LINEAR_MAG_MIP_POINT && mixed.MaxLOD == 0 &&
+        mixed.AddressU == D3D11_TEXTURE_ADDRESS_CLAMP && mixed.AddressV == D3D11_TEXTURE_ADDRESS_WRAP &&
+        mixed.AddressW == D3D11_TEXTURE_ADDRESS_CLAMP;
+}
+
+static bool VerifySamplerBindings()
+{
+    using Address = Renderer::TextureAddress;
+    using Filter = Renderer::TextureFilter;
+    const auto caps = Renderer::Get_Texture_Filter_Caps();
+    if (!caps.minLinear || !caps.magLinear || !caps.mipLinear || !caps.minAnisotropic || !caps.magAnisotropic)
+        return false;
+
+    Renderer::Set_Texture_Address_U(0, Address::Border);
+    Renderer::Set_Texture_Address_V(0, Address::Mirror);
+    Renderer::Set_Texture_Address_W(0, Address::Wrap);
+    Renderer::Set_Texture_Border_Color(0, 0xffff00ff);
+    Renderer::Set_Texture_Min_Filter(0, Filter::Anisotropic);
+    Renderer::Set_Texture_Mag_Filter(0, Filter::Anisotropic);
+    Renderer::Set_Texture_Mip_Filter(0, Filter::Linear);
+    Renderer::Set_Texture_Max_Anisotropy(0, 8);
+    Renderer::Set_Texture_Address_U(1, Address::Clamp);
+    Renderer::Set_Texture_Min_Filter(1, Filter::Anisotropic);
+    Renderer::Set_Texture_Mag_Filter(1, Filter::None);
+    Renderer::Set_Texture_Mip_Filter(1, Filter::None);
+
+    Renderer::Set_Texture_Address_W(Renderer::TextureStageCount, Address::Clamp);
+    if (DX11Backend::LastRendererResult() != E_INVALIDARG)
+        return false;
+    Renderer::Apply_Render_State_Changes();
+    if (DX11Backend::LastRendererResult() != S_OK || !VerifyProgrammedSamplers())
+        return false;
+
+    // A discarded batch leaves the previously bound states intact.
+    Renderer::Set_Texture_Address_U(0, Address::Wrap);
+    Renderer::Set_Texture_Mip_Filter(1, Filter::Anisotropic);
+    Renderer::Apply_Render_State_Changes();
+    if (DX11Backend::LastRendererResult() != E_INVALIDARG || !VerifyProgrammedSamplers())
+        return false;
+    Renderer::Set_Texture_Address_U(0, Address::Border);
+    Renderer::Set_Texture_Mip_Filter(1, Filter::None);
+    return true;
+}
+
 bool VerifyRendererLifecycle(HWND window, bool warp)
 {
     using DX11Backend::LastRendererResult;
@@ -113,6 +175,7 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
                !Renderer::Set_Next_Render_Device() && LastRendererResult() == E_NOTIMPL &&
                !Renderer::Toggle_Windowed() && LastRendererResult() == E_NOTIMPL &&
                Renderer::Get_Render_Device() == driver, "preserve selected windowed driver") ||
+        !Check(VerifySamplerBindings(), "apply independent sampler states and reject invalid changes") ||
         !Check(!Renderer::Supports_Legacy_Shader_Programs() && !Renderer::Requires_Screen_UV_Bias(), "report DX11 capabilities") ||
         !Check(VerifyFrame(320, 240), "first frame"))
         return false;
@@ -133,6 +196,10 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
                "resize and rebuild both targets on the same device"))
         return false;
 
+    Renderer::Apply_Render_State_Changes();
+    if (!Check(LastRendererResult() == S_OK && VerifyProgrammedSamplers(), "rebind sampler states after resize"))
+        return false;
+
     ShowWindow(window, SW_MINIMIZE);
     const bool skipped = Renderer::Is_Device_Ready() && !Renderer::Prepare_Frame();
     ShowWindow(window, SW_RESTORE);
@@ -149,6 +216,14 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
     if (!Check(created && Renderer::Get_Render_Device() == driver && VerifyFrame(512, 288), "restart at the current client size"))
         return false;
 
+    Renderer::Apply_Render_State_Changes();
+    D3D11_SAMPLER_DESC fresh = {};
+    if (!Check(LastRendererResult() == S_OK && ReadSampler(0, fresh) &&
+               fresh.Filter == D3D11_FILTER_MIN_MAG_MIP_POINT && fresh.MaxLOD == 0 &&
+               fresh.AddressU == D3D11_TEXTURE_ADDRESS_WRAP, "restore sampler defaults on a fresh device"))
+        return false;
+
+    std::puts("DX11 sampler stages passed: independent state, rejection, resize and fresh device");
     std::puts("DX11 Renderer lifecycle passed: mode selection, resize rollback, minimize/restore and restart");
     return true;
 }
