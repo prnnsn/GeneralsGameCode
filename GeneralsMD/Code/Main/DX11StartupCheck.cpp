@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DX11StartupCheck.h"
 #include "WW3D2/Backend/DX11Backend.h"
-#include "WW3D2/Backend/DX11FixedFunctionProgram.h"
-#include "WW3D2/Backend/DX11FixedFunctionStates.h"
 #include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
@@ -12,6 +10,7 @@
 #include "WW3D2/texture.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 using Microsoft::WRL::ComPtr;
@@ -39,11 +38,11 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
 
     D3D11_TEXTURE2D_DESC desc = {};
     backBuffer->GetDesc(&desc);
-    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.Width < 4)
+    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.Width < 4 || desc.Height < 4)
         return E_UNEXPECTED;
 
     const UINT sampleX[] = {desc.Width / 4, desc.Width - 1 - desc.Width / 4};
-    const UINT sampleY = desc.Height / 2;
+    const UINT sampleY[] = {desc.Height / 4, desc.Height - 1 - desc.Height / 4};
     desc.Width = desc.Height = 1;
     desc.Usage = D3D11_USAGE_STAGING;
     desc.BindFlags = desc.MiscFlags = 0;
@@ -54,16 +53,27 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
         return result;
 
     context.OMSetRenderTargets(0, nullptr, nullptr);
-    constexpr unsigned char expected[][4] = {{241, 53, 17, 255}, {16, 197, 83, 255}};
-    for (unsigned i = 0; i < 2; ++i)
+    constexpr unsigned char expected[][4] = {
+        {121, 27, 9, 191}, {16, 197, 83, 255}, {73, 149, 211, 255}, {135, 135, 135, 255}
+    };
+    const int tolerance[] = {1, 0, 0, 1};
+    for (unsigned i = 0; i < 4; ++i)
     {
-        const D3D11_BOX region = {sampleX[i], sampleY, 0, sampleX[i] + 1, sampleY + 1, 1};
+        const UINT x = sampleX[i % 2];
+        const UINT y = sampleY[i / 2];
+        const D3D11_BOX region = {x, y, 0, x + 1, y + 1, 1};
         context.CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, backBuffer.Get(), 0, &region);
         D3D11_MAPPED_SUBRESOURCE mapped = {};
         result = context.Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped);
         if (FAILED(result))
             return result;
-        const bool matches = std::memcmp(mapped.pData, expected[i], sizeof(expected[i])) == 0;
+        const auto *actual = static_cast<const unsigned char *>(mapped.pData);
+        bool matches = true;
+        for (unsigned channel = 0; channel < 4; ++channel)
+            matches &= std::abs(int(actual[channel]) - int(expected[i][channel])) <= tolerance[i];
+        if (!matches)
+            std::fprintf(stderr, "2D sample %u actual RGBA %u %u %u %u\n", i,
+                         unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]));
         context.Unmap(readback.Get(), 0);
         if (!matches)
             return E_FAIL;
@@ -73,13 +83,9 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
 
 static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context, const TextureClass &texture)
 {
-    using namespace DX11FixedFunction;
-    ClipSpace2DProgram vertexProgram;
-    TextureStageProgram pixelProgram;
+    DX11Draw::Render2DPass pass(device);
     ComPtr<ID3DBlob> diagnostics;
-    HRESULT result = vertexProgram.Create(device, diagnostics);
-    if (SUCCEEDED(result))
-        result = pixelProgram.Create(device, diagnostics);
+    HRESULT result = pass.Initialize(diagnostics);
     if (FAILED(result))
     {
         if (diagnostics)
@@ -87,60 +93,62 @@ static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context
         return result;
     }
 
-    DX11States::Cache states(device);
-    ComPtr<ID3D11RasterizerState> rasterizer;
-    ComPtr<ID3D11SamplerState> point;
-    result = states.Get(Renderer::Cull::None, rasterizer);
-    if (SUCCEEDED(result))
-        result = states.Get(DX11States::Sampler{}, point);
-    if (SUCCEEDED(result))
-        result = vertexProgram.Bind(context);
-    if (SUCCEEDED(result))
-        result = pixelProgram.Bind(context, {PrimaryColor::Scale, DetailColor::Keep, DetailAlpha::Keep,
-                                             AlphaTest::Disabled});
-    if (SUCCEEDED(result))
-        result = DX11Textures::BindW3DTexture2D(context, 0, texture);
-    if (FAILED(result))
-        return result;
+    const RectClass range(0.0f, 0.0f, 2.0f, 2.0f);
+    const RectClass firstTexel(0.0f, 0.0f, 0.5f, 1.0f);
+    const RectClass secondTexel(0.5f, 0.0f, 1.0f, 1.0f);
+    Render2DClass quads[5];
+    for (auto &quad : quads)
+    {
+        quad.Set_Coordinate_Range(range);
+        quad.Set_Z_Value(0.5f);
+    }
+    quads[0].Add_Quad(RectClass(0, 0, 1, 1), firstTexel, 0x80ffffffu);
+    quads[0].Get_Shader()->Set_Alpha_Test(ShaderClass::ALPHATEST_ENABLE);
+    quads[1].Add_Quad(RectClass(1, 0, 2, 1), secondTexel, 0xff80ffffu);
+    quads[1].Enable_Alpha(false);
+    quads[2].Add_Quad(RectClass(0, 1, 1, 2), firstTexel, 0xff4995d3u);
+    quads[2].Enable_Alpha(false);
+    quads[2].Enable_Texturing(false);
+    quads[3].Add_Quad(RectClass(1, 1, 2, 2), secondTexel);
+    quads[3].Enable_Grayscale(true);
+    quads[4].Add_Quad(RectClass(0, 1, 1, 2), secondTexel, 0x40ffffffu);
+    quads[4].Enable_Alpha(false);
+    quads[4].Get_Shader()->Set_Alpha_Test(ShaderClass::ALPHATEST_ENABLE);
 
-    auto *sampler = point.Get();
-    context.RSSetState(rasterizer.Get());
-    context.PSSetSamplers(0, 1, &sampler);
-
-    const RectClass range(0.0f, 0.0f, 2.0f, 1.0f);
-    Render2DClass left, right;
-    left.Set_Coordinate_Range(range);
-    right.Set_Coordinate_Range(range);
-    left.Set_Z_Value(0.5f);
-    right.Set_Z_Value(0.5f);
-    left.Add_Quad(RectClass(0.0f, 0.0f, 1.0f, 1.0f), RectClass(0.0f, 0.0f, 0.5f, 1.0f));
-    right.Add_Quad(RectClass(1.0f, 0.0f, 2.0f, 1.0f), RectClass(0.5f, 0.0f, 1.0f, 1.0f), 0xff80ffffu);
-    Render2DTriangles leftBatch, rightBatch;
-    if (!left.Get_Triangle_Batch(leftBatch) || !right.Get_Triangle_Batch(rightBatch))
+    Render2DTriangles firstBatch;
+    if (!quads[0].Get_Triangle_Batch(firstBatch))
         return E_FAIL;
-
-    DX11Draw::Render2DStream stream(device);
-    auto warmup = leftBatch;
-    warmup.z = 0.75f;
-    // Exceed the initial stream space and give the final draws different offsets.
+    const DX11States::Sampler sampler;
+    auto warmup = *quads[0].Get_Shader();
+    warmup.Set_Color_Mask(ShaderClass::COLOR_WRITE_DISABLE);
+    // Exceed the initial stream space without changing the back-buffer color.
     for (unsigned i = 0; i < 16; ++i)
     {
-        result = stream.Submit(context, warmup);
+        result = pass.Submit(context, firstBatch, warmup, &texture, sampler, Renderer::Cull::None, false);
         if (FAILED(result))
             return result;
     }
     const unsigned short invalidIndices[] = {0, 1, 4};
-    auto rejected = leftBatch;
+    auto rejected = firstBatch;
     rejected.indices = invalidIndices;
     rejected.index_count = 3;
-    if (stream.Submit(context, rejected) != E_INVALIDARG)
+    if (pass.Submit(context, rejected, *quads[0].Get_Shader(), &texture, sampler, Renderer::Cull::None, false) != E_INVALIDARG)
         return E_FAIL;
 
-    result = stream.Submit(context, leftBatch);
-    if (SUCCEEDED(result))
-        result = stream.Submit(context, rightBatch);
-    if (FAILED(result))
-        return result;
+    auto fog = *quads[0].Get_Shader();
+    fog.Set_Fog_Func(ShaderClass::FOG_ENABLE);
+    if (pass.Submit(context, firstBatch, fog, &texture, sampler, Renderer::Cull::None, false) != E_NOTIMPL)
+        return E_FAIL;
+    for (unsigned index = 0; index < 5; ++index)
+    {
+        Render2DTriangles batch;
+        if (!quads[index].Get_Triangle_Batch(batch))
+            return E_FAIL;
+        result = pass.Submit(context, batch, *quads[index].Get_Shader(), &texture, sampler,
+                             Renderer::Cull::None, index == 3);
+        if (FAILED(result))
+            return result;
+    }
     return VerifyTexturedPixels(device, context);
 }
 
@@ -286,7 +294,7 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     if (FAILED(result))
         return StartupFailure("begin frame", result);
 
-    const float clearColor[] = {0.08f, 0.20f, 0.32f, 1.0f};
+    const float clearColor[] = {0.0f, 0.0f, 0.0f, 1.0f};
     result = device.Clear(clearColor, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
     if (FAILED(result))
         return StartupFailure("clear targets", result);
@@ -294,8 +302,8 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     result = CheckW3DTexture(*device.NativeDevice(), *device.ImmediateContext());
     if (FAILED(result))
         return StartupFailure("publish, bind and verify a W3D 2D texture", result);
-    std::puts("W3D texture publication, rejected replacement, two back-buffer pixels and invalidation passed");
-    std::puts("W3D Render2D batches, streaming offsets, discard, rejected indices and vertex color passed");
+    std::puts("W3D texture publication, rejected replacement, four back-buffer pixels and invalidation passed");
+    std::puts("W3D Render2D streaming, blend, alpha test, diffuse and grayscale passed");
 
     if (legacyDDS)
     {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11IndexedDraw.h"
-#include "WW3D2/Renderer.h"
+#include "WW3D2/Backend/DX11W3DTexture.h"
+#include "WW3D2/RenderShaderOutput.h"
 #include "WWMath/vector2.h"
 
 #include <algorithm>
@@ -99,5 +100,92 @@ HRESULT Render2DStream::Submit(ID3D11DeviceContext &context, const Render2DTrian
     const DrawOffsets offsets = {static_cast<std::int32_t>(firstVertex), firstIndex};
     return SubmitIndexed(context, geometry, offsets, Topology::TriangleList, batch.index_count / 3,
                          0, batch.vertex_count) ? S_OK : E_FAIL;
+}
+
+HRESULT Render2DPass::Initialize(Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics)
+{
+    DX11FixedFunction::ClipSpace2DProgram vertices;
+    DX11FixedFunction::TextureStageProgram pixels;
+    HRESULT result = vertices.Create(*device.Get(), diagnostics);
+    if (SUCCEEDED(result))
+        result = pixels.Create(*device.Get(), diagnostics);
+    if (FAILED(result))
+        return result;
+
+    vertexProgram = std::move(vertices);
+    pixelProgram = std::move(pixels);
+    return S_OK;
+}
+
+HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangles &batch, const ShaderClass &shader,
+                             const TextureClass *texture, const DX11States::Sampler &sampler, Renderer::Cull cull,
+                             bool grayscale)
+{
+    using namespace DX11FixedFunction;
+    const ShaderClass &effective = grayscale ? ShaderClass::_PresetOpaqueShader : shader;
+    const bool textured = texture && effective.Uses_Texture();
+    if (effective.Uses_Fog() || effective.Uses_Secondary_Gradient() || effective.Uses_Post_Detail_Texture() ||
+        effective.Get_NPatch_Enable() || (grayscale && !textured))
+        return E_NOTIMPL;
+
+    PrimaryColor primary = PrimaryColor::Diffuse;
+    if (textured)
+    {
+        switch (effective.Get_Primary_Gradient())
+        {
+        case ShaderClass::GRADIENT_DISABLE: primary = PrimaryColor::Select; break;
+        case ShaderClass::GRADIENT_MODULATE: primary = PrimaryColor::Scale; break;
+        case ShaderClass::GRADIENT_ADD: primary = PrimaryColor::Add; break;
+        case ShaderClass::GRADIENT_MODULATE2X: primary = PrimaryColor::Scale2X; break;
+        default: return E_NOTIMPL;
+        }
+        if (grayscale)
+            primary = PrimaryColor::Grayscale;
+    }
+
+    const auto output = Get_Render_Shader_Output(effective);
+    TextureStageConstants stages = {primary, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled};
+    if (output.alphaTest)
+    {
+        stages.alphaTest = output.alphaCompare == Renderer::Compare::LessEqual ? AlphaTest::LessEqual : AlphaTest::GreaterEqual;
+        stages.alphaReference = output.alphaReference;
+    }
+
+    DX11States::DepthStencil depth;
+    depth.depthWrite = effective.Get_Depth_Mask() == ShaderClass::DEPTH_WRITE_ENABLE;
+    depth.depthCompare = static_cast<Renderer::Compare>(effective.Get_Depth_Compare());
+    const DX11States::Blend blend = {output.blendEnabled, output.source, output.destination};
+
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthState;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> blendState;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> samplerState;
+    HRESULT result = states.Get(depth, depthState);
+    if (SUCCEEDED(result))
+        result = states.Get(blend, blendState);
+    if (SUCCEEDED(result))
+        result = states.Get(effective.Get_Cull_Mode() ? cull : Renderer::Cull::None, rasterizer);
+    if (SUCCEEDED(result) && textured)
+        result = states.Get(sampler, samplerState);
+    if (SUCCEEDED(result))
+        result = vertexProgram.Bind(context);
+    if (SUCCEEDED(result))
+        result = pixelProgram.Bind(context, stages);
+    if (SUCCEEDED(result) && textured)
+        result = DX11Textures::BindW3DTexture2D(context, 0, *texture);
+    if (FAILED(result))
+        return result;
+
+    if (!textured)
+    {
+        ID3D11ShaderResourceView *empty = nullptr;
+        context.PSSetShaderResources(0, 1, &empty);
+    }
+    auto *boundSampler = samplerState.Get();
+    context.PSSetSamplers(0, 1, &boundSampler);
+    context.RSSetState(rasterizer.Get());
+    context.OMSetDepthStencilState(depthState.Get(), 0);
+    context.OMSetBlendState(blendState.Get(), nullptr, 0xffffffffu);
+    return stream.Submit(context, batch);
 }
 }

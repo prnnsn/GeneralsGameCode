@@ -32,7 +32,7 @@ enum class DetailColor : std::uint32_t
     ModulateAlphaAddColor = 12
 };
 enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
-enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3 };
+enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5 };
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 
 // These values are consumed by the constant buffer in the shader below.
@@ -330,11 +330,23 @@ float CombineDetailAlpha(float current, float detail)
 }
 float4 OutputTextureStages(VertexOutput input) : SV_Target0
 {
-    const float4 first = OutputDecal(input);
-    float4 current = first;
-    if (primaryMode == 1) current *= input.diffuse;
-    if (primaryMode == 2) current = float4(first.rgb + input.diffuse.rgb, first.a * input.diffuse.a);
-    if (primaryMode == 3) current = float4(2.0 * first.rgb * input.diffuse.rgb, first.a * input.diffuse.a);
+    float4 current = input.diffuse;
+    if (primaryMode != 4)
+    {
+        const float4 first = OutputDecal(input);
+        current = first;
+        if (primaryMode == 1) current *= input.diffuse;
+        if (primaryMode == 2) current = float4(first.rgb + input.diffuse.rgb, first.a * input.diffuse.a);
+        if (primaryMode == 3) current = float4(2.0 * first.rgb * input.diffuse.rgb, first.a * input.diffuse.a);
+        if (primaryMode == 5)
+        {
+            // Legacy disabled button color uses MULTIPLYADD followed by DOTPRODUCT3.
+            const float4 factor = float4(165, 202, 142, 128) / 255.0;
+            const float3 biased = saturate(first.rgb * factor.a + factor.a);
+            const float gray = saturate(dot(2.0 * biased - 1.0, 2.0 * factor.rgb - 1.0));
+            current = float4(gray, gray, gray, first.a * input.diffuse.a);
+        }
+    }
     current = saturate(current);
     if (detailMode || detailAlphaMode)
     {
