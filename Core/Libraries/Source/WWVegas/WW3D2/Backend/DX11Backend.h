@@ -7,6 +7,7 @@
 
 namespace DX11Textures { class LoadDevice; }
 namespace DX11Draw { class Render2DPass; }
+namespace RenderReadback { struct Image; }
 struct RenderViewport;
 struct Render2DTriangles;
 class ShaderClass;
@@ -41,6 +42,7 @@ public:
                    const ShaderClass &shader, TextureClass *texture, bool grayscale) const;
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);
     HRESULT Present(UINT syncInterval);
+    HRESULT ReadBackBuffer(RenderReadback::Image &image) const;
 
     D3D_FEATURE_LEVEL FeatureLevel() const { return gpu.feature_level; }
     bool DebugLayerUnavailable() const { return gpu.debug_layer_unavailable; }

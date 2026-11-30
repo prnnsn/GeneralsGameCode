@@ -5,6 +5,7 @@
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11TextureLoadDevice.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
+#include "WW3D2/RenderReadback.h"
 #include "WW3D2/ddsfile.h"
 #include "WW3D2/missingtexture.h"
 #include "WW3D2/render2d.h"
@@ -24,62 +25,52 @@ static int StartupFailure(const char *operation, HRESULT result)
     return 1;
 }
 
-static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &context)
+static HRESULT VerifyTexturedPixels(const DX11Backend::Device &device)
 {
-    ComPtr<ID3D11RenderTargetView> target;
-    context.OMGetRenderTargets(1, target.GetAddressOf(), nullptr);
-    if (!target)
-        return E_UNEXPECTED;
-
-    ComPtr<ID3D11Resource> resource;
-    target->GetResource(resource.GetAddressOf());
-    ComPtr<ID3D11Texture2D> backBuffer;
-    HRESULT result = resource.As(&backBuffer);
+    RenderReadback::Image frame;
+    const HRESULT result = device.ReadBackBuffer(frame);
     if (FAILED(result))
         return result;
+    if (frame.format != WW3D_FORMAT_A8R8G8B8 || frame.width != device.Width() || frame.height != device.Height() ||
+        frame.width < 4 || frame.height < 4 || frame.rowPitch != frame.width * 4)
+        return E_FAIL;
 
-    D3D11_TEXTURE2D_DESC desc = {};
-    backBuffer->GetDesc(&desc);
-    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.Width < 4 || desc.Height < 4)
-        return E_UNEXPECTED;
-
-    const UINT sampleX[] = {desc.Width / 4, desc.Width - 1 - desc.Width / 4};
-    const UINT sampleY[] = {desc.Height / 4, desc.Height - 1 - desc.Height / 4};
-    desc.Width = desc.Height = 1;
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.BindFlags = desc.MiscFlags = 0;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    ComPtr<ID3D11Texture2D> readback;
-    result = device.CreateTexture2D(&desc, nullptr, readback.GetAddressOf());
-    if (FAILED(result))
-        return result;
-
-    context.OMSetRenderTargets(0, nullptr, nullptr);
+    const UINT sampleX[] = {frame.width / 4, frame.width - 1 - frame.width / 4};
+    const UINT sampleY[] = {frame.height / 4, frame.height - 1 - frame.height / 4};
     constexpr unsigned char expected[][4] = {
         {121, 27, 9, 191}, {16, 197, 83, 255}, {73, 149, 211, 255}, {135, 135, 135, 255}
     };
     const int tolerance[] = {1, 0, 0, 1};
+    std::vector<unsigned char> rgb(std::size_t(frame.width) * frame.height * 3);
+    if (!RenderReadback::ConvertTo24Bit(frame, rgb.data(), rgb.size()))
+        return E_FAIL;
+
     for (unsigned i = 0; i < 4; ++i)
     {
         const UINT x = sampleX[i % 2];
         const UINT y = sampleY[i / 2];
-        const D3D11_BOX region = {x, y, 0, x + 1, y + 1, 1};
-        context.CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, backBuffer.Get(), 0, &region);
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        result = context.Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped);
-        if (FAILED(result))
-            return result;
-        const auto *actual = static_cast<const unsigned char *>(mapped.pData);
-        bool matches = true;
-        for (unsigned channel = 0; channel < 4; ++channel)
+        const auto *actual = rgb.data() + (std::size_t(y) * frame.width + x) * 3;
+        const auto alpha = frame.bytes[std::size_t(y) * frame.rowPitch + 4 * x + 3];
+        bool matches = std::abs(int(alpha) - int(expected[i][3])) <= tolerance[i];
+        for (unsigned channel = 0; channel < 3; ++channel)
             matches &= std::abs(int(actual[channel]) - int(expected[i][channel])) <= tolerance[i];
         if (!matches)
+        {
             std::fprintf(stderr, "2D sample %u actual RGBA %u %u %u %u\n", i,
-                         unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]));
-        context.Unmap(readback.Get(), 0);
-        if (!matches)
+                         unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(alpha));
             return E_FAIL;
+        }
     }
+
+    // Two padded RGB565 rows, captured to a bottom-up padded BGR buffer.
+    const RenderReadback::Image rgb565 = {2, 2, 6, {0, 248, 224, 7, 0, 0, 31, 0, 255, 255}, WW3D_FORMAT_R5G6B5};
+    unsigned char bgr[16];
+    constexpr unsigned char expectedBgr[] = {248, 0, 0, 248, 252, 248, 0, 0, 0, 0, 248, 0, 252, 0, 0, 0};
+    if (!RenderReadback::ConvertTo24Bit(rgb565, bgr, sizeof(bgr), true, true, nullptr, 8) ||
+        std::memcmp(bgr, expectedBgr, sizeof(bgr)) != 0 ||
+        RenderReadback::ConvertTo24Bit(rgb565, bgr, sizeof(bgr) - 1, true, true, nullptr, 8))
+        return E_FAIL;
+    std::puts("DX11 back-buffer readback, RGB conversion and padded RGB565 conversion passed");
     return S_OK;
 }
 
@@ -144,7 +135,7 @@ static HRESULT DrawW3DTexture(const DX11Backend::Device &device, TextureClass &t
         if (FAILED(result))
             return result;
     }
-    return VerifyTexturedPixels(*device.NativeDevice(), *device.ImmediateContext());
+    return VerifyTexturedPixels(device);
 }
 
 static HRESULT CheckW3DTexture(const DX11Backend::Device &device)

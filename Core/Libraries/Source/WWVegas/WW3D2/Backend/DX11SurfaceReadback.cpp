@@ -10,7 +10,8 @@ namespace DX11Textures
 // Readable mip views and direct readback have the same native storage contract.
 static bool SupportsReadback(const D3D11_TEXTURE2D_DESC &desc)
 {
-    return desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM && desc.ArraySize == 1 && desc.SampleDesc.Count == 1;
+    return (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) &&
+           desc.ArraySize == 1 && desc.SampleDesc.Count == 1;
 }
 
 HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source, unsigned mip,
@@ -42,6 +43,7 @@ HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source,
     next.width = crop.width;
     next.height = crop.height;
     next.rowPitch = crop.row_bytes;
+    next.format = WW3D_FORMAT_A8R8G8B8;
     try
     {
         next.bytes.resize(std::size_t(crop.row_bytes) * crop.row_count);
@@ -77,8 +79,22 @@ HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source,
     {
         const auto *data = static_cast<const unsigned char *>(mapped.pData);
         for (std::uint32_t y = 0; y < crop.row_count; ++y)
-            std::memcpy(next.bytes.data() + std::size_t(y) * next.rowPitch,
-                        data + std::size_t(y) * mapped.RowPitch, next.rowPitch);
+        {
+            auto *dest = next.bytes.data() + std::size_t(y) * next.rowPitch;
+            const auto *row = data + std::size_t(y) * mapped.RowPitch;
+            if (native.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+                std::memcpy(dest, row, next.rowPitch);
+            else
+            {
+                for (std::uint32_t x = 0; x < crop.width; ++x, dest += 4, row += 4)
+                {
+                    dest[0] = row[2];
+                    dest[1] = row[1];
+                    dest[2] = row[0];
+                    dest[3] = row[3];
+                }
+            }
+        }
     }
     context.Unmap(staging.Get(), 0);
     if (!valid)

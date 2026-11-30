@@ -268,12 +268,14 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11Backend.cpp
         Backend/DX11FixedFunctionProgram.cpp
         Backend/DX11FixedFunctionStates.cpp
+        Backend/DX11FrameReadback.cpp
         Backend/DX11ImmutableBuffer.cpp
         Backend/DX11IndexedDraw.cpp
         Backend/DX11InputLayout.cpp
         Backend/DX11Render2D.cpp
         Backend/DX11RenderTargets.cpp
         Backend/DX11StreamingBuffer.cpp
+        Backend/DX11SurfaceReadback.cpp
         Backend/DX11SwapChain.cpp
         Backend/DX11Texture2D.cpp
         Backend/DX11TextureLoadDevice.cpp
@@ -286,6 +288,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
     target_sources(corei_ww3d2_dx11 INTERFACE
         Backend/DX11Renderer2D.cpp
         Backend/DX11RendererLifecycle.cpp
+        Backend/DX11RendererReadback.cpp
         Backend/DX11RendererTextures.cpp
     )
     target_link_libraries(corei_ww3d2_dx11 INTERFACE corei_ww3d2_dx11_runtime)
