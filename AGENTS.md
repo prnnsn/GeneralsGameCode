@@ -19,6 +19,16 @@ Decision recorded 2026-11-27. Until the project has a stable, validated DX11
 renderer, prioritize the GFX 13 roadmap (renderer abstraction, resource
 abstraction, and DX11 backend) over non-urgent DX8-specific optimizations.
 
+Owner priority revision 2026-11-30: after the full, validated DX11 transition
+(GFX 13, #124/#125), prioritize complete SIM/render separation (GFX 30–32,
+#128) and its stability/performance acceptance before optional visual upgrades
+(GFX 14–29, #127). Previously approved early backend-independent same-thread
+presentation work may continue in parallel with GFX13, without displacing it.
+Do not start optional graphics effects before the separation gate; critical
+fixes and demonstrated prerequisites remain eligible under the existing rules.
+GFX13f DX8 removal remains a separate decision. See MAIN coordination for
+cross-direction contracts and acceptance gates.
+
 Before proposing or implementing a GFX task, check current main, existing
 issues/PRs, dependencies, and available profiling results.
 
@@ -47,6 +57,8 @@ issues/PRs, dependencies, and available profiling results.
 | GFX 11d | Defer further particle worker optimization until evidence supports it. |
 | GFX 12c | Defer static shadow parallelization until new measurements justify it. |
 | GFX 13a–13e | Primary implementation priority: renderer interfaces, resource abstraction, DX11 device and compatible backend. |
+| GFX 30–32 | Next primary priority after validated DX11; early independent presentation steps permitted in parallel. |
+| GFX 14–29 | Optional visual upgrades deferred until SIM/render separation and performance/stability acceptance. |
 
 Evidence: [PR #30](https://github.com/prnnsn/GeneralsGameCode/pull/30),
 [PR #70](https://github.com/prnnsn/GeneralsGameCode/pull/70),
