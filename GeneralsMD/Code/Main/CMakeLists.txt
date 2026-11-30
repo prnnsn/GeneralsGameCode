@@ -60,11 +60,18 @@ if(RTS_BUILD_DX11_STARTUP_CHECK)
         DX11StartupCheck.cpp
         DX11StartupCheck.h
         "${ww3d}/Backend/DX11Backend.cpp"
+        "${ww3d}/Backend/DX11FixedFunctionProgram.cpp"
+        "${ww3d}/Backend/DX11FixedFunctionStates.cpp"
+        "${ww3d}/Backend/DX11ImmutableBuffer.cpp"
+        "${ww3d}/Backend/DX11IndexedDraw.cpp"
+        "${ww3d}/Backend/DX11InputLayout.cpp"
         "${ww3d}/Backend/DX11RenderTargets.cpp"
         "${ww3d}/Backend/DX11SwapChain.cpp"
+        "${ww3d}/Backend/DX11Texture2D.cpp"
+        "${ww3d}/Backend/DX11W3DTexture.cpp"
     )
     target_compile_definitions(z_generals PRIVATE RTS_DX11_STARTUP_CHECK)
-    target_link_libraries(z_generals PRIVATE d3d11 dxgi)
+    target_link_libraries(z_generals PRIVATE d3d11 d3dcompiler dxgi)
 endif()
 
 # RC files optional for MinGW builds

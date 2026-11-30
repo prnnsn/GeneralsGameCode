@@ -3,4 +3,4 @@
 
 #include <windows.h>
 
-int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure);
+int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *legacyDDS);

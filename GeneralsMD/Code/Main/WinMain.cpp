@@ -810,12 +810,16 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 #ifdef RTS_DX11_STARTUP_CHECK
 	if (__argc > 1 && std::strcmp(__argv[1], "-dx11-startup-check") == 0)
 	{
-		const char *mode = __argc == 3 ? __argv[2] : "hardware";
+		const char *mode = __argc >= 3 ? __argv[2] : "hardware";
 		const bool warp = std::strcmp(mode, "warp") == 0;
 		const bool injectFailure = std::strcmp(mode, "fail") == 0;
-		if (__argc > 3 || (!warp && !injectFailure && std::strcmp(mode, "hardware") != 0))
+		const char *legacyDDS = __argc == 4 ? __argv[3] : nullptr;
+		const std::size_t pathLength = legacyDDS ? std::strlen(legacyDDS) : 0;
+		if (__argc > 4 || (!warp && !injectFailure && std::strcmp(mode, "hardware") != 0) ||
+			(legacyDDS && (injectFailure || pathLength < 5 || pathLength >= 256 ||
+			              _stricmp(legacyDDS + pathLength - 4, ".dds") != 0)))
 		{
-			std::fputs("Usage: -dx11-startup-check [hardware|warp|fail]\n", stderr);
+			std::fputs("Usage: -dx11-startup-check [hardware [stock.dds] | warp [stock.dds] | fail]\n", stderr);
 			return 2;
 		}
 
@@ -825,7 +829,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			std::fputs("DX11 startup check: create Zero Hour window failed\n", stderr);
 			return 1;
 		}
-		const int result = RunDX11StartupCheck(ApplicationHWnd, warp, injectFailure);
+		const int result = RunDX11StartupCheck(ApplicationHWnd, warp, injectFailure, legacyDDS);
 		DestroyWindow(ApplicationHWnd);
 		ApplicationHWnd = nullptr;
 		return result;
