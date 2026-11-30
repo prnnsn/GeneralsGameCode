@@ -177,6 +177,8 @@ The W3D 2D texture loader handles failed renderer publication and requests the b
 
 Both games and both editors built in Win32 Release. CTest passed 588 cases and all three strict replays completed without CRC mismatches. The DX11 pixel and mip staging tests passed on local hardware and WARP. The cumulative Contra EXE has SHA-256 `3D91FC6DE90322489780825C7869DA9F7B98775FA60266E11114FF7C68D9239D` and passed windowed startup and shutdown. It includes the 2D changes for the manual visual check above. Build logs and the previous 2D executable are in project backup `GFX13e2-TextureStaging-20261130-190714Z`.
 
+The owner accepted the cumulative Contra DX8 build after the requested visual checks of menus and the skirmish interface. This acceptance applies to the installed EXE hash above.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
