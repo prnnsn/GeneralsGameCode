@@ -215,6 +215,8 @@ The installed Contra executable has SHA-256 `02A64B80CA8CA08004720C33BDC8FC0FFD1
 
 The diagnostic calls the DX11 bridge before `GameMain`. Normal DX11 startup still requires a separate linked `Renderer`, routing `TextureLoader` and regular texture binding through that implementation, and backend-specific setup in `W3DShaderManager`. `SurfaceClass`, legacy texture creation and W3D gameplay VB/IB owners still hold native DX8 dependencies. The stock DDS check covers upload and readback. The presented fixture uses a two-color test texture.
 
+The owner accepted the installed Contra DX8 build after the skirmish visual check of terrain, buildings and command icons while changing camera zoom.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
