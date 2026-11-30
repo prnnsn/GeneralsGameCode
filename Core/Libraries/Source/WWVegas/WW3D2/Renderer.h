@@ -119,8 +119,17 @@ public:
     // Zero disables multisampling. The getter reports the mode selected by the backend.
     static void Set_MSAA_Samples(unsigned samples);
     static unsigned Get_MSAA_Samples();
+    struct TextureLimits
+    {
+        unsigned width;
+        unsigned height;
+        unsigned volume_extent;
+        unsigned aspect_ratio;
+    };
+    static TextureLimits Get_Texture_Limits();
     static unsigned Get_Max_Square_Texture_Size();
     static bool Supports_Texture_2D_Format(WW3DFormat format);
+    static bool Supports_Block_Compression();
     static int Get_Swap_Interval();
     static void Set_Swap_Interval(int interval);
     static bool Has_Stencil();
@@ -138,6 +147,7 @@ public:
     // attempt recovery and tell the caller to skip the current frame.
     static bool Is_Device_Ready();
     static bool Prepare_Frame();
+    static bool Is_Render_Thread();
 
     static void Set_Gamma(float gamma, float bright, float contrast, bool calibrate = true, bool uselimit = true);
 

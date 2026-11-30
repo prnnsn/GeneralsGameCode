@@ -256,6 +256,11 @@ bool Renderer::Is_Device_Ready()
     return device && device->TestCooperativeLevel() == D3D_OK;
 }
 
+bool Renderer::Is_Render_Thread()
+{
+    return ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID();
+}
+
 bool Renderer::Prepare_Frame()
 {
     auto * device = DX8Wrapper::_Get_D3D_Device8();
@@ -658,16 +663,27 @@ static DWORD To_D3D_Texture_Filter(Renderer::TextureFilter filter)
     return D3DTEXF_POINT;
 }
 
-unsigned Renderer::Get_Max_Square_Texture_Size()
+Renderer::TextureLimits Renderer::Get_Texture_Limits()
 {
     const D3DCAPS8 & caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
-    return (std::min)(caps.MaxTextureWidth, caps.MaxTextureHeight);
+    return {caps.MaxTextureWidth, caps.MaxTextureHeight, caps.MaxVolumeExtent, caps.MaxTextureAspectRatio};
+}
+
+unsigned Renderer::Get_Max_Square_Texture_Size()
+{
+    const auto limits = Get_Texture_Limits();
+    return (std::min)(limits.width, limits.height);
 }
 
 bool Renderer::Supports_Texture_2D_Format(WW3DFormat format)
 {
     return format > WW3D_FORMAT_UNKNOWN && format < WW3D_FORMAT_COUNT &&
            DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format);
+}
+
+bool Renderer::Supports_Block_Compression()
+{
+    return DX8Wrapper::Get_Current_Caps()->Support_DXTC();
 }
 
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()

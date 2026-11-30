@@ -741,7 +741,7 @@ TextureClass::TextureClass
 	// mesh is rendered.
 	if (!WW3D::Get_Thumbnail_Enabled())
 	{
-		if (TextureLoader::Is_DX8_Thread())
+		if (Renderer::Is_Render_Thread())
 		{
 			Init();
 		}
@@ -1471,7 +1471,7 @@ CubeTextureClass::CubeTextureClass
 	// mesh is rendered.
 	if (!WW3D::Get_Thumbnail_Enabled())
 	{
-		if (TextureLoader::Is_DX8_Thread())
+		if (Renderer::Is_Render_Thread())
 		{
 			Init();
 		}
@@ -1756,7 +1756,7 @@ VolumeTextureClass::VolumeTextureClass
 	// mesh is rendered.
 	if (!WW3D::Get_Thumbnail_Enabled())
 	{
-		if (TextureLoader::Is_DX8_Thread())
+		if (Renderer::Is_Render_Thread())
 		{
 			Init();
 		}

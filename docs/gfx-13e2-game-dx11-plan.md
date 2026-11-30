@@ -179,6 +179,14 @@ Both games and both editors built in Win32 Release. CTest passed 588 cases and a
 
 The owner accepted the cumulative Contra DX8 build after the requested visual checks of menus and the skirmish interface. This acceptance applies to the installed EXE hash above.
 
+### W3D texture capabilities
+
+The W3D loader queries texture dimensions, volume extent, aspect ratio, compression and supported formats through `Renderer`. Foreground work, queue ownership and texture publication use the renderer's thread check. The DX8 backend returns the same device caps and main-thread identity. The loader retains its format fallback order, including the legacy DXT1-to-DXT2 capability check, and retains the existing power-of-two and texture-quality rules. No asset files or formats change.
+
+Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers without CRC mismatches. Original Generals, Zero Hour and the installed Contra EXE opened and closed normally. The Contra DX8 EXE has SHA-256 `8F8A5CB05E8414D15B07DCA7A15760AACF65896796E9E1208197D9C2A926F47F`. For visual acceptance, load the same Contra map at two texture quality settings and inspect terrain, building textures and UI icons. Build logs and the previous executable are in project backup `GFX13e2-TextureCaps-20261130-191300Z`.
+
+The first textured game frame still depends on connecting the DX11 resource owner to W3D texture objects and linking the experimental renderer. The DX8 runs in this slice verify the shared loader contract.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
