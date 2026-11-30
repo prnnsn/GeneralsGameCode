@@ -157,6 +157,8 @@ public:
 
 	// texture accessors (dx8)
 	IDirect3DBaseTexture8 *Peek_D3D_Base_Texture() const;
+	// Render-thread borrow. The pointer expires when the resident resource changes.
+	void *Borrow_Resident_Texture(RenderTextures::TextureBackend backend) const;
 	void Set_D3D_Base_Texture(IDirect3DBaseTexture8* tex);
 
 	PoolType Get_Pool() const { return Pool; }
@@ -206,6 +208,7 @@ protected:
 	// Consumes the native reference from a legacy creation or recreation call.
 	void Poke_Texture(IDirect3DBaseTexture8* tex);
 	bool Has_Resident_Texture() const;
+	void Replace_Resident_Texture(RenderTextures::ResidentTexture resource);
 
 	bool Initialized;
 
@@ -322,6 +325,8 @@ public:
 
 	// Background texture loader will call this when texture has been loaded
 	virtual void Apply_New_Surface(IDirect3DBaseTexture8* tex, bool initialized, bool disable_auto_invalidation = false) override;	// If the parameter is true, the texture will be flagged as initialised
+	// Render-thread commit after a complete upload of this regular 2D texture.
+	void Adopt_Loaded_2D(RenderTextures::ResidentTexture resource, const RenderTextures::Texture2DDesc &desc);
 
 	// Get the surface of one of the mipmap levels (defaults to highest-resolution one)
 	SurfaceClass *Get_Surface_Level(unsigned int level = 0) const;

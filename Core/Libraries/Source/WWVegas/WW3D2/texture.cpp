@@ -39,6 +39,7 @@
 #include "texture.h"
 #include "Renderer.h"
 
+#include <utility>
 #include <d3d8.h>
 #include <d3dx8core.h>
 #include "dx8wrapper.h"
@@ -242,8 +243,13 @@ void TextureBaseClass::Invalidate()
 */
 IDirect3DBaseTexture8 * TextureBaseClass::Peek_D3D_Base_Texture() const
 {
+	return static_cast<IDirect3DBaseTexture8 *>(Borrow_Resident_Texture(RenderTextures::TextureBackend::DX8));
+}
+
+void *TextureBaseClass::Borrow_Resident_Texture(RenderTextures::TextureBackend backend) const
+{
 	LastAccessed=WW3D::Get_Sync_Time();
-	return static_cast<IDirect3DBaseTexture8 *>(resident.Borrow(RenderTextures::TextureBackend::DX8));
+	return resident.Borrow(backend);
 }
 
 bool TextureBaseClass::Has_Resident_Texture() const
@@ -260,6 +266,12 @@ static void ReleaseDX8Texture(void *native)
 void TextureBaseClass::Poke_Texture(IDirect3DBaseTexture8 *tex)
 {
 	resident = RenderTextures::ResidentTexture(RenderTextures::TextureBackend::DX8, tex, ReleaseDX8Texture);
+}
+
+void TextureBaseClass::Replace_Resident_Texture(RenderTextures::ResidentTexture resource)
+{
+	LastAccessed = WW3D::Get_Sync_Time();
+	resident = std::move(resource);
 }
 
 //**********************************************************************************************
@@ -907,6 +919,16 @@ void TextureClass::Apply_New_Surface
 	}
 	surface->Release();
 
+}
+
+void TextureClass::Adopt_Loaded_2D(RenderTextures::ResidentTexture resource, const RenderTextures::Texture2DDesc &desc)
+{
+	WWASSERT(resource);
+	Replace_Resident_Texture(std::move(resource));
+	TextureFormat = desc.format;
+	Width = desc.width;
+	Height = desc.height;
+	Initialized = true;
 }
 
 

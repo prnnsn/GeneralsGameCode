@@ -49,7 +49,8 @@ public:
     HRESULT Allocate(unsigned width, unsigned height, WW3DFormat format, unsigned levels);
     unsigned Map(unsigned char **data, unsigned *pitch, unsigned capacity);
     bool Unmap(unsigned char **data, unsigned *pitch, unsigned count);
-    HRESULT Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output);
+    HRESULT Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output,
+                    RenderTextures::Texture2DDesc *publishedDesc = nullptr);
 
 private:
     RenderTextures::Texture2DDesc desc = {};

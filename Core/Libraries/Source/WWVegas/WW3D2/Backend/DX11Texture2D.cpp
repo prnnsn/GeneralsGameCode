@@ -198,7 +198,8 @@ static void ReleaseDX11TextureView(void *native)
     static_cast<ID3D11ShaderResourceView *>(native)->Release();
 }
 
-HRESULT StagedTexture2D::Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output)
+HRESULT StagedTexture2D::Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output,
+                                 RenderTextures::Texture2DDesc *publishedDesc)
 {
     if (state != State::Ready)
         return E_UNEXPECTED;
@@ -215,6 +216,8 @@ HRESULT StagedTexture2D::Publish(ID3D11Device &device, RenderTextures::ResidentT
     {
         output = RenderTextures::ResidentTexture(RenderTextures::TextureBackend::DX11, texture.view.Detach(),
                                                  ReleaseDX11TextureView);
+        if (publishedDesc)
+            *publishedDesc = desc;
         pixels.reset();
         state = State::Empty;
     }
