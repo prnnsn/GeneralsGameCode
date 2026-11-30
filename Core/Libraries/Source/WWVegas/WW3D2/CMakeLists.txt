@@ -13,7 +13,6 @@ set(WW3D2_SRC
     #assetmgr.h
     assetstatus.cpp
     assetstatus.h
-    Backend/DX8Backend.cpp
     Backend/DX8ManagedBufferWrite.h
     Backend/DX8StreamingBufferWrite.h
     Backend/DX8TextureMipWrite.h
@@ -256,3 +255,6 @@ target_link_libraries(corei_ww3d2 INTERFACE
     core_wwlib
     core_wwmath
 )
+
+add_library(corei_ww3d2_dx8 INTERFACE)
+target_sources(corei_ww3d2_dx8 INTERFACE Backend/DX8Backend.cpp)

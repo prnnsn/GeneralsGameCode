@@ -255,6 +255,7 @@ target_precompile_headers(z_ww3d2 PRIVATE
 target_link_libraries(z_ww3d2 PRIVATE
     core_wwdebug
     corei_ww3d2
+    corei_ww3d2_dx8
     z_wwcommon
     zi_always
 )
