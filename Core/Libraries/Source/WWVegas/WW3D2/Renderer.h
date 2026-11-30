@@ -48,6 +48,7 @@ class DynamicVBAccessClass;
 class DynamicIBAccessClass;
 class RefCountClass;
 namespace RenderBuffers { struct BufferDesc; }
+namespace RenderReadback { struct Image; }
 
 // A backend texture reference. Mapping borrows it, while creation returns one
 // reference that the caller must publish or release.
@@ -211,8 +212,9 @@ public:
     static SurfaceClass * Get_Back_Buffer_Surface();
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
-    // The caller owns one reference to a lockable copy, or receives null on failure.
-    static SurfaceClass * Copy_Back_Buffer();
+    // Copies the current back buffer to CPU memory on the render thread.
+    // The caller's image is retained on failure.
+    static bool Read_Back_Buffer(RenderReadback::Image & image);
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);

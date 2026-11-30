@@ -32,6 +32,7 @@
 #include "WW3D2/Backend/DX8TextureMipWrite.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/RenderTexture.h"
+#include "WW3D2/RenderReadback.h"
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/dx8texman.h"
 #include "WW3D2/dx8wrapper.h"
@@ -509,19 +510,48 @@ void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
     Try_Copy_Surface(source, destination);
 }
 
-SurfaceClass * Renderer::Copy_Back_Buffer()
+bool Renderer::Read_Back_Buffer(RenderReadback::Image &image)
 {
     const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(Get_Back_Buffer_Surface());
     if (!source.Peek())
-        return nullptr;
+        return false;
 
     // Use a back-buffer copy so a window partly outside the desktop can still be captured.
     SurfaceClass::SurfaceDescription desc;
     source->Get_Description(desc);
+    RenderTextures::MipLayout layout;
+    if (!RenderReadback::SupportsCapture(desc.Format) ||
+        !RenderTextures::TryMipLayout({desc.Width, desc.Height, 1, desc.Format}, 0, layout))
+        return false;
+
     auto copy = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(new SurfaceClass(desc.Width, desc.Height, desc.Format));
     if (!Try_Copy_Surface(*source, *copy))
-        return nullptr;
-    return copy.Release();
+        return false;
+
+    RenderReadback::Image next;
+    next.width = desc.Width;
+    next.height = desc.Height;
+    next.format = desc.Format;
+    next.rowPitch = layout.row_bytes;
+    if (next.rowPitch > UINT32_MAX / next.height)
+        return false;
+    next.bytes.resize(std::size_t(next.rowPitch) * next.height);
+
+    int pitch = 0;
+    const auto *bytes = static_cast<const unsigned char *>(copy->Lock(&pitch));
+    if (!bytes)
+        return false;
+    std::uint32_t span = 0;
+    const bool valid = pitch > 0 && RenderTextures::TryRowSpan(layout, pitch, UINT32_MAX, span);
+    if (valid)
+    {
+        for (unsigned y = 0; y < next.height; ++y)
+            std::memcpy(next.bytes.data() + std::size_t(y) * next.rowPitch, bytes + std::size_t(y) * pitch, next.rowPitch);
+    }
+    copy->Unlock();
+    if (valid)
+        image = std::move(next);
+    return valid;
 }
 
 SurfaceClass * Renderer::Get_Back_Buffer_Surface()

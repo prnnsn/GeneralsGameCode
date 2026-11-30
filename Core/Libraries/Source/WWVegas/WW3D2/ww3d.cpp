@@ -60,6 +60,7 @@
 #include "dazzle.h"
 #include "meshmdl.h"
 #include "Renderer.h"
+#include "RenderReadback.h"
 #include "render2d.h"
 #include "WWLib/bound.h"
 #include "rddesc.h"
@@ -871,50 +872,18 @@ void WW3D::Make_Screen_Shot( const char * filename_base , const float gamma, con
 		gamma_lut[i] = (unsigned char) (256.0f * powf(i / 256.0f, recip));
 	}
 
-	SurfaceClass* surfaceCopy = Renderer::Copy_Back_Buffer();
-	if (surfaceCopy == nullptr)
+	RenderReadback::Image frame;
+	if (!Renderer::Read_Back_Buffer(frame))
 		return;
-	SurfaceClass::SurfaceDescription surfaceDesc;
-	surfaceCopy->Get_Description(surfaceDesc);
-
-	struct Rect
+	const unsigned width = frame.width;
+	const unsigned height = frame.height;
+	const std::size_t bytes = std::size_t(width) * height * 3;
+	auto *image = W3DNEWARRAY unsigned char[bytes];
+	if (!RenderReadback::ConvertTo24Bit(frame, image, bytes, false, false, gamma_lut))
 	{
-		int Pitch;
-		void* pBits;
-	} lrect;
-
-	lrect.pBits = surfaceCopy->Lock(&lrect.Pitch);
-	if (lrect.pBits == nullptr)
-	{
-		surfaceCopy->Release_Ref();
+		delete[] image;
 		return;
 	}
-
-	unsigned int x,y,index,index2,width,height;
-
-	width = surfaceDesc.Width;
-	height = surfaceDesc.Height;
-
-	unsigned char *image=W3DNEWARRAY unsigned char[3*width*height];
-
-	for (y=0; y<height; y++)
-	{
-		for (x=0; x<width; x++)
-		{
-			// index for image
-			index=3*(x+y*width);
-			// index for fb
-			index2=y*lrect.Pitch+4*x;
-
-			image[index]   = gamma_lut[*((unsigned char *) lrect.pBits + index2+2)];
-			image[index+1] = gamma_lut[*((unsigned char *) lrect.pBits + index2+1)];
-			image[index+2] = gamma_lut[*((unsigned char *) lrect.pBits + index2+0)];
-		}
-	}
-
-	surfaceCopy->Unlock();
-	surfaceCopy->Release_Ref();
-	surfaceCopy = nullptr;
 
 	switch (format) {
 		case TGA:
@@ -970,9 +939,9 @@ void WW3D::Make_Screen_Shot( const char * filename_base , const float gamma, con
 					char *temp = new char [3 * len];
 					memset(temp, 0, 3 * len * sizeof(char));
 					// invert image, pad and swap R and B
-					for (y = 0; y < (int) height; y++) {
+					for (unsigned y = 0; y < height; ++y) {
 						memcpy(&temp[0], &image[ 3 * width * (height - y - 1)], 3 * width * sizeof(char));
-						for (x = 0; x < width; x++) {
+						for (unsigned x = 0; x < width; ++x) {
 							char t2 = temp[3 * x];
 							temp[3 * x] = temp[3 * x + 2];
 							temp[3 * x + 2] = t2;
@@ -1001,11 +970,14 @@ void WW3D::Start_Movie_Capture( const char * filename_base, float frame_rate )
 	WWASSERT( !IsCapturing);
 	IsCapturing = true;
 
-	RECT bounds;
-	GetWindowRect(_Hwnd,&bounds);
-	int height=bounds.bottom-bounds.top;
-	int width=bounds.right-bounds.left;
-	int depth=24;
+	const int width = Renderer::Get_Device_Resolution_Width();
+	const int height = Renderer::Get_Device_Resolution_Height();
+	if (width <= 0 || height <= 0)
+	{
+		IsCapturing = false;
+		return;
+	}
+	const int depth = 24;
 
 	WWASSERT( Movie == nullptr);
 
@@ -1091,52 +1063,16 @@ void WW3D::Update_Movie_Capture()
 	WWPROFILE("WW3D::Update_Movie_Capture");
 	WWDEBUG_SAY(( "Updating"));
 
-	SurfaceClass* surfaceCopy = Renderer::Copy_Back_Buffer();
-	if (surfaceCopy == nullptr)
+	RenderReadback::Image frame;
+	if (!Movie->GetBuffer() || !Renderer::Read_Back_Buffer(frame) ||
+		frame.width != static_cast<unsigned>(Movie->GetWidth()) ||
+		frame.height != static_cast<unsigned>(Movie->GetHeight()))
 		return;
-	SurfaceClass::SurfaceDescription surfaceDesc;
-	surfaceCopy->Get_Description(surfaceDesc);
 
-	struct Rect
-	{
-		int Pitch;
-		void* pBits;
-	} lrect;
-
-	lrect.pBits = surfaceCopy->Lock(&lrect.Pitch);
-	if (lrect.pBits == nullptr)
-	{
-		surfaceCopy->Release_Ref();
-		return;
-	}
-
-	unsigned int x,y,index,index2,width,height;
-
-	width = surfaceDesc.Width;
-	height = surfaceDesc.Height;
-
-	char *image=(char *)Movie->GetBuffer();
-
-	for (y=0; y<height; y++)
-	{
-		for (x=0; x<width; x++)
-		{
-			// index for image
-			index=3*(x+(height-y-1)*width);
-			// index for fb
-			index2=y*lrect.Pitch+4*x;
-
-			image[index]=*((char *) lrect.pBits + index2+0);
-			image[index+1]=*((char *) lrect.pBits + index2+1);
-			image[index+2]=*((char *) lrect.pBits + index2+2);
-		}
-	}
-
-	surfaceCopy->Unlock();
-	surfaceCopy->Release_Ref();
-	surfaceCopy = nullptr;
-
-	Movie->Grab(image);
+	auto *image = reinterpret_cast<unsigned char *>(Movie->GetBuffer());
+	const std::size_t rowPitch = (std::size_t(frame.width) * 3 + 3) & ~std::size_t(3);
+	if (RenderReadback::ConvertTo24Bit(frame, image, Movie->GetBufferSize(), true, true, nullptr, rowPitch))
+		Movie->Grab(image);
 #endif
 }
 

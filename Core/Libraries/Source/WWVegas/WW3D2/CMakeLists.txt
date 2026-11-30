@@ -166,6 +166,8 @@ set(WW3D2_SRC
     Renderer.h
     RenderTexture.cpp
     RenderTexture.h
+    RenderReadback.cpp
+    RenderReadback.h
     RenderTargetDesc.h
     RenderTextureSubresources.h
     SurfaceFormat.h
