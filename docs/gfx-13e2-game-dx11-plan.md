@@ -241,6 +241,8 @@ The Contra DX8 build has SHA-256 `646E2E57FD2324B8C1EB90EACCA3A29CEC6F166FFB9BBD
 
 The DX11 pass is exercised by the diagnostic before `GameMain`. The separate DX11 game renderer and its connection to normal W3D initialization still gate gameplay validation.
 
+The owner accepted the installed Contra DX8 build after the pause menu and skirmish transparency checks.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
