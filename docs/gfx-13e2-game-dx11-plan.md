@@ -146,7 +146,9 @@ The approved build contract selects one `Renderer` implementation per executable
 | `a33438a69742fd2e9077a689b91a317703029f0f` | Adds DX11 ownership for sampled 2D textures, retained BGRA mip readback surfaces and immutable indexed geometry. The standalone resource tests exercise replacement failure and surface retention after releasing the original texture reference. |
 | `86daabec35ad782933321fed88b4028f1cb68bb0` | Shares compilation and binding of the existing fixed-function texture-stage pixel shader. The standalone indexed draw tests use it with the existing sampler cache, texture stages and alpha-reference cases. |
 
-These are source changes for the first game resource path. The current DX11 callers are the window diagnostic and the standalone resource tests. The experimental Zero Hour `Renderer` link target and first textured frame from normal W3D remain open. Build and runtime verification on these commits await owner authorization. The earlier diagnostic results above refer to the prior executable.
+The owner authorized combined local validation at `701a2e6bba618ed3debf3fff77d3c010161d9921`. Both games and both editors built in Win32 Release. CTest passed 588 cases and three strict replays completed without CRC mismatches. All seven Zero Hour window-diagnostic cases passed. The standalone device and resource checks passed on hardware and WARP. Debug-layer runs used the non-debug device after the SDK layer was unavailable, so live-object inspection remains blocked. Binary hashes and logs are in project backup `GFX13e2-Combined-20261130-185551Z`.
+
+The DX11 callers at this checkpoint are the window diagnostic and standalone tests. The experimental Zero Hour `Renderer` link target and first textured frame from normal W3D remain open.
 
 | Order | Remaining dependency | Acceptance evidence |
 | --- | --- | --- |
@@ -155,7 +157,17 @@ These are source changes for the first game resource path. The current DX11 call
 | 3 | Enter normal `W3DDisplay` initialization with backend-specific shader setup. Connect the first `Render2DClass` texture and dynamic geometry path to DX11. Reuse the fixed-function transforms, texture-stage shader, input layout and state cache. Explicitly gate DX8-only shader initialization and terrain, shadow, water and postprocessing passes before they issue native calls. | `WinMain` enters `GameMain` and ordinary W3D initialization. An existing Zero Hour asset produces a textured frame with the expected color and alpha. Compare the output with DX8 and repeat after a fresh start. |
 | 4 | Migrate the remaining game and editor passes, streaming/rewrite paths, legacy asset formats, resize and resource recreation. | Record the 13e.3 functional, lifecycle and performance checks below. Keep device removal and debug-layer live-object checks in the acceptance matrix. |
 
-After authorization, use one Win32 Release verification batch for the default game/editor targets, the existing DX11 device and resource tests, and the experimental game target once its link closure is complete. Exercise hardware and WARP, failure before present, failed publication, readback and startup with stock assets. Revert the implementation commits in reverse order to roll back the source changes.
+Use one Win32 Release verification batch for compatible changes. Verify the default game/editor targets, the relevant DX11 tests and the experimental game target once its link closure is complete. Exercise hardware and WARP, failure before present, failed publication, readback and startup with stock assets. Revert the implementation commits in reverse order to roll back the source changes.
+
+### W3D 2D submission
+
+Both edition implementations of `Render2DClass` pass normalized positions, colors, UVs and 16-bit indices to `Renderer::Draw_2D_Triangles`. The DX8 backend retains the existing dynamic FVF layout and shader or grayscale selection. It keeps the original vertex and index binding order and skips submission after an unsuccessful upload.
+
+The DX11 clip-space vertex program consumes a position, packed color and UV in a 24-byte layout. The resource smoke combines it with the shared texture-stage shader, validated streaming VB/IB and existing state cache. The pixel fixture checks texture channels, modulation by vertex alpha and the untouched background. Connecting that draw to a normal Zero Hour launch still requires the separate `Renderer` target and W3D texture publication path.
+
+The combined package built both games and both editors in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers without CRC mismatches. The DX11 resource and pixel tests passed on hardware and WARP. Generals, Zero Hour and the installed Contra candidate opened and closed normally. The installed Contra EXE has SHA-256 `38778130590878C9A20FF4EDB33DE2E6AB7145CC1437A247134978FE4F99BDC6`.
+
+The next acceptance check is visual. In Contra, check the text and icons in the main menu and Options. Open a skirmish and check the radar, command bar, disabled icons and pause menu. Look for misplaced text, color or alpha differences, and missing elements. Logs and rollback are in project backup `GFX13e2-Render2D-20261130-190103Z`. Close the game and restore `mod-rollback/generals.exe.before` as `generals.exe` to roll back the local installation.
 
 ## GFX 13e.3 acceptance
 
