@@ -22,6 +22,7 @@
 
 #include "WW3D2/Renderer.h"
 
+#include <algorithm>
 #include <climits>
 #include <memory>
 
@@ -200,6 +201,33 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass * texture)
     DX8Wrapper::Set_Texture(stage, texture);
 }
 
+void Renderer::Apply_2D_Grayscale_State()
+{
+    DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+    DX8Wrapper::Apply_Render_State_Changes();
+    if (DX8Wrapper::Get_Current_Caps()->Support_Dot3())
+    {
+        DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, 0x80A5CA8E);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLORARG0, D3DTA_TFACTOR | D3DTA_ALPHAREPLICATE);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLORARG2, D3DTA_TFACTOR | D3DTA_ALPHAREPLICATE);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLOROP, D3DTOP_MULTIPLYADD);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_COLORARG1, D3DTA_CURRENT);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_COLOROP, D3DTOP_DOTPRODUCT3);
+    }
+    else
+    {
+        DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, 0x60606060);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+        DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+
+        // TheSuperHackers @bugfix Stubbjax 08/01/2026 Fix possible greyscale rendering issues on hardware without DOT3 support.
+        DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    }
+}
+
 RenderTexture2DHandle Renderer::Create_Load_Texture_2D(unsigned width, unsigned height,
                                                        WW3DFormat format, unsigned mip_levels)
 {
@@ -274,6 +302,11 @@ SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture
     const auto surface = Acquire_Native_Mip_Surface(texture, mip);
     // The wrapper retains a separate reference before the query reference is released.
     return surface ? new SurfaceClass(surface.get()) : nullptr;
+}
+
+void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
+{
+    DX8Wrapper::_Copy_DX8_Rects(source.Peek_D3D_Surface(), nullptr, 0, destination.Peek_D3D_Surface(), nullptr);
 }
 
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
@@ -416,6 +449,18 @@ static DWORD To_D3D_Texture_Filter(Renderer::TextureFilter filter)
     }
     WWASSERT(0);
     return D3DTEXF_POINT;
+}
+
+unsigned Renderer::Get_Max_Square_Texture_Size()
+{
+    const D3DCAPS8 & caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
+    return (std::min)(caps.MaxTextureWidth, caps.MaxTextureHeight);
+}
+
+bool Renderer::Supports_Texture_2D_Format(WW3DFormat format)
+{
+    return format > WW3D_FORMAT_UNKNOWN && format < WW3D_FORMAT_COUNT &&
+           DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format);
 }
 
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()
@@ -816,6 +861,20 @@ void Renderer::Set_Blend_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHABLENDENABLE,value ? TRUE : FALSE,mode);
 }
+bool Renderer::Supports_Color_Write_Mask()
+{
+    return (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & D3DPMISCCAPS_COLORWRITEENABLE) != 0;
+}
+unsigned Renderer::Get_Color_Write_Mask(unsigned fallback)
+{
+    DWORD mask = fallback;
+    DX8Wrapper::_Get_D3D_Device8()->GetRenderState(D3DRS_COLORWRITEENABLE, &mask);
+    return mask;
+}
+void Renderer::Set_Color_Write_Mask(unsigned value)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE, value);
+}
 void Renderer::Set_Alpha_Test(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHATESTENABLE,value ? TRUE : FALSE,mode);
@@ -828,10 +887,26 @@ void Renderer::Set_Alpha_Compare(Compare value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHAFUNC,To_D3D_Compare(value),mode);
 }
+void Renderer::Set_Normalize_Normals(bool value)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_NORMALIZENORMALS, value ? TRUE : FALSE);
+}
 void Renderer::Set_Cull(Cull value, StateWrite mode)
 {
     Write_Render_State(D3DRS_CULLMODE,To_D3D_Cull(value),mode);
 }
+
+void Renderer::Set_Fill_Mode(FillMode value)
+{
+    const auto fill = value == FillMode::Wireframe ? D3DFILL_WIREFRAME : D3DFILL_SOLID;
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE, fill);
+}
+
+void Renderer::Set_Lighting(bool value)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING, value ? TRUE : FALSE);
+}
+
 void Renderer::Set_Stencil_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_STENCILENABLE,value ? TRUE : FALSE,mode);
@@ -936,6 +1011,30 @@ void Renderer::Set_Alpha_Argument1(unsigned stage, TextureArgument value, Textur
 void Renderer::Set_Alpha_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode)
 {
     Write_Texture_Stage(stage,D3DTSS_ALPHAARG2,To_D3D_TextureArgument(value),mode);
+}
+void Renderer::Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform)
+{
+    DX8Wrapper::Set_Transform(static_cast<D3DTRANSFORMSTATETYPE>(D3DTS_TEXTURE0 + stage), transform);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU | coordinate_index);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+}
+void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+}
+void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
+                                                  const Matrix4x4 & transform)
+{
+    DX8Wrapper::Set_Transform(static_cast<D3DTRANSFORMSTATETYPE>(D3DTS_TEXTURE0 + stage), transform);
+    const DWORD coordinates = source == EnvironmentCoordinates::CameraNormal
+        ? D3DTSS_TCI_CAMERASPACENORMAL : D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR;
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, coordinates);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+}
+void Renderer::Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU | coordinate_index);
 }
 void Renderer::Set_Untracked_Passthrough_Coordinates(unsigned stage,unsigned coordinate_index)
 {

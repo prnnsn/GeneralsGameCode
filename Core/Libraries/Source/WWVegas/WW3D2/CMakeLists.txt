@@ -168,6 +168,7 @@ set(WW3D2_SRC
     RenderTexture.h
     RenderTargetDesc.h
     RenderTextureSubresources.h
+    SurfaceFormat.h
     renderobjectrecycler.cpp
     renderobjectrecycler.h
     rendobj.cpp

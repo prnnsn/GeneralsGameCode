@@ -90,6 +90,8 @@ public:
     static int Get_Device_Resolution_Height();
     static bool Is_Windowed();
     static int Get_Texture_Bitdepth();
+    static unsigned Get_Max_Square_Texture_Size();
+    static bool Supports_Texture_2D_Format(WW3DFormat format);
     static int Get_Swap_Interval();
     static bool Has_Stencil();
     static WW3DFormat Get_Back_Buffer_Format();
@@ -109,6 +111,9 @@ public:
     // Buffer allocation/binding and texture sampler policy remain separate.
     static void Set_Shader(const ShaderClass & shader);
     static void Set_Texture(unsigned stage, TextureBaseClass * texture);
+    // Apply the legacy opaque grayscale override for a 2D draw.
+    // The caller invalidates the shader after drawing so the next draw restores its state.
+    static void Apply_2D_Grayscale_State();
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
@@ -129,6 +134,8 @@ public:
 
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
+    // Copy a whole surface to the origin of a compatible destination.
+    static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);
@@ -176,6 +183,7 @@ public:
     enum class Compare { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always };
     enum class BlendFactor { Zero, One, SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha, DestAlpha, InvDestAlpha, DestColor, InvDestColor, SrcAlphaSat };
     enum class Cull { None, Clockwise, CounterClockwise };
+    enum class FillMode { Solid, Wireframe };
     enum class StencilOp { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap };
     static void Set_Depth_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Depth_Write(bool value, StateWrite mode = StateWrite::Cached);
@@ -183,10 +191,19 @@ public:
     static void Set_Source_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Destination_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Blend_Enable(bool value, StateWrite mode = StateWrite::Cached);
+    // Bits 0 through 3 control writes to R, G, B and A respectively.
+    static constexpr unsigned ColorWriteRGB = 0x07;
+    static constexpr unsigned ColorWriteAlpha = 0x08;
+    static bool Supports_Color_Write_Mask();
+    static unsigned Get_Color_Write_Mask(unsigned fallback);
+    static void Set_Color_Write_Mask(unsigned value);
     static void Set_Alpha_Test(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
+    static void Set_Normalize_Normals(bool value);
     static void Set_Cull(Cull value, StateWrite mode = StateWrite::Cached);
+    static void Set_Fill_Mode(FillMode value);
+    static void Set_Lighting(bool value);
     static void Set_Stencil_Enable(bool value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Stencil_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
@@ -207,6 +224,12 @@ public:
     static void Set_Color_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Alpha_Argument1(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Alpha_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
+    static void Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform);
+    static void Set_Camera_Space_Texture_Coordinates(unsigned stage);
+    enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
+    static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
+                                                    const Matrix4x4 & transform);
+    static void Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
     static void Set_Untracked_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
     static void Clear_Untracked_Texture(unsigned stage);
 
