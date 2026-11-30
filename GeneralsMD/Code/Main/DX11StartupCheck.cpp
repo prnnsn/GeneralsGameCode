@@ -3,11 +3,12 @@
 #include "WW3D2/Backend/DX11Backend.h"
 #include "WW3D2/Backend/DX11FixedFunctionProgram.h"
 #include "WW3D2/Backend/DX11FixedFunctionStates.h"
-#include "WW3D2/Backend/DX11IndexedDraw.h"
+#include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/ddsfile.h"
+#include "WW3D2/render2d.h"
 #include "WW3D2/texture.h"
 
 #include <cstdio>
@@ -53,7 +54,7 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
         return result;
 
     context.OMSetRenderTargets(0, nullptr, nullptr);
-    constexpr unsigned char expected[][4] = {{241, 53, 17, 255}, {31, 197, 83, 255}};
+    constexpr unsigned char expected[][4] = {{241, 53, 17, 255}, {16, 197, 83, 255}};
     for (unsigned i = 0; i < 2; ++i)
     {
         const D3D11_BOX region = {sampleX[i], sampleY, 0, sampleX[i] + 1, sampleY + 1, 1};
@@ -73,27 +74,10 @@ static HRESULT VerifyTexturedPixels(ID3D11Device &device, ID3D11DeviceContext &c
 static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context, const TextureClass &texture)
 {
     using namespace DX11FixedFunction;
-    using namespace RenderBuffers;
-    constexpr ClipSpace2DVertex vertices[] = {
-        {{-1.0f, -1.0f, 0.5f}, 0xffffffffu, {0.0f,  1.0f}},
-        {{-1.0f,  3.0f, 0.5f}, 0xffffffffu, {0.0f, -1.0f}},
-        {{ 3.0f, -1.0f, 0.5f}, 0xffffffffu, {2.0f,  1.0f}}
-    };
-    constexpr std::uint16_t indices[] = {0, 1, 2};
-    const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
-                                   3, sizeof(vertices[0]), IndexFormat::Absent, ClipSpace2DLayout};
-    const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
-                                  3, sizeof(indices[0]), IndexFormat::UInt16, {}};
-    DX11Draw::ImmutableGeometry geometry;
-    HRESULT result = geometry.Create(device, {vertexDesc, vertices, sizeof(vertices)},
-                                     {indexDesc, indices, sizeof(indices)});
-    if (FAILED(result))
-        return result;
-
     ClipSpace2DProgram vertexProgram;
     TextureStageProgram pixelProgram;
     ComPtr<ID3DBlob> diagnostics;
-    result = vertexProgram.Create(device, diagnostics);
+    HRESULT result = vertexProgram.Create(device, diagnostics);
     if (SUCCEEDED(result))
         result = pixelProgram.Create(device, diagnostics);
     if (FAILED(result))
@@ -112,7 +96,7 @@ static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context
     if (SUCCEEDED(result))
         result = vertexProgram.Bind(context);
     if (SUCCEEDED(result))
-        result = pixelProgram.Bind(context, {PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep,
+        result = pixelProgram.Bind(context, {PrimaryColor::Scale, DetailColor::Keep, DetailAlpha::Keep,
                                              AlphaTest::Disabled});
     if (SUCCEEDED(result))
         result = DX11Textures::BindW3DTexture2D(context, 0, texture);
@@ -122,8 +106,41 @@ static HRESULT DrawW3DTexture(ID3D11Device &device, ID3D11DeviceContext &context
     auto *sampler = point.Get();
     context.RSSetState(rasterizer.Get());
     context.PSSetSamplers(0, 1, &sampler);
-    if (!DX11Draw::SubmitIndexed(context, geometry.Borrow(), {0, 0}, Topology::TriangleList, 1, 0, 3))
+
+    const RectClass range(0.0f, 0.0f, 2.0f, 1.0f);
+    Render2DClass left, right;
+    left.Set_Coordinate_Range(range);
+    right.Set_Coordinate_Range(range);
+    left.Set_Z_Value(0.5f);
+    right.Set_Z_Value(0.5f);
+    left.Add_Quad(RectClass(0.0f, 0.0f, 1.0f, 1.0f), RectClass(0.0f, 0.0f, 0.5f, 1.0f));
+    right.Add_Quad(RectClass(1.0f, 0.0f, 2.0f, 1.0f), RectClass(0.5f, 0.0f, 1.0f, 1.0f), 0xff80ffffu);
+    Render2DTriangles leftBatch, rightBatch;
+    if (!left.Get_Triangle_Batch(leftBatch) || !right.Get_Triangle_Batch(rightBatch))
         return E_FAIL;
+
+    DX11Draw::Render2DStream stream(device);
+    auto warmup = leftBatch;
+    warmup.z = 0.75f;
+    // Exceed the initial stream space and give the final draws different offsets.
+    for (unsigned i = 0; i < 16; ++i)
+    {
+        result = stream.Submit(context, warmup);
+        if (FAILED(result))
+            return result;
+    }
+    const unsigned short invalidIndices[] = {0, 1, 4};
+    auto rejected = leftBatch;
+    rejected.indices = invalidIndices;
+    rejected.index_count = 3;
+    if (stream.Submit(context, rejected) != E_INVALIDARG)
+        return E_FAIL;
+
+    result = stream.Submit(context, leftBatch);
+    if (SUCCEEDED(result))
+        result = stream.Submit(context, rightBatch);
+    if (FAILED(result))
+        return result;
     return VerifyTexturedPixels(device, context);
 }
 
@@ -278,6 +295,7 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     if (FAILED(result))
         return StartupFailure("publish, bind and verify a W3D 2D texture", result);
     std::puts("W3D texture publication, rejected replacement, two back-buffer pixels and invalidation passed");
+    std::puts("W3D Render2D batches, streaming offsets, discard, rejected indices and vertex color passed");
 
     if (legacyDDS)
     {

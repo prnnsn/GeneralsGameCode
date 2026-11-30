@@ -28,6 +28,7 @@ public:
 
     // Borrowed until replacement, retirement, or destruction.
     ID3D11Buffer *Get() const { return buffer.Get(); }
+    std::uint32_t Capacity() const { return capacity; }
     std::uint32_t WrittenElements() const { return written; }
 
 private:
