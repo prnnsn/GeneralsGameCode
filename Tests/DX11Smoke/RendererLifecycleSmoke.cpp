@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "WW3D2/Backend/DX11RendererLifecycle.h"
+#include "WW3D2/Renderer.h"
+#include "WWMath/vector3.h"
+
+#include <cstdio>
+#include <cstring>
+
+using Microsoft::WRL::ComPtr;
+
+static bool Check(bool ok, const char *description)
+{
+    if (!ok)
+        std::fprintf(stderr, "Renderer lifecycle check failed: %s\n", description);
+    return ok;
+}
+
+static ComPtr<ID3D11Texture2D> CurrentColorTarget(ID3D11DeviceContext &context)
+{
+    ComPtr<ID3D11RenderTargetView> target;
+    context.OMGetRenderTargets(1, target.GetAddressOf(), nullptr);
+    if (!target)
+        return {};
+    ComPtr<ID3D11Resource> resource;
+    target->GetResource(resource.GetAddressOf());
+    ComPtr<ID3D11Texture2D> color;
+    resource.As(&color);
+    return color;
+}
+
+static bool VerifyFrame(UINT width, UINT height)
+{
+    using DX11Backend::LastRendererResult;
+    const auto &device = DX11Backend::RendererDevice();
+    auto &context = *device.ImmediateContext();
+    Renderer::Begin_Scene();
+    if (LastRendererResult() != S_OK)
+        return false;
+    Renderer::Clear(true, true, Vector3(1, 0, 0), 1.0f);
+    if (LastRendererResult() != S_OK)
+        return false;
+
+    D3D11_VIEWPORT viewport = {};
+    UINT count = 1;
+    context.RSGetViewports(&count, &viewport);
+    auto color = CurrentColorTarget(context);
+    if (!color || count != 1 || viewport.Width != width || viewport.Height != height)
+        return false;
+
+    D3D11_TEXTURE2D_DESC desc = {};
+    color->GetDesc(&desc);
+    if (desc.Width != width || desc.Height != height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
+        return false;
+    desc.Width = desc.Height = 1;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    desc.BindFlags = desc.MiscFlags = 0;
+    ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(device.NativeDevice()->CreateTexture2D(&desc, nullptr, staging.GetAddressOf())))
+        return false;
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    const D3D11_BOX pixel = {width - 1, height - 1, 0, width, height, 1};
+    context.CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, color.Get(), 0, &pixel);
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (FAILED(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+        return false;
+    const unsigned char expected[] = {255, 0, 0, 255};
+    const bool match = std::memcmp(mapped.pData, expected, sizeof(expected)) == 0;
+    context.Unmap(staging.Get(), 0);
+    Renderer::End_Scene();
+    return match && LastRendererResult() == S_OK;
+}
+
+bool VerifyRendererLifecycle(HWND window, bool warp)
+{
+    using DX11Backend::LastRendererResult;
+    struct ShutdownRenderer { ~ShutdownRenderer() { Renderer::Shutdown(); } } cleanup;
+    const int driver = warp ? 1 : 0;
+    if (!Check(Renderer::Init(window, false) && Renderer::Is_Render_Thread() && !Renderer::Is_Device_Ready(), "initialize window") ||
+        !Check(!Renderer::Set_Render_Device(driver, 320, 240, 32, 0, true, false, false) &&
+               LastRendererResult() == E_NOTIMPL, "reject unsupported fullscreen mode") ||
+        !Check(Renderer::Set_Render_Device(Renderer::Get_Render_Device_Name(driver), 320, 240, 32, 1, true) &&
+               Renderer::Get_Render_Device() == driver && Renderer::Prepare_Frame(), "select explicit adapter") ||
+        !Check(!Renderer::Supports_Legacy_Shader_Programs() && !Renderer::Requires_Screen_UV_Bias(), "report DX11 capabilities") ||
+        !Check(VerifyFrame(320, 240), "first frame"))
+        return false;
+
+    const auto &device = DX11Backend::RendererDevice();
+    const auto *identity = device.NativeDevice();
+    Renderer::Begin_Scene();
+    auto held = CurrentColorTarget(*device.ImmediateContext());
+    if (!Check(held && !Renderer::Set_Device_Resolution(512, 288, 32, 1, true) &&
+               LastRendererResult() == DXGI_ERROR_INVALID_CALL, "resize with outstanding back-buffer reference"))
+        return false;
+    held.Reset();
+    RECT client = {};
+    if (!Check(GetClientRect(window, &client) && client.right == 320 && client.bottom == 240 &&
+               VerifyFrame(320, 240), "restore original back buffer and window after failed resize") ||
+        !Check(Renderer::Set_Device_Resolution(512, 288, 32, 1, true) && device.NativeDevice() == identity &&
+               GetClientRect(window, &client) && client.right == 512 && client.bottom == 288 && VerifyFrame(512, 288),
+               "resize and rebuild both targets on the same device"))
+        return false;
+
+    ShowWindow(window, SW_MINIMIZE);
+    const bool skipped = Renderer::Is_Device_Ready() && !Renderer::Prepare_Frame();
+    ShowWindow(window, SW_RESTORE);
+    if (!Check(skipped && Renderer::Prepare_Frame() && VerifyFrame(512, 288), "minimize and restore"))
+        return false;
+
+    Renderer::Shutdown();
+    if (!Check(!Renderer::Is_Device_Ready() && !Renderer::Is_Render_Thread() && Renderer::Get_Render_Device() == -1 &&
+               Renderer::Init(window, false) && Renderer::Set_Render_Device(driver, 320, 240, 32, 1, true, false, false) &&
+               VerifyFrame(320, 240), "release device and start again"))
+        return false;
+
+    std::puts("DX11 Renderer lifecycle passed: mode selection, resize rollback, minimize/restore and restart");
+    return true;
+}

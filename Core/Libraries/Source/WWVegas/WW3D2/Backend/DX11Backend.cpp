@@ -5,6 +5,17 @@
 
 namespace DX11Backend
 {
+static DeviceInitResult CreateDefaultTargets(DX11Presentation::DeviceSwapChain &gpu, DX11Targets::TargetSet &targets)
+{
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    HRESULT result = gpu.swap_chain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
+    if (FAILED(result))
+        return {result, "get swap-chain buffer"};
+
+    result = DX11Targets::CreateBackBufferTargets(*gpu.device.Get(), *backBuffer.Get(), targets);
+    return {result, FAILED(result) ? "create color and depth targets" : nullptr};
+}
+
 Device::~Device()
 {
     Shutdown();
@@ -20,19 +31,48 @@ DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool w
     if (FAILED(result))
         return {result, "create device and swap chain"};
 
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
-    result = nextGpu.swap_chain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
+    Microsoft::WRL::ComPtr<IDXGIFactory> factory;
+    result = nextGpu.swap_chain->GetParent(IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result))
-        return {result, "get swap-chain buffer"};
+        return {result, "get swap-chain factory"};
+    result = factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+    if (FAILED(result))
+        return {result, "disable DXGI fullscreen hotkey"};
 
     DX11Targets::TargetSet nextTargets;
-    result = DX11Targets::CreateBackBufferTargets(*nextGpu.device.Get(), *backBuffer.Get(), nextTargets);
-    if (FAILED(result))
-        return {result, "create color and depth targets"};
+    const auto created = CreateDefaultTargets(nextGpu, nextTargets);
+    if (FAILED(created.code))
+        return created;
 
     gpu = std::move(nextGpu);
     targets = std::move(nextTargets);
     return {S_OK, nullptr};
+}
+
+DeviceInitResult Device::Resize(UINT width, UINT height)
+{
+    if (!gpu.device)
+        return {E_UNEXPECTED, "resize a closed DX11 device"};
+    if (!width || !height || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        return {E_INVALIDARG, "validate DX11 back-buffer dimensions"};
+
+    const HRESULT status = gpu.device->GetDeviceRemovedReason();
+    if (FAILED(status))
+        return {status, "resize a removed DX11 device"};
+    if (Width() == width && Height() == height)
+        return {S_OK, nullptr};
+
+    gpu.context->ClearState();
+    targets = {};
+    gpu.context->Flush();
+    const HRESULT result = gpu.swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    if (FAILED(result))
+    {
+        // DXGI still owns the original buffers if it rejected the resize.
+        CreateDefaultTargets(gpu, targets);
+        return {result, "resize swap-chain buffers"};
+    }
+    return CreateDefaultTargets(gpu, targets);
 }
 
 void Device::Shutdown()
@@ -48,7 +88,12 @@ void Device::Shutdown()
 
 HRESULT Device::DeviceStatus() const
 {
-    return gpu.device ? gpu.device->GetDeviceRemovedReason() : E_UNEXPECTED;
+    if (!gpu.device)
+        return E_UNEXPECTED;
+    const HRESULT result = gpu.device->GetDeviceRemovedReason();
+    if (FAILED(result))
+        return result;
+    return targets.rtv && targets.dsv ? S_OK : E_UNEXPECTED;
 }
 
 HRESULT Device::BeginFrame()
@@ -64,8 +109,9 @@ HRESULT Device::BeginFrame()
 
 HRESULT Device::Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil)
 {
-    if (!gpu.context)
-        return E_UNEXPECTED;
+    const HRESULT status = DeviceStatus();
+    if (FAILED(status))
+        return status;
     if (color)
         gpu.context->ClearRenderTargetView(targets.rtv.Get(), color);
     if (depthStencilFlags)
@@ -75,8 +121,9 @@ HRESULT Device::Clear(const float *color, UINT depthStencilFlags, float depth, U
 
 HRESULT Device::Present(UINT syncInterval)
 {
-    if (!gpu.swap_chain)
-        return E_UNEXPECTED;
+    const HRESULT status = DeviceStatus();
+    if (FAILED(status))
+        return status;
     return gpu.swap_chain->Present(syncInterval, 0);
 }
 }

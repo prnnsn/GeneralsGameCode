@@ -23,6 +23,7 @@ public:
     Device &operator=(const Device &) = delete;
 
     DeviceInitResult Initialize(HWND window, UINT width, UINT height, bool warp = false, bool debug = false);
+    DeviceInitResult Resize(UINT width, UINT height);
     void Shutdown();
 
     HRESULT DeviceStatus() const;
@@ -32,6 +33,8 @@ public:
 
     D3D_FEATURE_LEVEL FeatureLevel() const { return gpu.feature_level; }
     bool DebugLayerUnavailable() const { return gpu.debug_layer_unavailable; }
+    UINT Width() const { return static_cast<UINT>(targets.viewport.Width); }
+    UINT Height() const { return static_cast<UINT>(targets.viewport.Height); }
     // Native access stays inside the DX11 implementation. Both pointers are
     // borrowed until Shutdown.
     ID3D11Device *NativeDevice() const { return gpu.device.Get(); }

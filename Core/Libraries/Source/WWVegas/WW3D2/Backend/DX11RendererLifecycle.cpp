@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "WW3D2/Backend/DX11RendererLifecycle.h"
+#include "WW3D2/Renderer.h"
+#include "WWMath/vector3.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+struct RendererState
+{
+    DX11Backend::Device device;
+    HWND window = nullptr;
+    DWORD thread = 0;
+    int adapter = -1;
+    int interval = 0;
+    HRESULT lastResult = E_UNEXPECTED;
+};
+
+RendererState state;
+constexpr const char *deviceNames[] = {"Direct3D 11", "Direct3D 11 WARP"};
+
+bool Report(HRESULT result, const char *operation)
+{
+    state.lastResult = result;
+    if (FAILED(result))
+        std::fprintf(stderr, "DX11 Renderer: %s failed (0x%08lx)\n", operation, static_cast<unsigned long>(result));
+    return SUCCEEDED(result);
+}
+
+HRESULT ResizeClientWindow(HWND window, int width, int height, RECT &oldRect)
+{
+    if (!GetWindowRect(window, &oldRect))
+        return E_FAIL;
+    RECT rect = {0, 0, width, height};
+    const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
+    const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+    if (!AdjustWindowRectEx(&rect, style, GetMenu(window) != nullptr, extended) ||
+        !SetWindowPos(window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
+                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
+        return E_FAIL;
+    return S_OK;
+}
+}
+
+const DX11Backend::Device &DX11Backend::RendererDevice()
+{
+    return state.device;
+}
+
+HRESULT DX11Backend::LastRendererResult()
+{
+    return state.lastResult;
+}
+
+bool Renderer::Init(void *window, bool lite)
+{
+    if (state.window || !IsWindow(static_cast<HWND>(window)))
+        return Report(E_INVALIDARG, "initialize renderer window");
+    if (lite)
+        return Report(E_NOTIMPL, "initialize without the game device");
+    state.window = static_cast<HWND>(window);
+    state.thread = GetCurrentThreadId();
+    return Report(S_OK, nullptr);
+}
+
+void Renderer::Shutdown()
+{
+    state.device.Shutdown();
+    state.window = nullptr;
+    state.thread = 0;
+    state.adapter = -1;
+    state.interval = 0;
+    state.lastResult = E_UNEXPECTED;
+}
+
+bool Renderer::Requires_Screen_UV_Bias() { return false; }
+bool Renderer::Supports_Legacy_Shader_Programs() { return false; }
+bool Renderer::Is_Render_Thread() { return state.thread && state.thread == GetCurrentThreadId(); }
+
+const char *Renderer::Get_Render_Device_Name(int device)
+{
+    return device >= 0 && device < 2 ? deviceNames[device] : nullptr;
+}
+
+int Renderer::Get_Render_Device()
+{
+    return state.adapter;
+}
+
+bool Renderer::Set_Render_Device(const char *name, int width, int height, int bits, int windowed, bool resizeWindow)
+{
+    for (int adapter = 0; name && adapter < 2; ++adapter)
+    {
+        if (std::strcmp(name, deviceNames[adapter]) == 0)
+            return Set_Render_Device(adapter, width, height, bits, windowed, resizeWindow, false, true);
+    }
+    return Report(E_INVALIDARG, "select DX11 adapter by name");
+}
+
+bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, int windowed,
+                                 bool resizeWindow, bool resetDevice, bool)
+{
+    if (!Is_Render_Thread())
+        return Report(E_UNEXPECTED, "set DX11 mode on the render thread");
+    if (adapter == -1)
+        adapter = state.adapter < 0 ? 0 : state.adapter;
+    if (!Get_Render_Device_Name(adapter))
+        return Report(E_INVALIDARG, "select DX11 adapter");
+    if ((state.adapter >= 0 && state.adapter != adapter) || resetDevice)
+        return Report(E_NOTIMPL, "replace the active DX11 device");
+    if ((windowed != 1 && windowed != -1) || (bits != 32 && bits != -1))
+        return Report(E_NOTIMPL, "set a fullscreen or non-32-bit DX11 mode");
+
+    RECT client = {};
+    if (!GetClientRect(state.window, &client))
+        return Report(E_FAIL, "query DX11 window dimensions");
+    if (width == -1)
+        width = state.device.Width() ? static_cast<int>(state.device.Width()) : client.right;
+    if (height == -1)
+        height = state.device.Height() ? static_cast<int>(state.device.Height()) : client.bottom;
+    if (width <= 0 || height <= 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+        height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        return Report(E_INVALIDARG, "validate DX11 mode dimensions");
+
+    RECT oldRect = {};
+    const bool changeWindow = resizeWindow && (width != client.right || height != client.bottom);
+    if (changeWindow && !Report(ResizeClientWindow(state.window, width, height, oldRect), "resize DX11 client window"))
+        return false;
+
+    const auto result = state.device.NativeDevice() ? state.device.Resize(width, height) :
+        state.device.Initialize(state.window, width, height, adapter == 1);
+    if (FAILED(result.code))
+    {
+        if (changeWindow)
+            SetWindowPos(state.window, nullptr, 0, 0, oldRect.right - oldRect.left, oldRect.bottom - oldRect.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        return Report(result.code, result.failedOperation);
+    }
+    state.adapter = adapter;
+    return Report(result.code, nullptr);
+}
+
+bool Renderer::Set_Device_Resolution(int width, int height, int bits, int windowed, bool resizeWindow)
+{
+    return Set_Render_Device(-1, width, height, bits, windowed, resizeWindow, false, true);
+}
+
+void Renderer::Get_Device_Resolution(int &width, int &height, int &bits, bool &windowed)
+{
+    width = Get_Device_Resolution_Width();
+    height = Get_Device_Resolution_Height();
+    bits = 32;
+    windowed = Is_Windowed();
+}
+
+int Renderer::Get_Device_Resolution_Width() { return static_cast<int>(state.device.Width()); }
+int Renderer::Get_Device_Resolution_Height() { return static_cast<int>(state.device.Height()); }
+bool Renderer::Is_Windowed() { return true; }
+bool Renderer::Is_Device_Ready() { return state.device.DeviceStatus() == S_OK; }
+bool Renderer::Prepare_Frame() { return Is_Render_Thread() && !IsIconic(state.window) && Is_Device_Ready(); }
+int Renderer::Get_Swap_Interval() { return state.interval; }
+
+void Renderer::Set_Swap_Interval(int interval)
+{
+    if (interval < 0 || interval > 4)
+        Report(E_INVALIDARG, "set DX11 swap interval");
+    else
+        state.interval = interval;
+}
+
+void Renderer::Begin_Scene()
+{
+    Report(state.device.BeginFrame(), "bind DX11 default targets");
+}
+
+void Renderer::Clear(bool clearColor, bool clearDepthStencil, const Vector3 &color, float alpha, float depth,
+                     unsigned stencil)
+{
+    const float rgba[] = {color.X, color.Y, color.Z, alpha};
+    const UINT flags = clearDepthStencil ? D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL : 0;
+    Report(state.device.Clear(clearColor ? rgba : nullptr, flags, depth, static_cast<UINT8>(stencil)),
+           "clear DX11 targets");
+}
+
+void Renderer::Flip_To_Primary()
+{
+    Report(state.device.Present(static_cast<UINT>(state.interval)), "present DX11 frame");
+}
+
+void Renderer::End_Scene(bool flipFrame)
+{
+    if (flipFrame)
+        Flip_To_Primary();
+}
