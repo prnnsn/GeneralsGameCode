@@ -243,6 +243,16 @@ The DX11 pass is exercised by the diagnostic before `GameMain`. The separate DX1
 
 The owner accepted the installed Contra DX8 build after the pause menu and skirmish transparency checks.
 
+### W3D 2D texture load task on DX11 staging
+
+`TextureLoadTaskClass` uses its device for regular 2D format and size validation, staging, mapping and publication. The default task uses the link-selected `Renderer` and retains the DX8 texture policy. The DX11 adapter uses feature-level 11.0 limits, queries sampled-format support and provides the existing decode code with CPU mip storage. Pending and resident handles carry backend tags. The regular task sends a failed decode to the missing-texture path after releasing slices instead of publishing the pending buffer. Both adapters share the existing missing-texture dimensions and color.
+
+In the DX11 diagnostic, `Begin_Load` prepares staging on the render thread, a joined worker runs `Load`, and `End_Load` publishes to a named `TextureClass`. The test verifies the native descriptor and each retained mip against the stock file. On hardware and WARP, five mips of `aametal.dds` and seven of `abbarracks.dds` matched GPU readback byte for byte. The game task applies its minimum-dimension mip limit to `aametal.dds`. A missing input and a read failure injected after staging both produced a DX11 fallback texture. The test drives the normal task phases before `GameMain`. Game queue scheduling, thumbnails, cube and volume ownership and normal DX11 scene startup still require separate validation.
+
+The tested source was `26613c179847fa521354027c7f5616e027706d8f`, dependent on `7273c24007492c488c698f6ff40acb8b2c760194`. Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. The DX11 startup and resource checks passed on hardware and WARP. The first diagnostic build exposed a release callback signature error. The verified build uses an explicit release function.
+
+For reproduction, enable `RTS_BUILD_DX11_STARTUP_CHECK` and run the diagnostic with `-dx11-startup-check hardware path.dds` or `-dx11-startup-check warp path.dds`. The installed Contra DX8 build has SHA-256 `3BFD88234249AD76C07C6FBC63F889392165DD052986DBFD89AD32AC43CE8ABD`. The DX11 diagnostic has SHA-256 `30E3FF38407C37276D8B2C8539D2D808AAE248E748ECBCC5C0569A38E0BFDEC3`. Logs and rollback are in project backup `GFX13e2-TextureLoadDevice-20261130-200519Z`. Check texture loading in two consecutive Contra skirmishes. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 adapter before the shared texture task commit for source rollback.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
