@@ -46,7 +46,7 @@ jobs:
   build:
     name: ${{ inputs.preset }}${{ inputs.tools && '+t' || '' }}${{ inputs.extras && '+e' || '' }}
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     env:
       # Fork pull requests get a read-only GITHUB_TOKEN, so they restore from the
