@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/rddesc.h"
 #include "WWMath/vector3.h"
 
 #include <cstdio>
@@ -8,6 +9,9 @@
 
 namespace
 {
+constexpr const char *deviceNames[] = {"Direct3D 11", "Direct3D 11 WARP"};
+constexpr int deviceCount = sizeof(deviceNames) / sizeof(deviceNames[0]);
+
 struct RendererState
 {
     DX11Backend::Device device;
@@ -16,10 +20,10 @@ struct RendererState
     int adapter = -1;
     int interval = 0;
     HRESULT lastResult = E_UNEXPECTED;
+    RenderDeviceDescClass descriptions[deviceCount];
 };
 
 RendererState state;
-constexpr const char *deviceNames[] = {"Direct3D 11", "Direct3D 11 WARP"};
 
 bool Report(HRESULT result, const char *operation)
 {
@@ -65,7 +69,33 @@ bool Renderer::Init(void *window, bool lite)
         return Report(E_INVALIDARG, "initialize renderer window");
     if (lite)
         return Report(E_NOTIMPL, "initialize without the game device");
-    state.window = static_cast<HWND>(window);
+
+    const auto hwnd = static_cast<HWND>(window);
+    MONITORINFOEXW monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    const HMONITOR display = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    const wchar_t *displayName = GetMonitorInfoW(display, &monitor) ? monitor.szDevice : nullptr;
+
+    RenderDeviceDescClass desktop;
+    for (DWORD index = 0; ; ++index)
+    {
+        DEVMODEW mode = {};
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(displayName, index, &mode))
+            break;
+        if (mode.dmBitsPerPel == 32 && mode.dmPelsWidth && mode.dmPelsHeight &&
+            mode.dmPelsWidth <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION &&
+            mode.dmPelsHeight <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+            desktop.add_resolution(mode.dmPelsWidth, mode.dmPelsHeight, 32);
+    }
+
+    // Both driver profiles present on the same desktop in windowed mode.
+    for (int adapter = 0; adapter < deviceCount; ++adapter)
+    {
+        state.descriptions[adapter] = desktop;
+        state.descriptions[adapter].set_device_name(deviceNames[adapter]);
+    }
+    state.window = hwnd;
     state.thread = GetCurrentThreadId();
     return Report(S_OK, nullptr);
 }
@@ -78,6 +108,8 @@ void Renderer::Shutdown()
     state.adapter = -1;
     state.interval = 0;
     state.lastResult = E_UNEXPECTED;
+    for (auto &description : state.descriptions)
+        description = {};
 }
 
 bool Renderer::Requires_Screen_UV_Bias() { return false; }
@@ -86,7 +118,17 @@ bool Renderer::Is_Render_Thread() { return state.thread && state.thread == GetCu
 
 const char *Renderer::Get_Render_Device_Name(int device)
 {
-    return device >= 0 && device < 2 ? deviceNames[device] : nullptr;
+    return device >= 0 && device < deviceCount ? deviceNames[device] : nullptr;
+}
+
+int Renderer::Get_Render_Device_Count() { return state.window ? deviceCount : 0; }
+
+const RenderDeviceDescClass &Renderer::Get_Render_Device_Desc(int adapter)
+{
+    static const RenderDeviceDescClass empty;
+    if (adapter == -1)
+        adapter = state.adapter < 0 ? 0 : state.adapter;
+    return adapter >= 0 && adapter < Get_Render_Device_Count() ? state.descriptions[adapter] : empty;
 }
 
 int Renderer::Get_Render_Device()
@@ -96,7 +138,7 @@ int Renderer::Get_Render_Device()
 
 bool Renderer::Set_Render_Device(const char *name, int width, int height, int bits, int windowed, bool resizeWindow)
 {
-    for (int adapter = 0; name && adapter < 2; ++adapter)
+    for (int adapter = 0; name && adapter < deviceCount; ++adapter)
     {
         if (std::strcmp(name, deviceNames[adapter]) == 0)
             return Set_Render_Device(adapter, width, height, bits, windowed, resizeWindow, false, true);
@@ -150,6 +192,21 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
 bool Renderer::Set_Device_Resolution(int width, int height, int bits, int windowed, bool resizeWindow)
 {
     return Set_Render_Device(-1, width, height, bits, windowed, resizeWindow, false, true);
+}
+
+bool Renderer::Set_Any_Render_Device()
+{
+    return Set_Render_Device(-1, -1, -1, 32, 1, false, false, false);
+}
+
+bool Renderer::Set_Next_Render_Device()
+{
+    return Report(E_NOTIMPL, "cycle DX11 driver profiles");
+}
+
+bool Renderer::Toggle_Windowed()
+{
+    return Report(E_NOTIMPL, "toggle DX11 fullscreen mode");
 }
 
 void Renderer::Get_Device_Resolution(int &width, int &height, int &bits, bool &windowed)

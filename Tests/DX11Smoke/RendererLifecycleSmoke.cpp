@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/rddesc.h"
 #include "WWMath/vector3.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -71,16 +73,46 @@ static bool VerifyFrame(UINT width, UINT height)
     return match && LastRendererResult() == S_OK;
 }
 
+static bool VerifyDisplayModes()
+{
+    if (Renderer::Get_Render_Device_Count() != 2)
+        return false;
+
+    const auto &hardware = Renderer::Get_Render_Device_Desc(0);
+    const auto &warp = Renderer::Get_Render_Device_Desc(1);
+    const auto &modes = hardware.Enumerate_Resolutions();
+    if (&Renderer::Get_Render_Device_Desc(-1) != &hardware ||
+        !Renderer::Get_Render_Device_Desc(2).Enumerate_Resolutions().empty() ||
+        std::strcmp(hardware.Get_Device_Name(), Renderer::Get_Render_Device_Name(0)) ||
+        std::strcmp(warp.Get_Device_Name(), Renderer::Get_Render_Device_Name(1)) ||
+        modes.empty() || modes != warp.Enumerate_Resolutions())
+        return false;
+
+    for (auto mode = modes.begin(); mode != modes.end(); ++mode)
+    {
+        if (mode->BitDepth != 32 || mode->Width <= 0 || mode->Height <= 0 ||
+            std::find(modes.begin(), mode, *mode) != mode)
+            return false;
+    }
+    std::printf("DX11 windowed display modes passed: %zu distinct resolutions for hardware and WARP\n", modes.size());
+    return true;
+}
+
 bool VerifyRendererLifecycle(HWND window, bool warp)
 {
     using DX11Backend::LastRendererResult;
     struct ShutdownRenderer { ~ShutdownRenderer() { Renderer::Shutdown(); } } cleanup;
     const int driver = warp ? 1 : 0;
     if (!Check(Renderer::Init(window, false) && Renderer::Is_Render_Thread() && !Renderer::Is_Device_Ready(), "initialize window") ||
+        !Check(VerifyDisplayModes(), "enumerate display modes before device creation") ||
         !Check(!Renderer::Set_Render_Device(driver, 320, 240, 32, 0, true, false, false) &&
                LastRendererResult() == E_NOTIMPL, "reject unsupported fullscreen mode") ||
         !Check(Renderer::Set_Render_Device(Renderer::Get_Render_Device_Name(driver), 320, 240, 32, 1, true) &&
                Renderer::Get_Render_Device() == driver && Renderer::Prepare_Frame(), "select explicit adapter") ||
+        !Check(&Renderer::Get_Render_Device_Desc(-1) == &Renderer::Get_Render_Device_Desc(driver) &&
+               !Renderer::Set_Next_Render_Device() && LastRendererResult() == E_NOTIMPL &&
+               !Renderer::Toggle_Windowed() && LastRendererResult() == E_NOTIMPL &&
+               Renderer::Get_Render_Device() == driver, "preserve selected windowed driver") ||
         !Check(!Renderer::Supports_Legacy_Shader_Programs() && !Renderer::Requires_Screen_UV_Bias(), "report DX11 capabilities") ||
         !Check(VerifyFrame(320, 240), "first frame"))
         return false;
@@ -109,8 +141,12 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
 
     Renderer::Shutdown();
     if (!Check(!Renderer::Is_Device_Ready() && !Renderer::Is_Render_Thread() && Renderer::Get_Render_Device() == -1 &&
-               Renderer::Init(window, false) && Renderer::Set_Render_Device(driver, 320, 240, 32, 1, true, false, false) &&
-               VerifyFrame(320, 240), "release device and start again"))
+               Renderer::Get_Render_Device_Count() == 0 && Renderer::Get_Render_Device_Desc(0).Enumerate_Resolutions().empty() &&
+               Renderer::Init(window, false), "release device and refresh display information"))
+        return false;
+    const bool created = warp ? Renderer::Set_Render_Device(driver, -1, -1, 32, 1, false, false, false) :
+        Renderer::Set_Any_Render_Device();
+    if (!Check(created && Renderer::Get_Render_Device() == driver && VerifyFrame(512, 288), "restart at the current client size"))
         return false;
 
     std::puts("DX11 Renderer lifecycle passed: mode selection, resize rollback, minimize/restore and restart");
