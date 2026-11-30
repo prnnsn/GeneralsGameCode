@@ -91,6 +91,8 @@ For in-game acceptance, enable shadows and check building and unit geometry and 
 
 The installed Contra Invasion executable passed windowed startup and shutdown. Its SHA-256 is `5B5357279AC7F3AAE6A2834B7E51539B57DC9DE145026D11706C1C55B3F8F309`. To roll back the mod installation, close the game and restore `mod-rollback/generals.exe.before` from the backup as `generals.exe`.
 
+The owner accepted this Contra Invasion build after the requested checks of buildings, the F-16 XL and shadows during camera movement and after loading another skirmish.
+
 ### Experimental game build
 
 The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. Address direct DX8 resource ownership, frame capture and draw state before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
