@@ -277,6 +277,8 @@ The tested source was `9594d0d274b0ffeaecc8f3d46bc304358542bf28`, dependent on `
 
 Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra DX8 executable passed windowed startup and shutdown. The installed Contra EXE has SHA-256 `58CE8F05F22E4B8E05CF051DCA002F50AF298FCA090D592EEC488DD9D9173D0F`. The diagnostic has SHA-256 `9BACBE34C7C07EC0A31646793A3C3AB8D767D7CDC80572B1718FBF704FFB8700`. Logs, the link probe configuration and rollback are in project backup `GFX13e2-RendererLink-20261130-204520Z`. For manual acceptance, check menu text, translucent panels, the skirmish radar and the disabled command buttons. Restore `mod-rollback/generals.exe.before` after closing the game for local rollback. Revert the DX11 entry points before the shared W3D draw change for source rollback.
 
+The owner accepted the installed Contra DX8 build. Panel transparency, radar and grayscale command icons displayed correctly in the manual check.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
