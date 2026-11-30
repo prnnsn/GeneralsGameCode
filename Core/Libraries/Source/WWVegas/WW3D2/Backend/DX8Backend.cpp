@@ -94,6 +94,16 @@ void Renderer::Shutdown()
     Initialized = false;
 }
 
+bool Renderer::Requires_Screen_UV_Bias()
+{
+    return true;
+}
+
+bool Renderer::Supports_Legacy_Shader_Programs()
+{
+    return true;
+}
+
 bool Renderer::Set_Render_Device(const char * name, int width, int height, int bits,
                                  int windowed, bool resize_window)
 {

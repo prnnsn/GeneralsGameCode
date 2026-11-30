@@ -97,6 +97,8 @@ public:
     // Initialized in WW3D::Init and shut down in WW3D::Shutdown.
     static bool Init(void * window, bool lite);
     static void Shutdown();
+    static bool Requires_Screen_UV_Bias();
+    static bool Supports_Legacy_Shader_Programs();
 
     static bool Set_Render_Device(const char * name, int width, int height, int bits,
                                   int windowed, bool resize_window);

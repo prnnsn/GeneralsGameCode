@@ -2624,6 +2624,10 @@ W3DShaderManager::W3DShaderManager()
 //=============================================================================
 void W3DShaderManager::init()
 {
+	// This table owns DX8 shader programs and native render targets.
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
+
 	int i,j;
 
 	D3DSURFACE_DESC desc;
