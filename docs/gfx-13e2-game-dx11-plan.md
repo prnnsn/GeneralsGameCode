@@ -19,6 +19,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
 - `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
 - Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge pass uses `Renderer` for back-buffer acquisition, index-buffer setup and draw state. It still depends on native DX8 for render-to-texture probing and typed resource operations. The profiler capture still acquires DX8 back buffers directly. Mesh type registration, decal enqueueing and World Builder mesh-lighting overrides still use the native mesh renderer. Inspect those dependencies before enabling a game or editor selection.
+- The water reflection and projector passes use `Renderer` for offscreen target bindings. Water shader creation and texture sampling, the projected-shadow surface copy, and profiler capture target management still use DX8 operations.
 
 The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
 
@@ -92,6 +93,18 @@ For in-game acceptance, enable shadows and check building and unit geometry and 
 The installed Contra Invasion executable passed windowed startup and shutdown. Its SHA-256 is `5B5357279AC7F3AAE6A2834B7E51539B57DC9DE145026D11706C1C55B3F8F309`. To roll back the mod installation, close the game and restore `mod-rollback/generals.exe.before` from the backup as `generals.exe`.
 
 The owner accepted this Contra Invasion build after the requested checks of buildings, the F-16 XL and shadows during camera movement and after loading another skirmish.
+
+### Offscreen targets for shadows and water
+
+Both games create the projected-shadow texture through `Renderer`. The projector and shader-water reflection pass use the same renderer methods to bind a render-target texture and restore the main framebuffer. The DX8 adapter retains display-format selection when the format is unspecified, the shadow allocation fallback, default and explicit depth-buffer binding, and the original points at which the passes restore the framebuffer. The game still uses the existing W3D texture objects and DX8 implementations. Game data and file formats are unchanged.
+
+Win32 Release builds succeeded for both games and both World Builders. CTest passed 588 cases. Three strict headless replays ended at the reference markers without CRC mismatches. Generals, Zero Hour and Contra Invasion opened and closed normally. Both World Builders opened Tournament Desert without changing the test maps. The Generals editor repeated the known exit failure `0xC0000374`.
+
+The original Generals test copy includes both shader files required by `WaterType = 2`. With that setting in a temporary loose INI, the candidate displayed the animated menu scene and exited normally after a 45-second run. The launcher removed the test override afterwards. The stock Zero Hour and Contra Invasion asset sets checked locally lack those two shaders. Contra uses `WaterType = 0`. Shader-water reflection in a stock Generals skirmish and direct visual coverage of the generated projection texture remain NOT TESTED.
+
+For in-game acceptance in Contra, check a shoreline and the shadows of units or buildings in a skirmish with shadow decals enabled. Return from Alt+Tab and load another map. Check that water, shadows and the HUD draw normally after each transition. Build, replay, executable and deployment evidence is in project backup `GFX13e2-RenderTargets-20261130-230000Z`. Close the game and restore `mod-rollback/generals.exe.before` as `generals.exe` to roll back the local installation.
+
+The installed Contra build opened and closed in windowed mode. Its SHA-256 is `624407AE84978E49F63EB4BBB27F41A5308761BB12235D62B9B5E44F0110AD57`.
 
 ### Experimental game build
 

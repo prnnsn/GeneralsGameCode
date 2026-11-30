@@ -38,6 +38,7 @@ class Vector3;
 class ShaderClass;
 class TextureBaseClass;
 class TextureClass;
+class ZTextureClass;
 class SurfaceClass;
 class VertexMaterialClass;
 class VertexBufferClass;
@@ -167,6 +168,13 @@ public:
                                         unsigned * pitch, unsigned capacity);
     static bool Unmap_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned char ** data,
                                       unsigned * pitch, unsigned mip_count);
+
+    // The caller owns one reference. An unknown format uses the display format.
+    static TextureClass * Create_Render_Target_Texture(int width, int height,
+                                                       WW3DFormat format = WW3D_FORMAT_UNKNOWN);
+    // The color target is required. Null depth uses the default depth buffer.
+    static void Set_Render_Target_Texture(TextureClass * color, ZTextureClass * depth = nullptr);
+    static void Restore_Default_Render_Target();
 
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);

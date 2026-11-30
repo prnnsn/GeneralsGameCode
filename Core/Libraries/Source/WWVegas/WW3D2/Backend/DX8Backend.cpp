@@ -437,6 +437,21 @@ DX8SurfaceRef Acquire_Native_Mip_Surface(const TextureClass & texture, unsigned 
 }
 }
 
+TextureClass * Renderer::Create_Render_Target_Texture(int width, int height, WW3DFormat format)
+{
+    return DX8Wrapper::Create_Render_Target(width, height, format);
+}
+
+void Renderer::Set_Render_Target_Texture(TextureClass * color, ZTextureClass * depth)
+{
+    DX8Wrapper::Set_Render_Target_With_Z(color, depth);
+}
+
+void Renderer::Restore_Default_Render_Target()
+{
+    DX8Wrapper::Set_Render_Target(static_cast<IDirect3DSurface8 *>(nullptr));
+}
+
 SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip)
 {
     const auto surface = Acquire_Native_Mip_Surface(texture, mip);
