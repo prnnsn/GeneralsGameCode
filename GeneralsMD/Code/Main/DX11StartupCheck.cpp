@@ -4,14 +4,17 @@
 #include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
+#include "WW3D2/Backend/DX11TextureLoadDevice.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/ddsfile.h"
+#include "WW3D2/missingtexture.h"
 #include "WW3D2/render2d.h"
 #include "WW3D2/texture.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 using Microsoft::WRL::ComPtr;
 
@@ -237,41 +240,60 @@ static HRESULT VerifyPackedMips(ID3D11Device &device, ID3D11DeviceContext &conte
     return S_OK;
 }
 
+static bool HasMissingTexture(const TextureClass &texture)
+{
+    return texture.Is_Initialized() && texture.Get_Width() == MissingTexture::Width &&
+           texture.Get_Height() == MissingTexture::Height && texture.Get_Texture_Format() == WW3D_FORMAT_A8R8G8B8 &&
+           texture.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) && !texture.Peek_D3D_Base_Texture();
+}
+
 static HRESULT CheckStockDDS(ID3D11Device &device, ID3D11DeviceContext &context, const char *path)
 {
-    const DDSFileClass file(path, 0);
-    if (!file.Is_Available())
-        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    DX11Textures::LoadDevice loader(device);
+    TextureClass texture(path, path);
+    TextureLoadTaskClass task(loader);
+    task.Init(&texture, TextureLoadTaskClass::TASK_LOAD, TextureLoadTaskClass::PRIORITY_HIGH);
+    if (!task.Begin_Load())
+    {
+        task.Apply_Missing_Texture();
+        if (!HasMissingTexture(texture))
+            return E_UNEXPECTED;
+        std::puts("Missing DDS published the DX11 fallback texture");
+        return GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES ? HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) : E_FAIL;
+    }
 
-    const RenderTextures::Texture2DDesc desc = {
-        file.Get_Width(0), file.Get_Height(0), file.Get_Mip_Level_Count(), file.Get_Format()
-    };
+    bool decoded = false;
+    std::thread worker([&] { decoded = task.Load(); });
+    worker.join();
+    task.End_Load();
+    if (!decoded || !texture.Is_Initialized() || task.Get_State() != TextureLoadTaskClass::STATE_LOAD_COMPLETE)
+        return E_FAIL;
+
+    const RenderTextures::Texture2DDesc desc = {task.Get_Width(), task.Get_Height(), task.Get_Mip_Level_Count(), task.Get_Format()};
+    const DDSFileClass file(path, task.Get_Reduction());
     RenderTextures::PackedDDSData packed;
     if (file.Try_Read_Packed_2D(desc.format, desc.width, desc.height, desc.mip_levels, packed) !=
         DDSFileClass::PackedLoadResult::Loaded)
         return E_INVALIDARG;
 
-    DX11Textures::StagedTexture2D staged;
-    HRESULT result = staged.Allocate(desc.width, desc.height, desc.format, desc.mip_levels);
+    const HRESULT result = VerifyPackedMips(device, context, texture, packed, desc);
     if (FAILED(result))
         return result;
+    std::printf("Stock W3D DDS %s (%ux%u, %u mips) matched GPU readback byte for byte after a W3D load task\n",
+                path, desc.width, desc.height, desc.mip_levels);
 
-    unsigned char *data[D3D11_REQ_MIP_LEVELS] = {};
-    unsigned pitches[D3D11_REQ_MIP_LEVELS] = {};
-    if (staged.Map(data, pitches, D3D11_REQ_MIP_LEVELS) != desc.mip_levels || !packed.CanCopyTo(data, pitches))
+    TextureClass unreadable(path, path);
+    TextureLoadTaskClass failed(loader);
+    failed.Init(&unreadable, TextureLoadTaskClass::TASK_LOAD, TextureLoadTaskClass::PRIORITY_HIGH);
+    if (!failed.Begin_Load())
         return E_FAIL;
-    packed.CopyTo(data, pitches);
-    if (!staged.Unmap(data, pitches, desc.mip_levels))
+    unreadable.Set_Full_Path("w3d-diagnostics-unavailable-after-begin.dds");
+    const bool unexpectedDecode = failed.Load();
+    failed.End_Load();
+    if (unexpectedDecode || !HasMissingTexture(unreadable))
         return E_FAIL;
-
-    TextureClass texture(1, 1, MIP_LEVELS_ALL);
-    result = DX11Textures::PublishW3DTexture2D(device, staged, texture);
-    if (SUCCEEDED(result))
-        result = VerifyPackedMips(device, context, texture, packed, desc);
-    if (SUCCEEDED(result))
-        std::printf("Stock W3D DDS %s (%ux%u, %u mips) matched GPU readback byte for byte\n",
-                    path, desc.width, desc.height, desc.mip_levels);
-    return result;
+    std::puts("W3D decode failure after staging published the DX11 fallback texture");
+    return S_OK;
 }
 
 int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *legacyDDS)

@@ -70,6 +70,7 @@ if(RTS_BUILD_DX11_STARTUP_CHECK)
         "${ww3d}/Backend/DX11StreamingBuffer.cpp"
         "${ww3d}/Backend/DX11SwapChain.cpp"
         "${ww3d}/Backend/DX11Texture2D.cpp"
+        "${ww3d}/Backend/DX11TextureLoadDevice.cpp"
         "${ww3d}/Backend/DX11W3DTexture.cpp"
     )
     target_compile_definitions(z_generals PRIVATE RTS_DX11_STARTUP_CHECK)
