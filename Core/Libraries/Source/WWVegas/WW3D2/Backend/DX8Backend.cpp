@@ -418,6 +418,12 @@ static DWORD To_D3D_Texture_Filter(Renderer::TextureFilter filter)
     return D3DTEXF_POINT;
 }
 
+bool Renderer::Supports_Texture_2D_Format(WW3DFormat format)
+{
+    return format > WW3D_FORMAT_UNKNOWN && format < WW3D_FORMAT_COUNT &&
+           DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format);
+}
+
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()
 {
     const DWORD caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().TextureFilterCaps;
