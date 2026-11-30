@@ -265,6 +265,8 @@ The tested source was `d073baa66867b4ea984275b9c37bffc0aa90b28b`, dependent on `
 
 Both games and both editors built in Win32 Release. CTest passed 588 cases. Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra DX8 executable passed windowed startup and shutdown. The installed Contra EXE has SHA-256 `C5D84FF1E67426BEE46AB3C423DB37871786ED68D726DEC69DC6EC422803ABFB`. Check fullscreen resolution changes, menu click targets and text alignment, then load one skirmish and inspect the HUD. Logs and the prior mod executable are in project backup `GFX13e2-RendererLifecycle-20261130-203902Z`. Close the game and restore `mod-rollback/generals.exe.before` for local rollback. Revert the DX11 lifecycle commit before the W3D capability commit for source rollback.
 
+The owner accepted the installed Contra DX8 build. Menu hit targets, text and icons remained aligned after a fullscreen resolution change.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
