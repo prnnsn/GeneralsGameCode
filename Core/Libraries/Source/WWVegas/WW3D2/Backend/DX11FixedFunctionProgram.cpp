@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11FixedFunctionProgram.h"
+#include "WW3D2/Backend/DX11InputLayout.h"
 
 #include <utility>
 
 namespace DX11FixedFunction
 {
 using Microsoft::WRL::ComPtr;
+
+static bool MatchesContext(ID3D11DeviceChild &resource, ID3D11DeviceContext &context)
+{
+    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        return false;
+    ComPtr<ID3D11Device> owner;
+    ComPtr<ID3D11Device> contextDevice;
+    resource.GetDevice(owner.GetAddressOf());
+    context.GetDevice(contextDevice.GetAddressOf());
+    return owner.Get() == contextDevice.Get();
+}
 
 HRESULT Compile(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode,
                 ComPtr<ID3DBlob> &diagnostics)
@@ -48,18 +60,45 @@ HRESULT TextureStageProgram::Create(ID3D11Device &device, ComPtr<ID3DBlob> &diag
     return S_OK;
 }
 
+HRESULT ClipSpace2DProgram::Create(ID3D11Device &device, ComPtr<ID3DBlob> &diagnostics)
+{
+    ComPtr<ID3DBlob> code;
+    HRESULT result = Compile("TransformClipSpace2D", "vs_5_0", code, diagnostics);
+    if (FAILED(result))
+        return result;
+    const void *bytecode = code->GetBufferPointer();
+    const auto bytes = code->GetBufferSize();
+
+    ComPtr<ID3D11VertexShader> nextShader;
+    result = device.CreateVertexShader(bytecode, bytes, nullptr, nextShader.GetAddressOf());
+    if (FAILED(result))
+        return result;
+    ComPtr<ID3D11InputLayout> nextLayout;
+    result = DX11Input::CreatePositionDiffuseUVLayout(device, ClipSpace2DLayout, bytecode, bytes, nextLayout);
+    if (FAILED(result))
+        return result;
+
+    shader = std::move(nextShader);
+    layout = std::move(nextLayout);
+    return S_OK;
+}
+
+HRESULT ClipSpace2DProgram::Bind(ID3D11DeviceContext &context) const
+{
+    if (!shader || !layout)
+        return E_UNEXPECTED;
+    if (!MatchesContext(*shader.Get(), context))
+        return E_INVALIDARG;
+    context.IASetInputLayout(layout.Get());
+    context.VSSetShader(shader.Get(), nullptr, 0);
+    return S_OK;
+}
+
 HRESULT TextureStageProgram::Bind(ID3D11DeviceContext &context, const TextureStageConstants &stages) const
 {
     if (!shader || !constants)
         return E_UNEXPECTED;
-    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
-        return E_INVALIDARG;
-
-    ComPtr<ID3D11Device> owner;
-    ComPtr<ID3D11Device> contextDevice;
-    shader->GetDevice(owner.GetAddressOf());
-    context.GetDevice(contextDevice.GetAddressOf());
-    if (owner.Get() != contextDevice.Get())
+    if (!MatchesContext(*shader.Get(), context))
         return E_INVALIDARG;
 
     context.UpdateSubresource(constants.Get(), 0, nullptr, &stages, 0, 0);

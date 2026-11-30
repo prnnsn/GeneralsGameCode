@@ -810,6 +810,86 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     return true;
 }
 
+bool VerifyClipSpaceTextured2D(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                               const Pipeline &pipeline)
+{
+    using namespace DX11FixedFunction;
+    constexpr ClipSpace2DVertex vertices[] = {
+        {{-1.0f, -1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}},
+        {{-1.0f,  1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}},
+        {{ 1.0f, -1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}}
+    };
+    constexpr std::uint16_t indices[] = {0, 1, 2};
+    const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
+                                   3, sizeof(vertices[0]), IndexFormat::Absent, ClipSpace2DLayout};
+    const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
+                                  3, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    DX11Buffers::StreamingBuffer vb;
+    DX11Buffers::StreamingBuffer ib;
+    if (!Check(vb.Create(device, vertexDesc), "Create clip-space vertex stream") ||
+        !Check(ib.Create(device, indexDesc), "Create clip-space index stream") ||
+        !Check(vb.Restart(context, 3, vertices, sizeof(vertices)), "Upload clip-space vertices") ||
+        !Check(ib.Restart(context, 3, indices, sizeof(indices)), "Upload clip-space indices"))
+        return false;
+
+    constexpr unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
+    const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
+    DX11Textures::SampledTexture2D texture;
+    ClipSpace2DProgram vertexProgram;
+    TextureStageProgram textureProgram;
+    ComPtr<ID3DBlob> diagnostics;
+    const auto reportShader = [&](HRESULT result, const char *operation) {
+        if (diagnostics)
+            std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
+        return Check(result, operation);
+    };
+    if (!Check(texture.Create(device, {2, 1, 1, WW3D_FORMAT_A8R8G8B8}, &source, 1), "Create 2D fixture texture") ||
+        !reportShader(vertexProgram.Create(device, diagnostics), "Create clip-space 2D program") ||
+        !reportShader(textureProgram.Create(device, diagnostics), "Create 2D texture stage program"))
+        return false;
+
+    ComPtr<ID3D11RasterizerState> rasterizer;
+    ComPtr<ID3D11BlendState> blend;
+    ComPtr<ID3D11SamplerState> point;
+    if (!Check(states.Get(Renderer::Cull::None, rasterizer), "Create clip-space rasterizer") ||
+        !Check(states.Get(DX11States::Blend{}, blend), "Create clip-space blend state") ||
+        !Check(states.Get(DX11States::Sampler{}, point), "Create clip-space point sampler") ||
+        !Check(vertexProgram.Bind(context), "Bind clip-space vertex program") ||
+        !Check(textureProgram.Bind(context, {PrimaryColor::Scale, DetailColor::Keep, DetailAlpha::Keep,
+                                            AlphaTest::Disabled}), "Bind clip-space texture stages"))
+        return false;
+
+    auto *view = texture.View();
+    auto *sampler = point.Get();
+    context.RSSetState(rasterizer.Get());
+    context.OMSetBlendState(blend.Get(), nullptr, 0xffffffffu);
+    context.PSSetShaderResources(0, 1, &view);
+    context.PSSetSamplers(0, 1, &sampler);
+    BindClearedTarget(context, pipeline);
+    const UploadedGeometry geometry = {vb.Get(), ib.Get(), vb.WrittenElements(), ib.WrittenElements(),
+                                        sizeof(vertices[0])};
+    const bool submitted = Submit(context, geometry, {0, 0});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    view = nullptr;
+    sampler = nullptr;
+    context.PSSetShaderResources(0, 1, &view);
+    context.PSSetSamplers(0, 1, &sampler);
+    ID3D11Buffer *constants = nullptr;
+    context.PSSetConstantBuffers(1, 1, &constants);
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+    context.RSSetState(pipeline.rasterizer.Get());
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+
+    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                                    {{10, 22, {255, 21, 0, 48}, 1}, {25, 7, ClearPixel}},
+                                    "W3D 2D clip-space texture"))
+        return false;
+    std::puts("W3D 2D clip-space texture, streaming buffers and vertex alpha verified");
+    return true;
+}
+
 bool VerifyTerrainShaders(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
                           const Pipeline &pipeline, VertexLayout layout, const UploadedGeometry &geometry)
 {
@@ -1446,6 +1526,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyFog(context, pipeline, immutable) &&
                         VerifyLighting(context, pipeline, lit, immutable) &&
                         VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
+                        VerifyClipSpaceTextured2D(device, context, states, pipeline) &&
                         VerifyTerrainShaders(device, context, states, pipeline, layout, immutable) &&
                         VerifyShorelineBlend(device, context, states, pipeline, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&

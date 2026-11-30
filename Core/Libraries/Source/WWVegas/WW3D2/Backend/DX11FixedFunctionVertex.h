@@ -199,6 +199,16 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
 {
     return TransformVertex(position, diffuse, uv, detailUV, float3(0, 0, 0), true);
 }
+VertexOutput TransformClipSpace2D(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
+{
+    VertexOutput result;
+    result.position = float4(position, 1.0);
+    result.diffuse = diffuse.bgra;
+    result.uv = float3(uv, 1.0);
+    result.detailUV = float3(0.0, 0.0, 1.0);
+    result.fog = 1.0;
+    return result;
+}
 cbuffer ScreenSpace : register(b4)
 {
     float2 viewportTopLeft;

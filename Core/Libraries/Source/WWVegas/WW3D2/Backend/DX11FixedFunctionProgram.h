@@ -2,7 +2,9 @@
 #pragma once
 
 #include "WW3D2/Backend/DX11FixedFunctionVertex.h"
+#include "WW3D2/RenderBuffer.h"
 
+#include <cstddef>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -11,6 +13,31 @@ namespace DX11FixedFunction
 {
 HRESULT Compile(const char *entry, const char *profile, Microsoft::WRL::ComPtr<ID3DBlob> &bytecode,
                 Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics);
+
+struct ClipSpace2DVertex
+{
+    float position[3];
+    std::uint32_t color;
+    float uv[2];
+};
+static_assert(sizeof(ClipSpace2DVertex) == 24);
+
+inline constexpr RenderBuffers::VertexLayout ClipSpace2DLayout = {sizeof(ClipSpace2DVertex), 3, {
+    {RenderBuffers::Semantic::Position, 0, RenderBuffers::ElementType::Float3, offsetof(ClipSpace2DVertex, position)},
+    {RenderBuffers::Semantic::Diffuse, 0, RenderBuffers::ElementType::PackedArgb8, offsetof(ClipSpace2DVertex, color)},
+    {RenderBuffers::Semantic::TexCoord, 0, RenderBuffers::ElementType::Float2, offsetof(ClipSpace2DVertex, uv)}
+}};
+
+class ClipSpace2DProgram
+{
+public:
+    HRESULT Create(ID3D11Device &device, Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics);
+    HRESULT Bind(ID3D11DeviceContext &context) const;
+
+private:
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> shader;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
+};
 
 // Pixel program for the translated legacy texture stages. Vertex layout,
 // sampler selection and resource binding are supplied by the draw pass.
