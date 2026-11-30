@@ -106,6 +106,8 @@ For in-game acceptance in Contra, check a shoreline and the shadows of units or 
 
 The installed Contra build opened and closed in windowed mode. Its SHA-256 is `624407AE84978E49F63EB4BBB27F41A5308761BB12235D62B9B5E44F0110AD57`.
 
+The owner accepted the installed Contra build after the shoreline, shadow, fullscreen Alt+Tab and map reload checks. This is acceptance of the default Contra water mode. The separate shader-water and generated shadow-texture coverage above still applies.
+
 ### Experimental game build
 
 The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. Address direct DX8 resource ownership, frame capture and draw state before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
