@@ -33,6 +33,7 @@ public:
     ID3D11ShaderResourceView *View() const { return view.Get(); }
 
 private:
+    friend class StagedTexture2D;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
 };
 
@@ -48,7 +49,7 @@ public:
     HRESULT Allocate(unsigned width, unsigned height, WW3DFormat format, unsigned levels);
     unsigned Map(unsigned char **data, unsigned *pitch, unsigned capacity);
     bool Unmap(unsigned char **data, unsigned *pitch, unsigned count);
-    HRESULT Publish(ID3D11Device &device, SampledTexture2D &output);
+    HRESULT Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output);
 
 private:
     RenderTextures::Texture2DDesc desc = {};

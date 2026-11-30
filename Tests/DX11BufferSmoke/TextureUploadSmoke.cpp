@@ -189,7 +189,7 @@ bool VerifyDynamicTexture(ID3D11Device &device, ID3D11DeviceContext &context)
 bool VerifyStagedTexture(ID3D11Device &device, ID3D11DeviceContext &context, const std::array<Image, 4> &images)
 {
     DX11Textures::StagedTexture2D staging;
-    DX11Textures::SampledTexture2D texture;
+    RenderTextures::ResidentTexture texture;
     unsigned char *data[4] = {};
     unsigned pitch[4] = {};
     if (staging.Allocate(13, 9, WW3D_FORMAT_P8, 0) != E_INVALIDARG ||
@@ -217,13 +217,17 @@ bool VerifyStagedTexture(ID3D11Device &device, ID3D11DeviceContext &context, con
     for (unsigned level = 0; level < images.size(); ++level)
         if (data[level] || pitch[level])
             return false;
-    if (!Check(staging.Publish(device, texture), "Publish staged mips") ||
-        !texture.View() || staging.Publish(device, texture) != E_UNEXPECTED)
+    if (!Check(staging.Publish(device, texture), "Publish staged mips"))
+        return false;
+    auto *view = static_cast<ID3D11ShaderResourceView *>(texture.Borrow(RenderTextures::TextureBackend::DX11));
+    if (!view || texture.Borrow(RenderTextures::TextureBackend::DX8) ||
+        staging.Publish(device, texture) != E_UNEXPECTED ||
+        texture.Borrow(RenderTextures::TextureBackend::DX11) != view)
         return false;
 
     ComPtr<ID3D11Resource> resource;
     ComPtr<ID3D11Texture2D> nativeTexture;
-    texture.View()->GetResource(resource.GetAddressOf());
+    view->GetResource(resource.GetAddressOf());
     if (!resource || !Check(resource.As(&nativeTexture), "Get published texture") ||
         !VerifyTexture(device, context, *nativeTexture.Get(), images, "Published staged texture"))
         return false;

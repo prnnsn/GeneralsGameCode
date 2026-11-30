@@ -193,7 +193,12 @@ bool StagedTexture2D::Unmap(unsigned char **data, unsigned *pitch, unsigned coun
     return true;
 }
 
-HRESULT StagedTexture2D::Publish(ID3D11Device &device, SampledTexture2D &output)
+static void ReleaseDX11TextureView(void *native)
+{
+    static_cast<ID3D11ShaderResourceView *>(native)->Release();
+}
+
+HRESULT StagedTexture2D::Publish(ID3D11Device &device, RenderTextures::ResidentTexture &output)
 {
     if (state != State::Ready)
         return E_UNEXPECTED;
@@ -204,9 +209,12 @@ HRESULT StagedTexture2D::Publish(ID3D11Device &device, SampledTexture2D &output)
         sources[level] = {pixels.get() + mip.offset, mip.layout.row_bytes,
                           mip.layout.row_bytes * mip.layout.row_count};
     }
-    const HRESULT result = output.Create(device, desc, sources.data(), desc.mip_levels);
+    SampledTexture2D texture;
+    const HRESULT result = texture.Create(device, desc, sources.data(), desc.mip_levels);
     if (SUCCEEDED(result))
     {
+        output = RenderTextures::ResidentTexture(RenderTextures::TextureBackend::DX11, texture.view.Detach(),
+                                                 ReleaseDX11TextureView);
         pixels.reset();
         state = State::Empty;
     }
