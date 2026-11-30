@@ -18,7 +18,7 @@ Backend selection is opt-in at startup for the first game build. Prefer retainin
 
 - Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
 - `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
-- Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge pass uses `Renderer` for back-buffer acquisition, index-buffer setup and draw state. It still depends on native DX8 for render-to-texture probing and typed resource operations. The profiler capture still acquires DX8 back buffers directly, and `WW3D` still calls the DX8 mesh renderer. Inspect those dependencies before enabling a game or editor selection.
+- Video texture queries, texture bit depth, MSAA, full-frame captures and scene polygon modes now use `Renderer`. The smudge pass uses `Renderer` for back-buffer acquisition, index-buffer setup and draw state. It still depends on native DX8 for render-to-texture probing and typed resource operations. The profiler capture still acquires DX8 back buffers directly. Mesh type registration, decal enqueueing and World Builder mesh-lighting overrides still use the native mesh renderer. Inspect those dependencies before enabling a game or editor selection.
 
 The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
 
@@ -78,6 +78,18 @@ A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functi
 Win32 Release builds of both games and both editors succeeded, CTest passed 588 cases, and three strict replays passed without CRC mismatches. The installed DX8 candidate, SHA-256 `CA59A82278486A52B20A81CC875198ADD3649192C3CD2163017AE8F720183B98`, opened and closed Contra Invasion in windowed mode. In a skirmish, verify the distortion behind an F-16 XL in flight with Heat Effects enabled. Repeat after Alt+Tab and loading a second map to exercise resource recreation. Use USA - Air Force and build the Levitation pad after the Supply Center. Logs, executable hashes and the previously accepted executable for rollback are in project backup `GFX13e2-Smudge-20261130-162826Z`.
 
 Stock Generals and Zero Hour launched and closed normally. Both World Builders displayed Tournament Desert and the test map hashes matched after closing. The Generals editor repeated the known `0xC0000374` failure on exit. The owner accepted the installed Contra Invasion build after the requested heat distortion checks.
+
+### Mesh pass and cache operations
+
+Both games use `Renderer` for mesh camera selection, flushing pending submissions, clearing deferred deletions and invalidating the mesh cache. The calls remain at their original points relative to opaque and translucent rendering, sorted geometry, water and projected shadows. The DX8 backend forwards the calls to the existing mesh renderer. The shared editor render path receives the same change through `WW3D`. There are no changes to game data or formats.
+
+Win32 Release builds succeeded for both games and both World Builders. CTest passed 588 cases. Three strict headless replays completed at their reference markers without CRC mismatches. The short mixed LAN replay on the normalized data setup displayed buildings, a moving unit and projected shadows on both the accepted and new builds. Both reached identical score tables and exited with code 0 after selecting Exit. The unattended run had timed out because it did not dismiss the score screen.
+
+Generals, Zero Hour and Contra Invasion opened responsive windows and closed normally. Both World Builders opened Tournament Desert. The map hashes were unchanged. World Builder Generals repeated the established exit failure `0xC0000374` and the Zero Hour editor exited normally.
+
+For in-game acceptance, enable shadows and check building and unit geometry and shadows while moving, rotating and zooming the camera. Start another skirmish and check for missing meshes, lingering shadows or delayed draws. No frame times were measured. Win32 Release artifacts, source hashes and run logs are in project backup `GFX13e2-MeshPass-20261130-175805Z`.
+
+The installed Contra Invasion executable passed windowed startup and shutdown. Its SHA-256 is `5B5357279AC7F3AAE6A2834B7E51539B57DC9DE145026D11706C1C55B3F8F309`. To roll back the mod installation, close the game and restore `mod-rollback/generals.exe.before` from the backup as `generals.exe`.
 
 ### Experimental game build
 

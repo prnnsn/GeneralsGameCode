@@ -28,6 +28,7 @@
 // Forward declarations keep this header includable without pulling in the full
 // WW3D2 header graph. All W3D classes below are passed by pointer or reference.
 
+class CameraClass;
 class LightClass;
 class LightEnvironmentClass;
 class Matrix3D;
@@ -135,6 +136,12 @@ public:
                       float dest_alpha = 0.0f, float z = 1.0f, unsigned int stencil = 0);
     static void Set_Viewport(const RenderViewport & viewport);
     static void Invalidate_Cached_Render_States();
+
+    // The camera is borrowed for the mesh submissions in the current pass.
+    static void Set_Mesh_Camera(CameraClass & camera);
+    static void Flush_Meshes();
+    static void Clear_Pending_Mesh_Deletes();
+    static void Invalidate_Mesh_Cache();
 
     // Existing W3D material and indexed triangle submission semantics.
     // Buffer allocation/binding and texture sampler policy remain separate.

@@ -31,6 +31,7 @@
 #include "WW3D2/Backend/DX8TextureMipWrite.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/RenderTexture.h"
+#include "WW3D2/dx8renderer.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/formconv.h"
 #include "WW3D2/surfaceclass.h"
@@ -308,6 +309,26 @@ void Renderer::Set_Viewport(const RenderViewport & viewport)
 void Renderer::Invalidate_Cached_Render_States()
 {
     DX8Wrapper::Invalidate_Cached_Render_States();
+}
+
+void Renderer::Set_Mesh_Camera(CameraClass & camera)
+{
+    TheDX8MeshRenderer.Set_Camera(&camera);
+}
+
+void Renderer::Flush_Meshes()
+{
+    TheDX8MeshRenderer.Flush();
+}
+
+void Renderer::Clear_Pending_Mesh_Deletes()
+{
+    TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
+}
+
+void Renderer::Invalidate_Mesh_Cache()
+{
+    TheDX8MeshRenderer.Invalidate();
 }
 
 void Renderer::Set_Shader(const ShaderClass & shader)

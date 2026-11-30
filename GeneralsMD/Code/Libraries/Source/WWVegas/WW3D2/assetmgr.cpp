@@ -68,7 +68,7 @@
 #include "WWDebug/wwmemlog.h"
 #include "dazzle.h"
 #include "dx8wrapper.h"
-#include "dx8renderer.h"
+#include "WW3D2/Renderer.h"
 #include "metalmap.h"
 #include "w3dexclusionlist.h"
 #include <WWLib/INI.h>
@@ -400,7 +400,7 @@ void WW3DAssetManager::Release_Unused_Assets()
 void WW3DAssetManager::Free_Assets_With_Exclusion_List(const DynamicVectorClass<StringClass> & exclusion_names)
 {
 	// Reset the dx8 mesh renderer
-	TheDX8MeshRenderer.Invalidate();
+	Renderer::Invalidate_Mesh_Cache();
 
 	// Build an exclusion list object that will do the real filtering work for us
 	W3DExclusionListClass exclusion_list(exclusion_names);

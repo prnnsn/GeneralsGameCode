@@ -44,6 +44,7 @@
 #include "dx8polygonrenderer.h"
 #include "camera.h"
 #include "dx8renderer.h"
+#include "WW3D2/Renderer.h"
 #include "WWLib/hashtemplate.h"
 #include <Utility/bit_adapter.h>
 
@@ -297,7 +298,7 @@ void MeshModelClass::Enable_Alternate_Material_Description(bool onoff)
 				modify_for_overbright();
 
 			// TODO: Invalidate just this meshes DX8 data!!!
-			TheDX8MeshRenderer.Invalidate();
+			Renderer::Invalidate_Mesh_Cache();
 		}
 	} else {
 		if (CurMatDesc != DefMatDesc) {
@@ -310,7 +311,7 @@ void MeshModelClass::Enable_Alternate_Material_Description(bool onoff)
 				modify_for_overbright();
 
 			// TODO: Invalidate this meshes DX8 data!!!
-			TheDX8MeshRenderer.Invalidate();
+			Renderer::Invalidate_Mesh_Cache();
 		}
 	}
 }
