@@ -291,6 +291,16 @@ The installed Contra DX8 executable has SHA-256 `1AF7967B3CCA73028A3FE903EA9341A
 
 The owner accepted the installed Contra DX8 build. F12 saved JPEG and Ctrl+F12 saved PNG. Both screenshots showed the map and HUD with the expected colors, orientation and dimensions.
 
+### Windowed DX11 display modes
+
+`RenderDeviceDescClass` contains presentation data shared by the games and W3DView. DX8 keeps the adapter caps and identifier inside its enumeration and preserves the existing mode order, duplicate filtering and validity checks. The options menu applies the same width and bit-depth filters. The DX11 renderer snapshots the window's monitor modes with `EnumDisplaySettingsW` during initialization. Hardware and WARP share that list of distinct 32-bit resolutions because both present to the desktop in a window. An unspecified selection uses hardware on initial creation and preserves the current driver after creation. Switching drivers and fullscreen remain unsupported in this DX11 implementation. The slice changes no game data or persistent settings formats. [Windows display mode API](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaysettingsw)
+
+The tested source was `1eddec9b941881e412de094279f2c05b8fff077a`, dependent on `5de4490fc153c31725829e2797eb16d80f47e747`. The standalone DX11 renderer smoke passed with `--failures` and `--warp --failures`. Each run enumerated 26 distinct resolutions on this monitor before creating a device. The runs checked profile metadata, first frame, rejection of fullscreen and driver cycling, window resize and rollback, minimize/restore and restart. Smoke EXE SHA-256 is `E2869C5440670B28DBB5CC2905A59576E88539FE621788AF7F3CBF0D2751142A`. The separate Zero Hour diagnostic passed all seven startup cases and all six stock DDS cases. The exclusive game link probe went from 108 to 103 unresolved decorated `Renderer` symbols. This includes explicit rejection entry points for driver cycling and fullscreen toggling. The normal Zero Hour executable still uses DX8.
+
+Both games, both World Builders and both W3DView variants built in Win32 Release. CTest passed 588 cases. Three strict replays completed at their reference markers with zero CRC mismatches. Generals, Zero Hour and the installed Contra DX8 EXE passed windowed startup and shutdown. W3DView runtime and moving the DX11 window between monitors were not exercised. The installed Contra EXE has SHA-256 `F758878224A372318C6242A372CB597F9F43F10590798576D3E0E7E84B51D453`. Logs and rollback are in project backup `GFX13e2-DisplayModes-20261130-211446Z`.
+
+For manual acceptance, open the fullscreen Contra options menu and verify that the current and usual resolutions are listed once. Apply a smaller supported resolution and confirm it, then reopen `Options` and restore the original resolution. Check that the selected resolution matches the active mode and that the menu responds after each change. For local rollback close the game and restore `mod-rollback/generals.exe.before`. For source rollback revert the DX11 mode commit before the shared descriptor commit.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
