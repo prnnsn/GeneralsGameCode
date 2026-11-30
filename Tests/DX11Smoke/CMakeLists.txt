@@ -7,6 +7,8 @@ endif()
 set(wwvegas "${CMAKE_CURRENT_SOURCE_DIR}/../../Core/Libraries/Source/WWVegas")
 add_executable(gfx_dx11_smoke
     smoke.cpp
+    "${wwvegas}/WW3D2/RenderTexture.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11RenderTargets.cpp"
     "${wwvegas}/WW3D2/Backend/DX11SwapChain.cpp"
 )
 target_compile_features(gfx_dx11_smoke PRIVATE cxx_std_17)

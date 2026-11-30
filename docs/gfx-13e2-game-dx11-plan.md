@@ -49,6 +49,14 @@ In the corrected Win32 Release build, `Options` reopened after confirming 1920×
 
 The owner accepted the corrected Contra Invasion build, SHA-256 `834DED8F2EF701ECF6773276B4D966991304119503E04CB722B1EEE23463B52C`. They confirmed menu clicks after fullscreen and windowed resolution changes, Alt+Tab and map reload. Separate gameplay HUD input cases and resolution changes in the stock games were not reported. This closes the DX8 device-boundary check for this slice.
 
+### DX11 swap-chain targets validation
+
+`DX11Targets::CreateBackBufferTargets` pairs the existing RGBA swap-chain buffer with matching D24S8 depth and a viewport derived from the buffer. It reuses view and depth allocation with the offscreen target path. A failed request preserves the caller's target set. Callers must unbind the targets and release swap-chain buffer references before resizing. The device smoke now exercises this ownership through initialization, resize, minimize and restore, readback, presentation and shutdown. It also verifies that rejecting a non-renderable texture leaves the active targets usable.
+
+Both standalones built in Win32 Release. The device smoke passed all six hardware and WARP runs, including injected failures and fresh startup. The buffer and texture smoke passed on both drivers, covering the existing offscreen targets and resource recovery. DX11 Debug Layer and live-object validation remain BLOCKED because the SDK layer is unavailable. Executable hashes and eight run logs are in project backup `GFX13e2-DX11Targets-20261130-155420Z`.
+
+The next integration decision is the shape of the experimental Zero Hour target. Propose a separate Win32 build variant that selects a single `Renderer` implementation at link time and logs the chosen backend before resource initialization. Keep the default game and editor targets on DX8. Reuse the standalone-tested swap chain and target setup for the first DX11 startup check. Require explicit failure when DX11 initialization fails and verify that shutdown releases all resources acquired before the failure. The current game still contains direct DX8 capabilities, screenshot and typed resource ownership paths, which must be handled before exposing a playable DX11 selection. Review the target shape with GFX Architect before changing the game link contract.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |

@@ -8,6 +8,7 @@
 #include <memory>
 #include <utility>
 
+#include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11SwapChain.h"
 
 template<class T> struct ReleaseCom { void operator()(T* p) const { if (p) p->Release(); } };
@@ -22,13 +23,12 @@ static bool Check(HRESULT hr, const char* operation)
 
 // Test seams deliberately return E_FAIL at specific boundaries; they do not
 // pretend to reproduce an actual driver/device removal error.
-enum class FailurePoint { None, AfterDevice, AfterColorView, BeforeResize, AfterResize, BeforePresent };
+enum class FailurePoint { None, AfterDevice, AfterTargets, BeforeResize, AfterResize, BeforePresent };
 
 struct Smoke
 {
     DX11Presentation::DeviceSwapChain gpu;
-    Com<ID3D11RenderTargetView> rtv;
-    Com<ID3D11DepthStencilView> dsv;
+    DX11Targets::TargetSet targets;
     UINT width = 0, height = 0;
     FailurePoint fail_at = FailurePoint::None;
     bool injected = false;
@@ -42,13 +42,12 @@ struct Smoke
         return true;
     }
 
-    bool HasViews() const { return rtv && dsv && width && height; }
+    bool HasViews() const { return targets.rtv && targets.dsv && width && height; }
 
     ~Smoke()
     {
         if (gpu.context) gpu.context->ClearState();
-        dsv.reset();
-        rtv.reset();
+        targets = {};
         gpu.swap_chain.Reset();
         if (gpu.context) gpu.context->Flush();
         gpu.context.Reset();
@@ -100,34 +99,23 @@ struct Smoke
 
     bool CreateViews(UINT expected_width, UINT expected_height)
     {
-        ID3D11Texture2D* raw = nullptr;
-        if (!Check(gpu.swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "GetBuffer")) return false;
-        Com<ID3D11Texture2D> back(raw);
-        D3D11_TEXTURE2D_DESC bd = {};
-        back->GetDesc(&bd);
-        if (bd.Width != expected_width || bd.Height != expected_height ||
-            bd.Format != DXGI_FORMAT_R8G8B8A8_UNORM || bd.SampleDesc.Count != 1)
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> back;
+        if (!Check(gpu.swap_chain->GetBuffer(0, IID_PPV_ARGS(back.GetAddressOf())), "GetBuffer")) return false;
+        DX11Targets::TargetSet next;
+        if (!Check(DX11Targets::CreateBackBufferTargets(*gpu.device.Get(), *back.Get(), next), "Create back-buffer targets")) return false;
+        D3D11_TEXTURE2D_DESC depth_desc = {};
+        next.depth->GetDesc(&depth_desc);
+        if (next.viewport.Width != expected_width || next.viewport.Height != expected_height ||
+            depth_desc.Width != expected_width || depth_desc.Height != expected_height ||
+            depth_desc.Format != DXGI_FORMAT_D24_UNORM_S8_UINT || depth_desc.SampleDesc.Count != 1)
         {
-            std::fputs("Unexpected swap-chain buffer description\n", stderr);
+            std::fputs("Unexpected back-buffer viewport or depth buffer description\n", stderr);
             return false;
         }
-        ID3D11RenderTargetView* color = nullptr;
-        if (!Check(gpu.device->CreateRenderTargetView(back.get(), nullptr, &color), "CreateRTV")) return false;
-        Com<ID3D11RenderTargetView> next_rtv(color);
-        if (Inject(FailurePoint::AfterColorView, "Injected failure after RTV creation")) return false;
-        D3D11_TEXTURE2D_DESC dd = {};
-        dd.Width = bd.Width; dd.Height = bd.Height;
-        dd.MipLevels = 1; dd.ArraySize = 1;
-        dd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-        dd.SampleDesc.Count = 1; dd.Usage = D3D11_USAGE_DEFAULT;
-        dd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-        ID3D11Texture2D* depth = nullptr;
-        if (!Check(gpu.device->CreateTexture2D(&dd, nullptr, &depth), "Create depth texture")) return false;
-        Com<ID3D11Texture2D> depth_owner(depth);
-        ID3D11DepthStencilView* view = nullptr;
-        if (!Check(gpu.device->CreateDepthStencilView(depth, nullptr, &view), "CreateDSV")) return false;
-        rtv = std::move(next_rtv); dsv.reset(view);
-        width = bd.Width; height = bd.Height;
+        if (Inject(FailurePoint::AfterTargets, "Injected failure after target creation")) return false;
+        targets = std::move(next);
+        width = expected_width;
+        height = expected_height;
         return true;
     }
 
@@ -136,7 +124,7 @@ struct Smoke
         if (!w || !h) return true; // minimized: keep existing resources, no present
         gpu.context->OMSetRenderTargets(0, nullptr, nullptr);
         gpu.context->ClearState();
-        rtv.reset(); dsv.reset();
+        targets = {};
         width = height = 0;
         gpu.context->Flush();
         if (Inject(FailurePoint::BeforeResize, "Injected failure before ResizeBuffers")) return false;
@@ -152,26 +140,21 @@ struct Smoke
     bool DrawAndVerify(bool green = false)
     {
         if (!HasViews()) return false;
-        ID3D11RenderTargetView* target = rtv.get();
-        gpu.context->OMSetRenderTargets(1, &target, dsv.get());
-        D3D11_VIEWPORT vp = {};
-        vp.Width = float(width); vp.Height = float(height); vp.MaxDepth = 1.0f;
-        gpu.context->RSSetViewports(1, &vp);
+        ID3D11RenderTargetView* target = targets.rtv.Get();
+        gpu.context->OMSetRenderTargets(1, &target, targets.dsv.Get());
+        gpu.context->RSSetViewports(1, &targets.viewport);
         const float color[] = {green ? 0.0f : 1.0f, green ? 1.0f : 0.0f, 0, 1};
-        gpu.context->ClearRenderTargetView(rtv.get(), color);
-        gpu.context->ClearDepthStencilView(dsv.get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
-        ID3D11Texture2D* raw = nullptr;
-        if (!Check(gpu.swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "Readback buffer")) return false;
-        Com<ID3D11Texture2D> back(raw);
+        gpu.context->ClearRenderTargetView(target, color);
+        gpu.context->ClearDepthStencilView(targets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
         D3D11_TEXTURE2D_DESC rd = {};
-        back->GetDesc(&rd);
+        targets.color->GetDesc(&rd);
         rd.Usage = D3D11_USAGE_STAGING; rd.BindFlags = 0; rd.MiscFlags = 0;
         rd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* staging = nullptr;
         if (!Check(gpu.device->CreateTexture2D(&rd, nullptr, &staging), "Create readback")) return false;
         Com<ID3D11Texture2D> read(staging);
         gpu.context->OMSetRenderTargets(0, nullptr, nullptr);
-        gpu.context->CopyResource(read.get(), back.get());
+        gpu.context->CopyResource(read.get(), targets.color.Get());
         D3D11_MAPPED_SUBRESOURCE map = {};
         if (!Check(gpu.context->Map(read.get(), 0, D3D11_MAP_READ, 0, &map), "Map readback")) return false;
         const unsigned char expected[] = {static_cast<unsigned char>(green ? 0 : 255),
@@ -234,11 +217,11 @@ static bool MinimizeRestore(HWND window, Smoke& smoke)
 {
     if (!smoke.HasViews()) return false;
     const UINT w = smoke.width, h = smoke.height;
-    const auto* color = smoke.rtv.get();
-    const auto* depth = smoke.dsv.get();
+    const auto* color = smoke.targets.rtv.Get();
+    const auto* depth = smoke.targets.dsv.Get();
     ShowWindow(window,SW_MINIMIZE);
     if (!PumpMessages() || !IsIconic(window) || !smoke.Resize(0,0) ||
-        smoke.width != w || smoke.height != h || smoke.rtv.get() != color || smoke.dsv.get() != depth)
+        smoke.width != w || smoke.height != h || smoke.targets.rtv.Get() != color || smoke.targets.dsv.Get() != depth)
         return false;
     ShowWindow(window,SW_RESTORE);
     if (!PumpMessages() || IsIconic(window))
@@ -268,20 +251,32 @@ static bool VerifyInjectedFailures(HWND window, bool warp, bool debug)
             std::fputs("Repeated creation did not preserve the active swap chain\n", stderr);
             return false;
         }
-        if (!test.DrawAndVerify()) return false;
+        D3D11_TEXTURE2D_DESC desc = {};
+        test.targets.color->GetDesc(&desc);
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        if (!Check(test.gpu.device->CreateTexture2D(&desc, nullptr, texture.GetAddressOf()), "Create non-renderable texture")) return false;
+        const auto* color = test.targets.rtv.Get();
+        const auto* depth = test.targets.dsv.Get();
+        if (DX11Targets::CreateBackBufferTargets(*test.gpu.device.Get(), *texture.Get(), test.targets) != E_INVALIDARG ||
+            test.targets.rtv.Get() != color || test.targets.dsv.Get() != depth || !test.DrawAndVerify())
+        {
+            std::fputs("Invalid back buffer did not preserve the active targets\n", stderr);
+            return false;
+        }
     }
 
-    const FailurePoint points[] = {FailurePoint::AfterDevice, FailurePoint::AfterColorView,
+    const FailurePoint points[] = {FailurePoint::AfterDevice, FailurePoint::AfterTargets,
         FailurePoint::BeforeResize, FailurePoint::AfterResize, FailurePoint::BeforePresent};
     for (FailurePoint point : points)
     {
         {
             Smoke test;
             bool rejected = false;
-            if (point == FailurePoint::AfterDevice || point == FailurePoint::AfterColorView)
+            if (point == FailurePoint::AfterDevice || point == FailurePoint::AfterTargets)
             {
                 test.fail_at = point;
-                rejected = !test.Init(window, warp, debug) && !test.rtv && !test.dsv;
+                rejected = !test.Init(window, warp, debug) && !test.targets.color && !test.targets.depth;
             }
             else
             {
@@ -290,7 +285,7 @@ static bool VerifyInjectedFailures(HWND window, bool warp, bool debug)
                 if (point == FailurePoint::BeforePresent)
                     rejected = !test.DrawAndVerify();
                 else
-                    rejected = !test.Resize(512, 256) && !test.rtv && !test.dsv &&
+                    rejected = !test.Resize(512, 256) && !test.targets.color && !test.targets.depth &&
                                test.width == 0 && test.height == 0 && !test.DrawAndVerify();
             }
             // Unexpected real API failure before the seam must not count as a passed test.

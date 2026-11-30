@@ -20,4 +20,8 @@ struct TargetSet
 HRESULT Create(ID3D11Device &device, const RenderTargets::ColorDesc &color,
                const RenderTargets::DepthDesc &depth, const RenderTargets::Viewport &viewport,
                TargetSet &output);
+
+// Pairs a single-sample RGBA swap-chain buffer with matching D24S8 depth.
+// Release the returned targets before resizing the swap chain.
+HRESULT CreateBackBufferTargets(ID3D11Device &device, ID3D11Texture2D &back_buffer, TargetSet &output);
 }
