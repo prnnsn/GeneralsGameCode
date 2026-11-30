@@ -46,6 +46,7 @@
 #include "WWLib/wwstring.h"
 #include "WWMath/vector3.h"
 #include "texturefilter.h"
+#include "RenderTexture.h"
 
 struct IDirect3DBaseTexture8;
 struct IDirect3DTexture8;
@@ -62,6 +63,7 @@ class VolumeTextureClass;
 
 class TextureBaseClass : public RefCountClass
 {
+	friend class Renderer;
 	friend class TextureLoader;
 	friend class LoaderThreadClass;
 	friend class DX8TextureTrackerClass;  //(gth) so it can call Poke_Texture,
@@ -201,7 +203,9 @@ public:
 protected:
 
 	void Load_Locked_Surface();
-	void Poke_Texture(IDirect3DBaseTexture8* tex) { D3DTexture = tex; }
+	// Consumes the native reference from a legacy creation or recreation call.
+	void Poke_Texture(IDirect3DBaseTexture8* tex);
+	bool Has_Resident_Texture() const;
 
 	bool Initialized;
 
@@ -227,8 +231,7 @@ protected:
 
 private:
 
-	// Direct3D texture object
-	IDirect3DBaseTexture8 *D3DTexture;
+	RenderTextures::ResidentTexture resident;
 
 	// Name
 	StringClass Name;

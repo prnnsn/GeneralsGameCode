@@ -82,7 +82,6 @@ TextureBaseClass::TextureBaseClass
 	bool reducible
 )
 :	MipLevelCount(mip_level_count),
-	D3DTexture(nullptr),
 	Initialized(false),
    Name(""),
 	FullPath(""),
@@ -117,11 +116,7 @@ TextureBaseClass::~TextureBaseClass()
 	delete ThumbnailLoadTask;
 	ThumbnailLoadTask=nullptr;
 
-	if (D3DTexture)
-	{
-		D3DTexture->Release();
-		D3DTexture = nullptr;
-	}
+	resident.Reset();
 
 	DX8TextureManagerClass::Remove(this);
 }
@@ -199,11 +194,7 @@ void TextureBaseClass::Invalidate()
 		return;
 	}
 
-	if (D3DTexture)
-	{
-		D3DTexture->Release();
-		D3DTexture = nullptr;
-	}
+	resident.Reset();
 
 	Initialized=false;
 
@@ -252,7 +243,23 @@ void TextureBaseClass::Invalidate()
 IDirect3DBaseTexture8 * TextureBaseClass::Peek_D3D_Base_Texture() const
 {
 	LastAccessed=WW3D::Get_Sync_Time();
-	return D3DTexture;
+	return static_cast<IDirect3DBaseTexture8 *>(resident.Borrow(RenderTextures::TextureBackend::DX8));
+}
+
+bool TextureBaseClass::Has_Resident_Texture() const
+{
+	LastAccessed=WW3D::Get_Sync_Time();
+	return bool(resident);
+}
+
+static void ReleaseDX8Texture(void *native)
+{
+	static_cast<IDirect3DBaseTexture8 *>(native)->Release();
+}
+
+void TextureBaseClass::Poke_Texture(IDirect3DBaseTexture8 *tex)
+{
+	resident = RenderTextures::ResidentTexture(RenderTextures::TextureBackend::DX8, tex, ReleaseDX8Texture);
 }
 
 //**********************************************************************************************
@@ -265,13 +272,9 @@ void TextureBaseClass::Set_D3D_Base_Texture(IDirect3DBaseTexture8* tex)
 	// reset the access timer whenever someon messes with this pointer.
 	LastAccessed=WW3D::Get_Sync_Time();
 
-	if (D3DTexture != nullptr) {
-		D3DTexture->Release();
-	}
-	D3DTexture = tex;
-	if (D3DTexture != nullptr) {
-		D3DTexture->AddRef();
-	}
+	if (tex)
+		tex->AddRef();
+	Poke_Texture(tex);
 }
 
 
@@ -282,8 +285,7 @@ void TextureBaseClass::Set_D3D_Base_Texture(IDirect3DBaseTexture8* tex)
 void TextureBaseClass::Load_Locked_Surface()
 {
 	WWPROFILE(("TextureClass::Load_Locked_Surface()"));
-	if (D3DTexture) D3DTexture->Release();
-	D3DTexture=nullptr;
+	resident.Reset();
 	TextureLoader::Request_Thumbnail(this);
 	Initialized=false;
 }
@@ -298,7 +300,7 @@ bool TextureBaseClass::Is_Missing_Texture()
 	bool flag = false;
 	IDirect3DBaseTexture8 *missing_texture = MissingTexture::_Get_Missing_Texture();
 
-	if (D3DTexture == missing_texture)
+	if (resident.Borrow(RenderTextures::TextureBackend::DX8) == missing_texture)
 		flag = true;
 
 	if (missing_texture)
@@ -328,13 +330,14 @@ void TextureBaseClass::Set_Texture_Name(const char * name)
 */
 unsigned int TextureBaseClass::Get_Priority()
 {
-	if (!D3DTexture)
+	auto *texture = static_cast<IDirect3DBaseTexture8 *>(resident.Borrow(RenderTextures::TextureBackend::DX8));
+	if (!texture)
 	{
 		WWASSERT_PRINT(0, "Get_Priority: D3DTexture is null!");
 		return 0;
 	}
 
-	return D3DTexture->GetPriority();
+	return texture->GetPriority();
 }
 
 
@@ -344,13 +347,14 @@ unsigned int TextureBaseClass::Get_Priority()
 */
 unsigned int TextureBaseClass::Set_Priority(unsigned int priority)
 {
-	if (!D3DTexture)
+	auto *texture = static_cast<IDirect3DBaseTexture8 *>(resident.Borrow(RenderTextures::TextureBackend::DX8));
+	if (!texture)
 	{
 		WWASSERT_PRINT(0, "Set_Priority: D3DTexture is null!");
 		return 0;
 	}
 
-	return D3DTexture->SetPriority(priority);
+	return texture->SetPriority(priority);
 }
 
 
@@ -850,7 +854,7 @@ void TextureClass::Init()
 	}
 
 
-	if (!Peek_D3D_Base_Texture())
+	if (!Has_Resident_Texture())
 	{
 		if (!WW3D::Get_Thumbnail_Enabled() || MipLevelCount==MIP_LEVELS_1)
 		{
@@ -884,12 +888,7 @@ void TextureClass::Apply_New_Surface
 	bool disable_auto_invalidation
 )
 {
-	IDirect3DBaseTexture8* d3d_tex=Peek_D3D_Base_Texture();
-
-	if (d3d_tex) d3d_tex->Release();
-
-	Poke_Texture(d3d_texture);//TextureLoadTask->Peek_D3D_Texture();
-	d3d_texture->AddRef();
+	Set_D3D_Base_Texture(d3d_texture);
 
 	if (initialized) Initialized=true;
 	if (disable_auto_invalidation) InactivationTime = 0;
@@ -1250,12 +1249,7 @@ void ZTextureClass::Apply_New_Surface
 	bool disable_auto_invalidation
 )
 {
-	IDirect3DBaseTexture8* d3d_tex=Peek_D3D_Base_Texture();
-
-	if (d3d_tex) d3d_tex->Release();
-
-	Poke_Texture(d3d_texture);//TextureLoadTask->Peek_D3D_Texture();
-	d3d_texture->AddRef();
+	Set_D3D_Base_Texture(d3d_texture);
 
 	if (initialized) Initialized=true;
 	if (disable_auto_invalidation) InactivationTime = 0;
@@ -1569,12 +1563,7 @@ void CubeTextureClass::Apply_New_Surface
 	bool disable_auto_invalidation
 )
 {
-	IDirect3DBaseTexture8* d3d_tex=Peek_D3D_Base_Texture();
-
-	if (d3d_tex) d3d_tex->Release();
-
-	Poke_Texture(d3d_texture);//TextureLoadTask->Peek_D3D_Texture();
-	d3d_texture->AddRef();
+	Set_D3D_Base_Texture(d3d_texture);
 
 	if (initialized) Initialized=true;
 	if (disable_auto_invalidation) InactivationTime = 0;
@@ -1857,12 +1846,7 @@ void VolumeTextureClass::Apply_New_Surface
 	bool disable_auto_invalidation
 )
 {
-	IDirect3DBaseTexture8* d3d_tex=Peek_D3D_Base_Texture();
-
-	if (d3d_tex) d3d_tex->Release();
-
-	Poke_Texture(d3d_texture);//TextureLoadTask->Peek_D3D_Texture();
-	d3d_texture->AddRef();
+	Set_D3D_Base_Texture(d3d_texture);
 
 	if (initialized) Initialized=true;
 	if (disable_auto_invalidation) InactivationTime = 0;
