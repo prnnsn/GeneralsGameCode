@@ -77,7 +77,7 @@ A diagnostic Contra Invasion run invoked the regular JPEG and PNG capture functi
 
 Win32 Release builds of both games and both editors succeeded, CTest passed 588 cases, and three strict replays passed without CRC mismatches. The installed DX8 candidate, SHA-256 `CA59A82278486A52B20A81CC875198ADD3649192C3CD2163017AE8F720183B98`, opened and closed Contra Invasion in windowed mode. In a skirmish, verify the distortion behind an F-16 XL in flight with Heat Effects enabled. Repeat after Alt+Tab and loading a second map to exercise resource recreation. Use USA - Air Force and build the Levitation pad after the Supply Center. Logs, executable hashes and the previously accepted executable for rollback are in project backup `GFX13e2-Smudge-20261130-162826Z`.
 
-Stock Generals and Zero Hour launched and closed normally. Both World Builders displayed Tournament Desert and the test map hashes matched after closing. The Generals editor repeated the known `0xC0000374` failure on exit. The in-game visual confirmation of heat distortion is pending.
+Stock Generals and Zero Hour launched and closed normally. Both World Builders displayed Tournament Desert and the test map hashes matched after closing. The Generals editor repeated the known `0xC0000374` failure on exit. The owner accepted the installed Contra Invasion build after the requested heat distortion checks.
 
 ### Experimental game build
 
