@@ -106,6 +106,21 @@ HRESULT CreateImmutableTexture2D(ID3D11Device &device, const RenderTextures::Tex
                                     sources, sourceCount, output);
 }
 
+HRESULT SampledTexture2D::Create(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                                 const MipSource *sources, std::size_t sourceCount)
+{
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    HRESULT result = CreateImmutableTexture2D(device, desc, sources, sourceCount, texture);
+    if (FAILED(result))
+        return result;
+
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> next;
+    result = device.CreateShaderResourceView(texture.Get(), nullptr, next.GetAddressOf());
+    if (SUCCEEDED(result))
+        view = std::move(next);
+    return result;
+}
+
 HRESULT CreatePackedDDSTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
                                  const unsigned char *payload, std::uint32_t payloadBytes,
                                  Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)

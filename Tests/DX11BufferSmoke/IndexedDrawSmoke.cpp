@@ -575,15 +575,14 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     const unsigned char detailTexels[] = {0, 97, 255, 159, 255, 64, 100, 160};
     const RenderTextures::Texture2DDesc desc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
     const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
-    ComPtr<ID3D11Texture2D> texture;
-    ComPtr<ID3D11ShaderResourceView> view;
-    ComPtr<ID3D11Texture2D> detail;
-    ComPtr<ID3D11ShaderResourceView> detailView;
+    DX11Textures::SampledTexture2D texture;
+    DX11Textures::SampledTexture2D detail;
     const DX11Textures::MipSource detailSource = {detailTexels, sizeof(detailTexels), sizeof(detailTexels)};
-    if (!Check(DX11Textures::CreateImmutableTexture2D(device, desc, &source, 1, texture), "Create stage zero texture") ||
-        !Check(device.CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()), "Create stage zero view") ||
-        !Check(DX11Textures::CreateImmutableTexture2D(device, desc, &detailSource, 1, detail), "Create detail texture") ||
-        !Check(device.CreateShaderResourceView(detail.Get(), nullptr, detailView.GetAddressOf()), "Create detail view"))
+    if (!Check(texture.Create(device, desc, &source, 1), "Create sampled stage zero texture") ||
+        !Check(detail.Create(device, desc, &detailSource, 1), "Create sampled detail texture"))
+        return false;
+    const auto *stageZeroView = texture.View();
+    if (texture.Create(device, desc, &source, 0) != E_INVALIDARG || texture.View() != stageZeroView)
         return false;
 
     DX11States::Sampler descSampler;
@@ -592,7 +591,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     if (!Check(states.Get(descSampler, sampler), "Create point sampler"))
         return false;
 
-    ID3D11ShaderResourceView *views[] = {view.Get(), detailView.Get()};
+    ID3D11ShaderResourceView *views[] = {texture.View(), detail.View()};
     ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get()};
     context.PSSetShaderResources(0, 2, views);
     context.PSSetSamplers(0, 2, samplers);
@@ -1394,18 +1393,22 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                    6, sizeof(Vertex), IndexFormat::Absent, layout};
     const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                   6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    DX11Draw::ImmutableGeometry buffers;
+    const DX11Draw::ImmutableBufferSource vertexData = {vertexDesc, vertices.data(), sizeof(Vertex) * vertices.size()};
+    const DX11Draw::ImmutableBufferSource indexData = {indexDesc, indices.data(), sizeof(indices[0]) * indices.size()};
+    if (!Check(buffers.Create(device, vertexData, indexData), "Create indexed immutable buffers"))
+        return false;
+
+    const auto immutable = buffers.Borrow();
+    const DX11Draw::ImmutableBufferSource truncatedIndices = {indexDesc, indices.data(), indexData.byteCount - 1};
+    if (buffers.Create(device, vertexData, truncatedIndices) != E_INVALIDARG ||
+        buffers.Borrow().vertices != immutable.vertices || buffers.Borrow().indices != immutable.indices)
+        return false;
+
     DX11States::Cache states(device);
     Pipeline pipeline;
     LitPipeline lit;
-    if (!CreatePipeline(device, states, layout, pipeline) || !CreateLitPipeline(device, layout, lit))
-        return false;
-
-    ComPtr<ID3D11Buffer> vertexBuffer;
-    ComPtr<ID3D11Buffer> indexBuffer;
-    if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices.data(), sizeof(Vertex) * vertices.size(),
-                                                 vertexBuffer), "Create indexed immutable vertex buffer") ||
-        !Check(DX11Buffers::CreateImmutableBuffer(device, indexDesc, indices.data(), sizeof(indices[0]) * indices.size(),
-                                                 indexBuffer), "Create indexed immutable index buffer"))
+    if (!CreatePipeline(device, states, buffers.Layout(), pipeline) || !CreateLitPipeline(device, buffers.Layout(), lit))
         return false;
 
     const auto uploadStreaming = [&](DX11Buffers::StreamingBuffer &buffer, BufferDesc desc, const void *source)
@@ -1439,8 +1442,6 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     context.VSSetConstantBuffers(5, 1, &coordinates);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
-    const UploadedGeometry immutable = {vertexBuffer.Get(), indexBuffer.Get(), vertexDesc.element_count,
-                                        indexDesc.element_count, sizeof(Vertex)};
     const UploadedGeometry streaming = {streamingVertices.Get(), streamingIndices.Get(),
                                         streamingVertices.WrittenElements(), streamingIndices.WrittenElements(),
                                         sizeof(Vertex)};

@@ -16,4 +16,17 @@ struct SurfacePixels
 // packed BGRA, top-down. On failure the caller's previous image is retained.
 HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source, unsigned mip,
                            const TextureRegion &region, SurfacePixels &output);
+
+// Retains the source resource independently of the caller's texture lifetime.
+// The first readback path supports single-sample, non-array BGRA textures.
+class ReadableMipSurface
+{
+public:
+    HRESULT Attach(ID3D11Texture2D &source, unsigned level);
+    HRESULT Read(ID3D11DeviceContext &context, const TextureRegion &region, SurfacePixels &output) const;
+
+private:
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    unsigned mip = 0;
+};
 }

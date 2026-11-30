@@ -251,8 +251,14 @@ bool VerifyRegionUpdates(ID3D11Device &device, ID3D11DeviceContext &context, ID3
     ApplyExpectedRegion(expected[1], lowerRegion, lowerPatch);
     if (!VerifyTexture(device, context, *texture.Get(), expected, "Texture after region updates", D3D11_USAGE_DEFAULT))
         return false;
+    DX11Textures::ReadableMipSurface surface;
+    if (!Check(surface.Attach(*texture.Get(), 1), "Retain mip surface") ||
+        surface.Attach(*texture.Get(), desc.mip_levels) != E_INVALIDARG)
+        return false;
+    texture.Reset();
+
     DX11Textures::SurfacePixels crop;
-    if (!Check(DX11Textures::ReadSurfaceRegion(context, *texture.Get(), 1, {2, 1, 3, 3}, crop), "Read cropped mip") ||
+    if (!Check(surface.Read(context, {2, 1, 3, 3}, crop), "Read cropped mip") ||
         crop.width != 3 || crop.height != 3 || crop.rowPitch != 12 || crop.bytes.size() != 36)
         return false;
     for (UINT y = 0; y < crop.height; ++y)
@@ -260,7 +266,7 @@ bool VerifyRegionUpdates(ID3D11Device &device, ID3D11DeviceContext &context, ID3
                         expected[1].pixels.data() + (y + 1) * expected[1].pitch + 8, crop.rowPitch) != 0)
             return false;
     const auto original = crop.bytes;
-    if (DX11Textures::ReadSurfaceRegion(context, *texture.Get(), 1, {2, 1, 4, 3}, crop) != E_INVALIDARG ||
+    if (surface.Read(context, {2, 1, 4, 3}, crop) != E_INVALIDARG ||
         crop.width != 3 || crop.height != 3 || crop.rowPitch != 12 || crop.bytes != original)
         return false;
     std::puts("Checked surface crop and invalid readback preservation verified");

@@ -7,13 +7,18 @@
 
 namespace DX11Textures
 {
+// Readable mip views and direct readback have the same native storage contract.
+static bool SupportsReadback(const D3D11_TEXTURE2D_DESC &desc)
+{
+    return desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM && desc.ArraySize == 1 && desc.SampleDesc.Count == 1;
+}
+
 HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source, unsigned mip,
                            const TextureRegion &region, SurfacePixels &output)
 {
     D3D11_TEXTURE2D_DESC native = {};
     source.GetDesc(&native);
-    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || native.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
-        native.ArraySize != 1 || native.SampleDesc.Count != 1)
+    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || !SupportsReadback(native))
         return E_INVALIDARG;
 
     const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, WW3D_FORMAT_A8R8G8B8};
@@ -80,5 +85,23 @@ HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source,
         return E_FAIL;
     output = std::move(next);
     return result;
+}
+
+HRESULT ReadableMipSurface::Attach(ID3D11Texture2D &source, unsigned level)
+{
+    D3D11_TEXTURE2D_DESC desc = {};
+    source.GetDesc(&desc);
+    if (!SupportsReadback(desc) || level >= desc.MipLevels)
+        return E_INVALIDARG;
+    texture = &source;
+    mip = level;
+    return S_OK;
+}
+
+HRESULT ReadableMipSurface::Read(ID3D11DeviceContext &context, const TextureRegion &region, SurfacePixels &output) const
+{
+    if (!texture)
+        return E_UNEXPECTED;
+    return ReadSurfaceRegion(context, *texture.Get(), mip, region, output);
 }
 }
