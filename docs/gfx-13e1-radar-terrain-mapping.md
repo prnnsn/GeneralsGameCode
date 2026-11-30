@@ -25,3 +25,9 @@ Check the appearance and orientation of the terrain and water on the
 mini-map. Move a unit out of the starting area and pan or click on
 the mini-map to check alignment of the view box, shroud and blips.
 Restart the match and verify that the radar redraws the terrain.
+
+The Win32 Release reference build at `a8b2952c2` built both games
+and both World Builders. Both suites passed 294 automated tests.
+The owner confirmed the minimap gameplay check in Contra Invasion
+2023 Online RC. The cumulative DX8 executable has SHA-256
+`44B4BDA806AA84A033B53BC9A028D4AB9CB5ADD8262C3DCE6A3BE319E7B6CE79`.
