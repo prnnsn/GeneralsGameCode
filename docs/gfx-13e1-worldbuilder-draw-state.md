@@ -22,10 +22,15 @@ from these call conversions.
 
 Launch the Zero Hour editor from its build output with `-useCwd` and
 the mod folder as the working directory. Open an existing map with
-water and visible waypoints. Toggle View > Show Grid, Show Waypoints
-and Show Trigger Areas. Pan and zoom. With Show Brush Feedback active,
-preview a stroke or a ramp between two elevations and check the preview
-against the terrain. Toggle the wireframe view and return to the
-ordinary view to check state restoration. Close the map without saving.
-The Generals editor uses its own asset installation and needs a
-separate runtime check.
+water and visible waypoints. In the 3D view, toggle Show Map Boundaries,
+Show Waypoints and Show Trigger Areas under View. Use Select and Move
+when toggling waypoint and trigger overlays because their own tools
+force the overlays visible. Pan and zoom. The Show Grid command
+belongs to the 2D view's message map and is unavailable in the 3D
+view used for this check.
+
+With Show Brush Feedback active, preview a stroke or a ramp between
+two elevations and check the preview against the terrain. Toggle the
+wireframe view and return to the ordinary view to check state
+restoration. Close the map without saving. The Generals editor uses
+its own asset installation and needs a separate runtime check.
