@@ -301,6 +301,8 @@ Both games, both World Builders and both W3DView variants built in Win32 Release
 
 For manual acceptance, open the fullscreen Contra options menu and verify that the current and usual resolutions are listed once. Apply a smaller supported resolution and confirm it, then reopen `Options` and restore the original resolution. Check that the selected resolution matches the active mode and that the menu responds after each change. For local rollback close the game and restore `mod-rollback/generals.exe.before`. For source rollback revert the DX11 mode commit before the shared descriptor commit.
 
+The owner accepted the installed Contra DX8 build. The resolution list had no duplicates, changing and restoring the display mode worked, and menu buttons remained responsive.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
