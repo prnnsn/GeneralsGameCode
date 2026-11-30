@@ -199,6 +199,8 @@ The old Ninja configuration did not record MSVC's localized include messages and
 
 Three strict replays completed without CRC mismatches. Generals, Zero Hour and the installed Contra EXE opened and closed normally. The installed Contra DX8 EXE has SHA-256 `791731D05A501610B08311B7102CDEA377113409264F15E6422851E6377048E3`. For visual acceptance, check texture restoration after fullscreen Alt+Tab and after loading a second skirmish. Close the game and restore `mod-rollback/generals.exe.before` from the same backup for local rollback.
 
+The owner accepted the installed Contra DX8 build after the requested fullscreen Alt+Tab, second skirmish and shutdown checks.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
