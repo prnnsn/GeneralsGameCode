@@ -22,6 +22,7 @@
 
 #include "WW3D2/Renderer.h"
 
+#include <algorithm>
 #include <climits>
 #include <memory>
 
@@ -303,6 +304,11 @@ SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture
     return surface ? new SurfaceClass(surface.get()) : nullptr;
 }
 
+void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
+{
+    DX8Wrapper::_Copy_DX8_Rects(source.Peek_D3D_Surface(), nullptr, 0, destination.Peek_D3D_Surface(), nullptr);
+}
+
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format)
 {
@@ -443,6 +449,12 @@ static DWORD To_D3D_Texture_Filter(Renderer::TextureFilter filter)
     }
     WWASSERT(0);
     return D3DTEXF_POINT;
+}
+
+unsigned Renderer::Get_Max_Square_Texture_Size()
+{
+    const D3DCAPS8 & caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
+    return (std::min)(caps.MaxTextureWidth, caps.MaxTextureHeight);
 }
 
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()

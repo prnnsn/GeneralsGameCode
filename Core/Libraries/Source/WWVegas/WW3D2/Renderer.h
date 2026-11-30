@@ -90,6 +90,7 @@ public:
     static int Get_Device_Resolution_Height();
     static bool Is_Windowed();
     static int Get_Texture_Bitdepth();
+    static unsigned Get_Max_Square_Texture_Size();
     static int Get_Swap_Interval();
     static bool Has_Stencil();
     static WW3DFormat Get_Back_Buffer_Format();
@@ -132,6 +133,8 @@ public:
 
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
+    // Copy a whole surface to the origin of a compatible destination.
+    static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);
