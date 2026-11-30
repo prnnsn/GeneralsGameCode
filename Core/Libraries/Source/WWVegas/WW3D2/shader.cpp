@@ -37,6 +37,7 @@
 #include "WWDebug/wwdebug.h"
 #include "dx8wrapper.h"
 #include "Renderer.h"
+#include "RenderShaderOutput.h"
 #include "dx8caps.h"
 #include <Utility/bit_adapter.h>
 
@@ -316,41 +317,6 @@ void ShaderClass::Report_Unable_To_Fog (const char *source)
 #endif
 }
 
-class Blend
-{
-public:
-
-	Blend(Renderer::BlendFactor f, bool ab)
-	{
-		func = f;
-		useAlpha = ab;
-	}
-
-	Renderer::BlendFactor	func;
-	bool		useAlpha;
-};
-
-const Blend srcBlendLUT[] =
-{
-	Blend(Renderer::BlendFactor::Zero, false),
-	Blend(Renderer::BlendFactor::One, false),
-	Blend(Renderer::BlendFactor::SrcAlpha, true),
-	Blend(Renderer::BlendFactor::DestColor, true)
-};
-static_assert(ARRAY_SIZE(srcBlendLUT) == ShaderClass::SRCBLEND_MAX, "Incorrect array size");
-
-const Blend dstBlendLUT[] =
-{
-	Blend(Renderer::BlendFactor::Zero, false),
-	Blend(Renderer::BlendFactor::One, false),
-	Blend(Renderer::BlendFactor::SrcColor, false),
-	Blend(Renderer::BlendFactor::InvSrcColor, false),
-	Blend(Renderer::BlendFactor::SrcAlpha, true),
-	Blend(Renderer::BlendFactor::InvSrcAlpha, true)
-};
-static_assert(ARRAY_SIZE(dstBlendLUT) == ShaderClass::DSTBLEND_MAX, "Incorrect array size");
-
-
 void ShaderClass::Apply()
 {
 	unsigned long diff;
@@ -375,58 +341,19 @@ void ShaderClass::Apply()
 
 	if(diff & (ShaderClass::MASK_COLORMASK | ShaderClass::MASK_SRCBLEND | ShaderClass::MASK_DSTBLEND | ShaderClass::MASK_ALPHATEST))
 	{
-		ULONG planeMask = 0xffffff;
-
-		if(Get_Color_Mask() != ShaderClass::COLOR_WRITE_ENABLE)
-			planeMask = 0;
-
-		Renderer::BlendFactor	sf;
-		Renderer::BlendFactor	df;
-		bool	blendAlpha = false;
-
-		if(!planeMask)
+		const auto output = Get_Render_Shader_Output(*this);
+		if (output.blendEnabled)
 		{
-			sf = Renderer::BlendFactor::Zero;
-			df = Renderer::BlendFactor::One;
+			Renderer::Set_Source_Blend(output.source);
+			Renderer::Set_Destination_Blend(output.destination);
 		}
-		else
+		Renderer::Set_Blend_Enable(output.blendEnabled);
+		if (output.alphaTest)
 		{
-			sf = srcBlendLUT[ int(Get_Src_Blend_Func()) ].func;
-			df = dstBlendLUT[ int(Get_Dst_Blend_Func()) ].func;
-			blendAlpha |= srcBlendLUT[ int(Get_Src_Blend_Func()) ].useAlpha;
-			blendAlpha |= dstBlendLUT[ int(Get_Dst_Blend_Func()) ].useAlpha;
+			Renderer::Set_Alpha_Reference(output.alphaReference);
+			Renderer::Set_Alpha_Compare(output.alphaCompare);
 		}
-
-		BOOL blendOn = FALSE;
-
-		if(sf != Renderer::BlendFactor::One || df != Renderer::BlendFactor::Zero)
-		{
-			Renderer::Set_Source_Blend(sf);
-			Renderer::Set_Destination_Blend(df);
-			blendOn = TRUE;
-		}
-		Renderer::Set_Blend_Enable(blendOn != FALSE);
-
-		BOOL alphaTest = FALSE;
-
-		if(Get_Alpha_Test() == ShaderClass::ALPHATEST_ENABLE)
-		{
-			unsigned char alphareference = 0x60;	// Alpha reference value that produces best results with mip-mapped textures.
-
-			if(sf == Renderer::BlendFactor::InvSrcAlpha)
-			{
-				Renderer::Set_Alpha_Reference(0xff - alphareference);
-				Renderer::Set_Alpha_Compare(Renderer::Compare::LessEqual);
-			}
-			else
-			{
-				Renderer::Set_Alpha_Reference(alphareference);
-				Renderer::Set_Alpha_Compare(Renderer::Compare::GreaterEqual);
-			}
-			blendAlpha = true;
-			alphaTest = TRUE;
-		}
-		Renderer::Set_Alpha_Test(alphaTest != FALSE);
+		Renderer::Set_Alpha_Test(output.alphaTest);
 
 		diff &= ~(ShaderClass::MASK_COLORMASK | ShaderClass::MASK_SRCBLEND | ShaderClass::MASK_DSTBLEND | ShaderClass::MASK_ALPHATEST);
 		if(!diff)
