@@ -49,6 +49,23 @@ class TextureLoadTaskClass;
 class TextureLoadTaskListClass;
 namespace RenderTextures { struct PackedDDSData; }
 
+// Render-thread operations around the regular 2D task's existing CPU decoder.
+// A task borrows its device for its whole lifetime.
+class TextureLoad2DDevice
+{
+public:
+	virtual ~TextureLoad2DDevice() = default;
+	virtual bool Is_Render_Thread() const = 0;
+	virtual Renderer::TextureLimits Get_Limits() const = 0;
+	virtual WW3DFormat Choose_Format(WW3DFormat format, bool allow_compression) const = 0;
+	virtual RenderTexture2DHandle Create(unsigned width, unsigned height, WW3DFormat format, unsigned levels) const = 0;
+	virtual unsigned Map(RenderTexture2DHandle texture, unsigned char **data, unsigned *pitch, unsigned capacity) const = 0;
+	virtual bool Unmap(RenderTexture2DHandle texture, unsigned char **data, unsigned *pitch, unsigned count) const = 0;
+	virtual bool Publish(TextureBaseClass &target, RenderTexture2DHandle &texture, bool initialize) const = 0;
+	virtual void Release(RenderTexture2DHandle &texture) const = 0;
+	virtual void Apply_Missing(TextureBaseClass &target) const = 0;
+};
+
 class TextureLoader
 {
 public:
@@ -203,6 +220,7 @@ class TextureLoadTaskClass : public TextureLoadTaskListNodeClass
 
 
 		TextureLoadTaskClass();
+		explicit TextureLoadTaskClass(const TextureLoad2DDevice &device);
 		~TextureLoadTaskClass();
 
 		static TextureLoadTaskClass *	Create			(TextureBaseClass *tc, TaskType type, PriorityType priority);
@@ -268,8 +286,10 @@ class TextureLoadTaskClass : public TextureLoadTaskListNodeClass
 
 	private:
 		void Release_Packed_DDS();
+		const TextureLoad2DDevice &LoadDevice;
 		RenderTexture2DHandle LoadTexture2D;
 		std::unique_ptr<RenderTextures::PackedDDSData> PackedDDS;
+		bool Decoded = false;
 };
 
 class CubeTextureLoadTaskClass : public TextureLoadTaskClass

@@ -389,7 +389,7 @@ RenderTexture2DHandle Renderer::Create_Load_Texture_2D(unsigned width, unsigned 
 void Renderer::Release_Texture_2D(RenderTexture2DHandle & texture)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    if (auto * native = static_cast<IDirect3DTexture8 *>(texture.value))
+    if (auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8)))
     {
         native->Release();
         texture = {};
@@ -401,9 +401,10 @@ bool Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DH
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
     WWASSERT(texture && target.Get_Asset_Type() == TextureBaseClass::TEX_REGULAR);
-    if (!texture || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR)
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
+    if (!native || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR)
         return false;
-    target.Apply_New_Surface(static_cast<IDirect3DTexture8 *>(texture.value), initialize);
+    target.Apply_New_Surface(native, initialize);
     Release_Texture_2D(texture);
     return true;
 }
@@ -419,7 +420,7 @@ unsigned Renderer::Map_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned c
                                        unsigned * pitch, unsigned capacity)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    auto * native = static_cast<IDirect3DTexture8 *>(texture.value);
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
     return native ? DX8TextureMipWrite::Lock(*native, data, pitch, capacity) : 0;
 }
 
@@ -427,8 +428,8 @@ bool Renderer::Unmap_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned cha
                                      unsigned * pitch, unsigned mip_count)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    auto * native = static_cast<IDirect3DTexture8 *>(texture.value);
-    return DX8TextureMipWrite::Unlock(*native, data, pitch, mip_count);
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
+    return native && DX8TextureMipWrite::Unlock(*native, data, pitch, mip_count);
 }
 
 namespace

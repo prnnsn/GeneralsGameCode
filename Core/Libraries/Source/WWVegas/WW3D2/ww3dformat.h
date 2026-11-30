@@ -97,6 +97,16 @@ void Get_WW3D_Format(WW3DFormat& src_format,unsigned& src_bpp,const Targa& targa
 // The parameter has no effect on hardware that doesn't support compression.
 WW3DFormat Get_Valid_Texture_Format(WW3DFormat format,bool is_compression_allowed);
 
+struct TextureFormatSupport
+{
+    bool blockCompression;
+    int colorBits;
+    void *context;
+    bool (*supports)(void *context, WW3DFormat format);
+};
+WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allowed,
+                                    const TextureFormatSupport &support);
+
 unsigned Get_Bytes_Per_Pixel(WW3DFormat format);
 
 unsigned ARGB_Color_To_WW3D_Color(WW3DFormat format, unsigned argb);

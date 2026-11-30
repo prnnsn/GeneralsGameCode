@@ -304,8 +304,18 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 {
 	int w,h,bits;
 	bool windowed;
+	WW3D::Get_Device_Resolution(w,h,bits,windowed);
+	if (WW3D::Get_Texture_Bitdepth()==16) bits=16;
+	const TextureFormatSupport support = {Renderer::Supports_Block_Compression(), bits, nullptr,
+		[](void *, WW3DFormat f) { return Renderer::Supports_Texture_2D_Format(f); }};
+	return Get_Valid_Texture_Format(format, is_compression_allowed, support);
+}
 
-	if (!Renderer::Supports_Block_Compression() ||
+WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allowed,
+                                    const TextureFormatSupport &support)
+{
+	const auto supports = [&support](WW3DFormat candidate) { return support.supports(support.context, candidate); };
+	if (!support.blockCompression ||
 		!is_compression_allowed) {
 		switch (format) {
 		case WW3D_FORMAT_DXT1: format=WW3D_FORMAT_R8G8B8; break;
@@ -320,8 +330,7 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		switch (format) {
 		case WW3D_FORMAT_DXT1:
 			// NVidia hack - switch to DXT2 is there is no DXT1 support (which is disabled on NVidia cards)
-			if (!Renderer::Supports_Texture_2D_Format(WW3D_FORMAT_DXT1) &&
-				Renderer::Supports_Texture_2D_Format(WW3D_FORMAT_DXT2)) {
+			if (!supports(WW3D_FORMAT_DXT1) && supports(WW3D_FORMAT_DXT2)) {
 				format=WW3D_FORMAT_DXT2;
 			}
 			break;
@@ -329,7 +338,7 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		case WW3D_FORMAT_DXT3:
 		case WW3D_FORMAT_DXT4:
 		case WW3D_FORMAT_DXT5:
-			if (!Renderer::Supports_Texture_2D_Format(format)) format=WW3D_FORMAT_A8R8G8B8;
+			if (!supports(format)) format=WW3D_FORMAT_A8R8G8B8;
 			break;
 		}
 	}
@@ -338,11 +347,8 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		format=WW3D_FORMAT_X8R8G8B8;
 	}
 
-	WW3D::Get_Device_Resolution(w,h,bits,windowed);
-	if (WW3D::Get_Texture_Bitdepth()==16) bits=16;
-
 	// if the device bitdepth is 16, don't allow 32 bit textures
-	if (bits<=16) {
+	if (support.colorBits<=16) {
 		switch (format) {
 		case WW3D_FORMAT_A8R8G8B8: return WW3D_FORMAT_A4R4G4B4;
 		case WW3D_FORMAT_X8R8G8B8:
@@ -361,17 +367,17 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 	}
 
 	// Fallback if the hardware doesn't support the texture format
-	if (!Renderer::Supports_Texture_2D_Format(format)) {
+	if (!supports(format)) {
 		format=WW3D_FORMAT_A8R8G8B8;
-		if (!Renderer::Supports_Texture_2D_Format(format)) {
+		if (!supports(format)) {
 			format=WW3D_FORMAT_A4R4G4B4;
-			if (!Renderer::Supports_Texture_2D_Format(format)) {
+			if (!supports(format)) {
 				// If still no luck, try non-alpha formats
 
 				format=WW3D_FORMAT_X8R8G8B8;
-				if (!Renderer::Supports_Texture_2D_Format(format)) {
+				if (!supports(format)) {
 					format=WW3D_FORMAT_R5G6B5;
-					if (!Renderer::Supports_Texture_2D_Format(format)) {
+					if (!supports(format)) {
 						WWASSERT_PRINT(0,("No valid texture format found"));
 					}
 				}

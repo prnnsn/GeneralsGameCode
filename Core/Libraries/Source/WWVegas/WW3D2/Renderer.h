@@ -54,8 +54,10 @@ namespace RenderBuffers { struct BufferDesc; }
 struct RenderTexture2DHandle
 {
     void * value = nullptr;
+    RenderTextures::TextureBackend backend = RenderTextures::TextureBackend::DX8;
 
     explicit operator bool() const { return value != nullptr; }
+    void *Borrow(RenderTextures::TextureBackend requested) const { return backend == requested ? value : nullptr; }
 };
 
 struct RenderViewport

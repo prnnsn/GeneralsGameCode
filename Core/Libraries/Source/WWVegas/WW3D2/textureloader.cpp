@@ -352,15 +352,9 @@ void TextureLoader::Deinit()
 //
 // ----------------------------------------------------------------------------
 
-void TextureLoader::Validate_Texture_Size
-(
-	unsigned& width,
-	unsigned& height,
-	unsigned& depth
-)
+static void Validate_Texture_Size_With_Limits(unsigned &width, unsigned &height, unsigned &depth,
+	const Renderer::TextureLimits &limits)
 {
-	const auto limits = Renderer::Get_Texture_Limits();
-
 	unsigned poweroftwowidth = 1;
 	while (poweroftwowidth < width)
 	{
@@ -414,6 +408,11 @@ void TextureLoader::Validate_Texture_Size
 	width=poweroftwowidth;
 	height=poweroftwoheight;
 	depth=poweroftwodepth;
+}
+
+void TextureLoader::Validate_Texture_Size(unsigned &width, unsigned &height, unsigned &depth)
+{
+	Validate_Texture_Size_With_Limits(width, height, depth, Renderer::Get_Texture_Limits());
 }
 
 IDirect3DTexture8* TextureLoader::Load_Thumbnail(const StringClass& filename, const Vector3& hsv_shift)//,WW3DFormat texture_format)
@@ -1008,7 +1007,49 @@ void LoaderThreadClass::Thread_Function()
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-TextureLoadTaskClass::TextureLoadTaskClass()
+namespace
+{
+class RendererTextureLoadDevice final : public TextureLoad2DDevice
+{
+public:
+	bool Is_Render_Thread() const override { return Renderer::Is_Render_Thread(); }
+	Renderer::TextureLimits Get_Limits() const override { return Renderer::Get_Texture_Limits(); }
+	WW3DFormat Choose_Format(WW3DFormat format, bool allow_compression) const override
+	{
+		return Get_Valid_Texture_Format(format, allow_compression);
+	}
+	RenderTexture2DHandle Create(unsigned width, unsigned height, WW3DFormat format, unsigned levels) const override
+	{
+		return Renderer::Create_Load_Texture_2D(width, height, format, levels);
+	}
+	unsigned Map(RenderTexture2DHandle texture, unsigned char **data, unsigned *pitch, unsigned capacity) const override
+	{
+		return Renderer::Map_Texture_2D_Mips(texture, data, pitch, capacity);
+	}
+	bool Unmap(RenderTexture2DHandle texture, unsigned char **data, unsigned *pitch, unsigned count) const override
+	{
+		return Renderer::Unmap_Texture_2D_Mips(texture, data, pitch, count);
+	}
+	bool Publish(TextureBaseClass &target, RenderTexture2DHandle &texture, bool initialize) const override
+	{
+		return Renderer::Apply_Load_Texture_2D(target, texture, initialize);
+	}
+	void Release(RenderTexture2DHandle &texture) const override { Renderer::Release_Texture_2D(texture); }
+	void Apply_Missing(TextureBaseClass &target) const override { Renderer::Apply_Missing_Texture_2D(target); }
+};
+
+const RendererTextureLoadDevice &DefaultTextureLoadDevice()
+{
+	static const RendererTextureLoadDevice device;
+	return device;
+}
+}
+
+TextureLoadTaskClass::TextureLoadTaskClass() : TextureLoadTaskClass(DefaultTextureLoadDevice())
+{
+}
+
+TextureLoadTaskClass::TextureLoadTaskClass(const TextureLoad2DDevice &device)
 :	Texture			(nullptr),
 	D3DTexture		(nullptr),
 	Format			(WW3D_FORMAT_UNKNOWN),
@@ -1019,7 +1060,8 @@ TextureLoadTaskClass::TextureLoadTaskClass()
 	Type				(TASK_NONE),
 	Priority			(PRIORITY_LOW),
 	State				(STATE_NONE),
-	HSVShift			(0.0f,0.0f,0.0f)
+	HSVShift			(0.0f,0.0f,0.0f),
+	LoadDevice			(device)
 {
 	// because texture load tasks are pooled, the constructor and destructor
 	// don't need to do much. The work of attaching a task to a texture is
@@ -1097,7 +1139,7 @@ void TextureLoadTaskClass::Init(TextureBaseClass* tc, TaskType type, PriorityTyp
 	WWASSERT(tc);
 
 	// NOTE: we must be in the main thread to avoid corrupting the texture's refcount.
-	WWASSERT(Renderer::Is_Render_Thread());
+	WWASSERT(LoadDevice.Is_Render_Thread());
 	REF_PTR_SET(Texture, tc);
 
 	// Make sure texture has a filename.
@@ -1106,6 +1148,7 @@ void TextureLoadTaskClass::Init(TextureBaseClass* tc, TaskType type, PriorityTyp
 	Type				= type;
 	Priority			= priority;
 	State				= STATE_NONE;
+	Decoded				= false;
 
 	D3DTexture		= nullptr;
 
@@ -1176,7 +1219,7 @@ void TextureLoadTaskClass::Deinit()
 		}
 
 		// NOTE: we must be in main thread to avoid corrupting Texture's refcount.
-		WWASSERT(Renderer::Is_Render_Thread());
+		WWASSERT(LoadDevice.Is_Render_Thread());
 		REF_PTR_RELEASE(Texture);
 	}
 }
@@ -1184,7 +1227,7 @@ void TextureLoadTaskClass::Deinit()
 
 bool TextureLoadTaskClass::Begin_Load()
 {
-	WWASSERT(Renderer::Is_Render_Thread());
+	WWASSERT(LoadDevice.Is_Render_Thread());
 
 	bool loaded = false;
 
@@ -1205,7 +1248,7 @@ bool TextureLoadTaskClass::Begin_Load()
 
 	// Lock surfaces in preparation for copy.
 	if (!Lock_Surfaces()) {
-		Renderer::Release_Texture_2D(LoadTexture2D);
+		LoadDevice.Release(LoadTexture2D);
 		return false;
 	}
 
@@ -1238,6 +1281,7 @@ bool TextureLoadTaskClass::Load()
 	if (!loaded) {
 		loaded = Load_Uncompressed_Mipmap();
 	}
+	Decoded = loaded;
 
 	State = STATE_LOAD_MIPMAP;
 
@@ -1257,17 +1301,21 @@ void TextureLoadTaskClass::Release_Packed_DDS()
 
 void TextureLoadTaskClass::End_Load()
 {
-	WWASSERT(Renderer::Is_Render_Thread());
+	WWASSERT(LoadDevice.Is_Render_Thread());
 
 	if (PackedDDS) {
 		PackedDDS->CopyTo(LockedSurfacePtr, LockedSurfacePitch);
 		Release_Packed_DDS();
 	}
 
-	if (Unlock_Surfaces()) {
+	if (Unlock_Surfaces() && (!LoadTexture2D || Decoded)) {
 		Apply(true);
 	} else {
-		Renderer::Release_Texture_2D(LoadTexture2D);
+		LoadDevice.Release(LoadTexture2D);
+		for (unsigned level = 0; level < MIP_LEVELS_MAX; ++level) {
+			LockedSurfacePtr[level] = nullptr;
+			LockedSurfacePitch[level] = 0;
+		}
 		Apply_Missing_Texture();
 	}
 
@@ -1303,11 +1351,11 @@ void TextureLoadTaskClass::Finish_Load()
 
 void TextureLoadTaskClass::Apply_Missing_Texture()
 {
-	WWASSERT(Renderer::Is_Render_Thread());
+	WWASSERT(LoadDevice.Is_Render_Thread());
 	WWASSERT(!LoadTexture2D && !D3DTexture);
 
 	if (Texture->Get_Asset_Type() == TextureBaseClass::TEX_REGULAR) {
-		Renderer::Apply_Missing_Texture_2D(*Texture);
+		LoadDevice.Apply_Missing(*Texture);
 		return;
 	}
 
@@ -1326,8 +1374,8 @@ void TextureLoadTaskClass::Apply(bool initialize)
 	}
 
 	if (LoadTexture2D) {
-		if (!Renderer::Apply_Load_Texture_2D(*Texture, LoadTexture2D, initialize)) {
-			Renderer::Release_Texture_2D(LoadTexture2D);
+		if (!LoadDevice.Publish(*Texture, LoadTexture2D, initialize)) {
+			LoadDevice.Release(LoadTexture2D);
 			Apply_Missing_Texture();
 		}
 		return;
@@ -1406,8 +1454,7 @@ static bool	Get_Texture_Information
 		}
 
 		unsigned int bpp;
-		WW3DFormat dest_format;
-		Get_WW3D_Format(dest_format,format,bpp,targa);
+		Get_WW3D_Format(format,bpp,targa);
 
 		// Figure out how many mip levels this texture will occupy
 		mip_count = 0;
@@ -1466,7 +1513,8 @@ static constexpr const unsigned MinTextureDepth = 1u;
 
 // If the size doesn't match, try and see if texture reduction would help...
 // (mainly for cases where loaded texture is larger than hardware limit)
-static void Apply_Dim_Reduction(unsigned& width, unsigned& height, unsigned& reduction, unsigned mip_count)
+static void Apply_Dim_Reduction(unsigned& width, unsigned& height, unsigned& reduction, unsigned mip_count,
+	const Renderer::TextureLimits &limits)
 {
 	unsigned dummy_depth = 1;
 
@@ -1477,7 +1525,7 @@ static void Apply_Dim_Reduction(unsigned& width, unsigned& height, unsigned& red
 		unsigned tmp_w = w;
 		unsigned tmp_h = h;
 
-		TextureLoader::Validate_Texture_Size(w, h, dummy_depth);
+		Validate_Texture_Size_With_Limits(w, h, dummy_depth, limits);
 
 		if (w == tmp_w && h == tmp_h)
 		{
@@ -1570,18 +1618,18 @@ bool TextureLoadTaskClass::Begin_Compressed_Load()
 		return false;
 	}
 
-	Format = Get_Valid_Texture_Format(orig_format, Texture->Is_Compression_Allowed());
+	Format = LoadDevice.Choose_Format(orig_format, Texture->Is_Compression_Allowed());
 
 	Reduction = orig_reduction;
 	Validate_Reduction(Texture, Reduction, orig_mip_count);
 
 	Width = orig_width;
 	Height = orig_height;
-	Apply_Dim_Reduction(Width, Height, Reduction, orig_mip_count);
+	Apply_Dim_Reduction(Width, Height, Reduction, orig_mip_count, LoadDevice.Get_Limits());
 
 	Apply_Mip_Reduction(MipLevelCount, Reduction, Width, Height, orig_mip_count);
 
-	LoadTexture2D = Renderer::Create_Load_Texture_2D(Width, Height, Format, MipLevelCount);
+	LoadTexture2D = LoadDevice.Create(Width, Height, Format, MipLevelCount);
 	return static_cast<bool>(LoadTexture2D);
 }
 
@@ -1607,7 +1655,7 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 
 	WW3DFormat src_format=orig_format;
 	WW3DFormat dest_format=src_format;
-	dest_format=Get_Valid_Texture_Format(dest_format,false);	// No compressed destination format if reading from targa...
+	dest_format=LoadDevice.Choose_Format(dest_format,false);	// No compressed destination format if reading from targa...
 
    if (	src_format != WW3D_FORMAT_A8R8G8B8 &&
    	src_format != WW3D_FORMAT_R8G8B8 &&
@@ -1619,7 +1667,7 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 	// Destination size will be the next power of two square from the larger width and height...
 	unsigned ow = orig_width;
 	unsigned oh = orig_height;
-	TextureLoader::Validate_Texture_Size(orig_width, orig_height,orig_depth);
+	Validate_Texture_Size_With_Limits(orig_width, orig_height, orig_depth, LoadDevice.Get_Limits());
 	if (orig_width != ow || orig_height != oh)
 	{
 		WWDEBUG_SAY(("Invalid texture size, scaling required. Texture: %s, size: %d x %d -> %d x %d", Texture->Get_Full_Path().str(), ow, oh, orig_width, orig_height));
@@ -1635,10 +1683,10 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 	}
 	else
 	{
-		Format = Get_Valid_Texture_Format(Format, false);
+		Format = LoadDevice.Choose_Format(Format, false);
 	}
 
-	LoadTexture2D = Renderer::Create_Load_Texture_2D(
+	LoadTexture2D = LoadDevice.Create(
 		Width, Height, Format, Texture->MipLevelCount);
 	return static_cast<bool>(LoadTexture2D);
 }
@@ -1646,7 +1694,7 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 
 bool TextureLoadTaskClass::Lock_Surfaces()
 {
-	MipLevelCount = Renderer::Map_Texture_2D_Mips(
+	MipLevelCount = LoadDevice.Map(
 		LoadTexture2D, LockedSurfacePtr, LockedSurfacePitch, MIP_LEVELS_MAX);
 	return MipLevelCount != 0;
 }
@@ -1654,7 +1702,7 @@ bool TextureLoadTaskClass::Lock_Surfaces()
 
 bool TextureLoadTaskClass::Unlock_Surfaces()
 {
-	return Renderer::Unmap_Texture_2D_Mips(
+	return LoadDevice.Unmap(
 		LoadTexture2D, LockedSurfacePtr, LockedSurfacePitch, MipLevelCount);
 }
 
@@ -1731,12 +1779,9 @@ bool TextureLoadTaskClass::Load_Uncompressed_Mipmap()
 	targa.Header.ImageDescriptor ^= TGAIDF_YORIGIN;
 
 	WW3DFormat src_format;
-	WW3DFormat dest_format;
 	unsigned int src_bpp = 0;
-	Get_WW3D_Format(dest_format,src_format,src_bpp,targa);
+	Get_WW3D_Format(src_format,src_bpp,targa);
 	if (src_format==WW3D_FORMAT_UNKNOWN) return false;
-
-	dest_format = Get_Format();	// Texture can be requested in different format than the most obvious from the TGA
 
 	char palette[256*4];
 	targa.SetPalette(palette, sizeof(palette));
@@ -1765,14 +1810,13 @@ bool TextureLoadTaskClass::Load_Uncompressed_Mipmap()
 		src_height	!= height) {
 
 		converted_surface = new unsigned char[width*height*4];
-		dest_format = Get_Valid_Texture_Format(WW3D_FORMAT_A8R8G8B8, false);
 
 		BitmapHandlerClass::Copy_Image(
 			converted_surface,
 			width,
 			height,
 			width*4,
-			WW3D_FORMAT_A8R8G8B8,	//dest_format,
+			WW3D_FORMAT_A8R8G8B8,
 			src_surface,
 			src_width,
 			src_height,
@@ -1785,7 +1829,7 @@ bool TextureLoadTaskClass::Load_Uncompressed_Mipmap()
 		hsv_shift=Vector3(0.0f,0.0f,0.0f);
 
 		src_surface	= converted_surface;
-		src_format	= WW3D_FORMAT_A8R8G8B8;	//dest_format;
+		src_format	= WW3D_FORMAT_A8R8G8B8;
 		src_width	= width;
 		src_height	= height;
 		src_bpp		= Get_Bytes_Per_Pixel(src_format);
@@ -2096,7 +2140,7 @@ bool CubeTextureLoadTaskClass::Begin_Compressed_Load()
 
 	Width = orig_width;
 	Height = orig_height;
-	Apply_Dim_Reduction(Width, Height, Reduction, orig_mip_count);
+	Apply_Dim_Reduction(Width, Height, Reduction, orig_mip_count, Renderer::Get_Texture_Limits());
 
 	Apply_Mip_Reduction(MipLevelCount, Reduction, Width, Height, orig_mip_count);
 
