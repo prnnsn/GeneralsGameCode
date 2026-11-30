@@ -65,6 +65,12 @@
 #include "GeneratedVersion.h"
 #include "resource.h"
 
+#ifdef RTS_DX11_STARTUP_CHECK
+#include "DX11StartupCheck.h"
+#include <cstdio>
+#include <cstring>
+#endif
+
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
 #endif
@@ -691,7 +697,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 // initializeAppWindows =======================================================
 /** Register windows class and create application windows. */
 //=============================================================================
-static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWindowed )
+static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWindowed, WNDPROC windowProc = WndProc )
 {
 	DWORD windowStyle;
 	Int startWidth = DEFAULT_DISPLAY_WIDTH,
@@ -699,7 +705,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 
 	// register the window class
 
-  WNDCLASS wndClass = { CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, WndProc, 0, 0, hInstance,
+  WNDCLASS wndClass = { CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, windowProc, 0, 0, hInstance,
                        LoadIcon (hInstance, MAKEINTRESOURCE(IDI_ApplicationIcon)),
                        nullptr/*LoadCursor(nullptr, IDC_ARROW)*/,
                        (HBRUSH)GetStockObject(BLACK_BRUSH), nullptr,
@@ -744,6 +750,11 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 														hInstance,
 														nullptr );
 
+	if (!hWnd)
+	{
+		gInitializing = false;
+		return false;
+	}
 
 	if (!runWindowed)
 	{	SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0,SWP_NOSIZE |SWP_NOMOVE);
@@ -796,6 +807,31 @@ static LONG WINAPI UnHandledExceptionFilter( struct _EXCEPTION_POINTERS* e_info 
 Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
                       LPSTR lpCmdLine, Int nCmdShow )
 {
+#ifdef RTS_DX11_STARTUP_CHECK
+	if (__argc > 1 && std::strcmp(__argv[1], "-dx11-startup-check") == 0)
+	{
+		const char *mode = __argc == 3 ? __argv[2] : "hardware";
+		const bool warp = std::strcmp(mode, "warp") == 0;
+		const bool injectFailure = std::strcmp(mode, "fail") == 0;
+		if (__argc > 3 || (!warp && !injectFailure && std::strcmp(mode, "hardware") != 0))
+		{
+			std::fputs("Usage: -dx11-startup-check [hardware|warp|fail]\n", stderr);
+			return 2;
+		}
+
+		// Graphics-only diagnostic. The game WndProc expects initialized gameplay globals.
+		if (!initializeAppWindows(hInstance, SW_SHOWNORMAL, true, DefWindowProc))
+		{
+			std::fputs("DX11 startup check: create Zero Hour window failed\n", stderr);
+			return 1;
+		}
+		const int result = RunDX11StartupCheck(ApplicationHWnd, warp, injectFailure);
+		DestroyWindow(ApplicationHWnd);
+		ApplicationHWnd = nullptr;
+		return result;
+	}
+#endif
+
 	Int exitcode = 1;
 
 #ifdef RTS_PROFILE_LEGACY

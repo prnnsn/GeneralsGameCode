@@ -50,6 +50,22 @@ target_sources(z_generals PRIVATE
     WinMain.h
 )
 
+option(RTS_BUILD_DX11_STARTUP_CHECK "Enable the Zero Hour DX11 startup diagnostic" OFF)
+if(RTS_BUILD_DX11_STARTUP_CHECK)
+    if(NOT WIN32 OR IS_VS6_BUILD)
+        message(FATAL_ERROR "The Zero Hour DX11 startup diagnostic requires a modern Windows toolchain")
+    endif()
+    set(ww3d "${CMAKE_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WW3D2")
+    target_sources(z_generals PRIVATE
+        DX11StartupCheck.cpp
+        DX11StartupCheck.h
+        "${ww3d}/Backend/DX11RenderTargets.cpp"
+        "${ww3d}/Backend/DX11SwapChain.cpp"
+    )
+    target_compile_definitions(z_generals PRIVATE RTS_DX11_STARTUP_CHECK)
+    target_link_libraries(z_generals PRIVATE d3d11 dxgi)
+endif()
+
 # RC files optional for MinGW builds
 # Icon: LoadIcon() handles missing resource gracefully (uses default system icon)
 # Manifest: DPI awareness metadata (nice to have but not essential)
