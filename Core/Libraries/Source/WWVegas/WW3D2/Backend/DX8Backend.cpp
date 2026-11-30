@@ -32,6 +32,7 @@
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/RenderTexture.h"
 #include "WW3D2/dx8renderer.h"
+#include "WW3D2/dx8texman.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/formconv.h"
 #include "WW3D2/surfaceclass.h"
@@ -82,6 +83,7 @@ bool Renderer::Init(void * window, bool lite)
 
 void Renderer::Shutdown()
 {
+    DX8TextureManagerClass::Shutdown();
     if (Initialized && !Lite)
     {
         DX8Wrapper::Shutdown();
