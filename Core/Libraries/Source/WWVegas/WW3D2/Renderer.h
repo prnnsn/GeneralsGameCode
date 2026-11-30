@@ -171,9 +171,11 @@ public:
     static RenderTexture2DHandle Create_Load_Texture_2D(unsigned width, unsigned height,
                                                         WW3DFormat format, unsigned mip_levels);
     static void Release_Texture_2D(RenderTexture2DHandle & texture);
-    // The target retains its reference and this consumes the loader's reference.
-    static void Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
+    // On success the target retains its reference and this consumes the loader's reference.
+    // Failure leaves both the target and the pending resource unchanged.
+    static bool Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
                                       bool initialize);
+    static void Apply_Missing_Texture_2D(TextureBaseClass & target);
 
     // Map all levels or release any partial mapping and return zero.
     // Both arrays must have capacity entries. Call Unmap on the render thread

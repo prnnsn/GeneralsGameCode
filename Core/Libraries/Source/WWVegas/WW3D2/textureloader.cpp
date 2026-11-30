@@ -1312,6 +1312,11 @@ void TextureLoadTaskClass::Apply_Missing_Texture()
 	WWASSERT(TextureLoader::Is_DX8_Thread());
 	WWASSERT(!LoadTexture2D && !D3DTexture);
 
+	if (Texture->Get_Asset_Type() == TextureBaseClass::TEX_REGULAR) {
+		Renderer::Apply_Missing_Texture_2D(*Texture);
+		return;
+	}
+
 	D3DTexture = MissingTexture::_Get_Missing_Texture();
 	Apply(true);
 }
@@ -1327,7 +1332,10 @@ void TextureLoadTaskClass::Apply(bool initialize)
 	}
 
 	if (LoadTexture2D) {
-		Renderer::Apply_Load_Texture_2D(*Texture, LoadTexture2D, initialize);
+		if (!Renderer::Apply_Load_Texture_2D(*Texture, LoadTexture2D, initialize)) {
+			Renderer::Release_Texture_2D(LoadTexture2D);
+			Apply_Missing_Texture();
+		}
 		return;
 	}
 

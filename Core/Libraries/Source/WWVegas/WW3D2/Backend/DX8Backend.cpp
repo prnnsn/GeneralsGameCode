@@ -36,6 +36,7 @@
 #include "WW3D2/dx8texman.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/formconv.h"
+#include "WW3D2/missingtexture.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
 #include "WWMath/vector2.h"
@@ -390,13 +391,23 @@ void Renderer::Release_Texture_2D(RenderTexture2DHandle & texture)
     }
 }
 
-void Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
+bool Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
                                      bool initialize)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
     WWASSERT(texture && target.Get_Asset_Type() == TextureBaseClass::TEX_REGULAR);
+    if (!texture || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR)
+        return false;
     target.Apply_New_Surface(static_cast<IDirect3DTexture8 *>(texture.value), initialize);
     Release_Texture_2D(texture);
+    return true;
+}
+
+void Renderer::Apply_Missing_Texture_2D(TextureBaseClass & target)
+{
+    auto *missing = MissingTexture::_Get_Missing_Texture();
+    target.Apply_New_Surface(missing, true);
+    missing->Release();
 }
 
 unsigned Renderer::Map_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned char ** data,
