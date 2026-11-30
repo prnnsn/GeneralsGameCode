@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
 #include <d3d11sdklayers.h>
@@ -9,6 +7,8 @@
 #include <cstring>
 #include <memory>
 #include <utility>
+
+#include "WW3D2/Backend/DX11SwapChain.h"
 
 template<class T> struct ReleaseCom { void operator()(T* p) const { if (p) p->Release(); } };
 template<class T> using Com = std::unique_ptr<T, ReleaseCom<T>>;
@@ -26,9 +26,7 @@ enum class FailurePoint { None, AfterDevice, AfterColorView, BeforeResize, After
 
 struct Smoke
 {
-    Com<ID3D11Device> device;
-    Com<ID3D11DeviceContext> context;
-    Com<IDXGISwapChain> swap;
+    DX11Presentation::DeviceSwapChain gpu;
     Com<ID3D11RenderTargetView> rtv;
     Com<ID3D11DepthStencilView> dsv;
     UINT width = 0, height = 0;
@@ -48,17 +46,17 @@ struct Smoke
 
     ~Smoke()
     {
-        if (context) context->ClearState();
+        if (gpu.context) gpu.context->ClearState();
         dsv.reset();
         rtv.reset();
-        swap.reset();
-        if (context) context->Flush();
-        context.reset();
+        gpu.swap_chain.Reset();
+        if (gpu.context) gpu.context->Flush();
+        gpu.context.Reset();
 
-        if (device && (device->GetCreationFlags() & D3D11_CREATE_DEVICE_DEBUG))
+        if (gpu.device && (gpu.device->GetCreationFlags() & D3D11_CREATE_DEVICE_DEBUG))
         {
             ID3D11Debug* debug = nullptr;
-            if (Check(device->QueryInterface(__uuidof(ID3D11Debug),
+            if (Check(gpu.device->QueryInterface(__uuidof(ID3D11Debug),
                        reinterpret_cast<void**>(&debug)), "Query ID3D11Debug"))
             {
                 const Com<ID3D11Debug> owner(debug);
@@ -77,41 +75,16 @@ struct Smoke
 
     bool Init(HWND window, bool warp, bool debug)
     {
-        DXGI_SWAP_CHAIN_DESC desc = {};
-        desc.BufferDesc.Width = 320;
-        desc.BufferDesc.Height = 240;
-        desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.SampleDesc.Count = 1;
-        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        desc.BufferCount = 1;
-        desc.OutputWindow = window;
-        desc.Windowed = TRUE;
-        desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-        const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0 };
-        D3D_FEATURE_LEVEL selected = {};
-        ID3D11Device* d = nullptr;
-        ID3D11DeviceContext* ctx = nullptr;
-        IDXGISwapChain* sc = nullptr;
-        auto create = [&](UINT flags) {
-            HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr,
-                warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                flags, levels, 1, D3D11_SDK_VERSION, &desc, &sc, &d, &selected, &ctx);
-            device.reset(d); context.reset(ctx); swap.reset(sc);
-            d = nullptr; ctx = nullptr; sc = nullptr;
-            return hr;
-        };
-        HRESULT hr = create(debug ? D3D11_CREATE_DEVICE_DEBUG : 0);
-        if (debug && hr == DXGI_ERROR_SDK_COMPONENT_MISSING)
-        {
+        const UINT width = 320, height = 240;
+        if (!Check(DX11Presentation::Create(window, width, height, warp, debug, gpu),
+                   "CreateDeviceAndSwapChain"))
+            return false;
+        if (gpu.debug_layer_unavailable)
             std::puts("Debug layer unavailable; retry without it");
-            swap.reset(); context.reset(); device.reset();
-            hr = create(0);
-        }
-        if (!Check(hr, "CreateDeviceAndSwapChain") || !device || !context || !swap) return false;
         if (Inject(FailurePoint::AfterDevice, "Injected failure after device creation")) return false;
-        std::printf("Driver: %s; feature level: 0x%x\n", warp ? "WARP" : "hardware", unsigned(selected));
+        std::printf("Driver: %s; feature level: 0x%x\n", warp ? "WARP" : "hardware", unsigned(gpu.feature_level));
         IDXGIDevice* dxgi_raw = nullptr;
-        if (!Check(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi_raw)), "Query IDXGIDevice")) return false;
+        if (!Check(gpu.device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi_raw)), "Query IDXGIDevice")) return false;
         Com<IDXGIDevice> dxgi(dxgi_raw);
         IDXGIAdapter* adapter_raw = nullptr;
         if (!Check(dxgi->GetAdapter(&adapter_raw), "GetAdapter")) return false;
@@ -120,15 +93,15 @@ struct Smoke
         if (!Check(adapter->GetDesc(&ad), "GetAdapterDesc")) return false;
         std::printf("Adapter vendor 0x%x device 0x%x\n", ad.VendorId, ad.DeviceId);
         UINT support = 0;
-        if (!Check(device->CheckFormatSupport(DXGI_FORMAT_D24_UNORM_S8_UINT, &support), "Check depth format") ||
+        if (!Check(gpu.device->CheckFormatSupport(DXGI_FORMAT_D24_UNORM_S8_UINT, &support), "Check depth format") ||
             !(support & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL)) return false;
-        return CreateViews(desc.BufferDesc.Width, desc.BufferDesc.Height);
+        return CreateViews(width, height);
     }
 
     bool CreateViews(UINT expected_width, UINT expected_height)
     {
         ID3D11Texture2D* raw = nullptr;
-        if (!Check(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "GetBuffer")) return false;
+        if (!Check(gpu.swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "GetBuffer")) return false;
         Com<ID3D11Texture2D> back(raw);
         D3D11_TEXTURE2D_DESC bd = {};
         back->GetDesc(&bd);
@@ -139,7 +112,7 @@ struct Smoke
             return false;
         }
         ID3D11RenderTargetView* color = nullptr;
-        if (!Check(device->CreateRenderTargetView(back.get(), nullptr, &color), "CreateRTV")) return false;
+        if (!Check(gpu.device->CreateRenderTargetView(back.get(), nullptr, &color), "CreateRTV")) return false;
         Com<ID3D11RenderTargetView> next_rtv(color);
         if (Inject(FailurePoint::AfterColorView, "Injected failure after RTV creation")) return false;
         D3D11_TEXTURE2D_DESC dd = {};
@@ -149,10 +122,10 @@ struct Smoke
         dd.SampleDesc.Count = 1; dd.Usage = D3D11_USAGE_DEFAULT;
         dd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
         ID3D11Texture2D* depth = nullptr;
-        if (!Check(device->CreateTexture2D(&dd, nullptr, &depth), "Create depth texture")) return false;
+        if (!Check(gpu.device->CreateTexture2D(&dd, nullptr, &depth), "Create depth texture")) return false;
         Com<ID3D11Texture2D> depth_owner(depth);
         ID3D11DepthStencilView* view = nullptr;
-        if (!Check(device->CreateDepthStencilView(depth, nullptr, &view), "CreateDSV")) return false;
+        if (!Check(gpu.device->CreateDepthStencilView(depth, nullptr, &view), "CreateDSV")) return false;
         rtv = std::move(next_rtv); dsv.reset(view);
         width = bd.Width; height = bd.Height;
         return true;
@@ -161,15 +134,15 @@ struct Smoke
     bool Resize(UINT w, UINT h)
     {
         if (!w || !h) return true; // minimized: keep existing resources, no present
-        context->OMSetRenderTargets(0, nullptr, nullptr);
-        context->ClearState();
+        gpu.context->OMSetRenderTargets(0, nullptr, nullptr);
+        gpu.context->ClearState();
         rtv.reset(); dsv.reset();
         width = height = 0;
-        context->Flush();
+        gpu.context->Flush();
         if (Inject(FailurePoint::BeforeResize, "Injected failure before ResizeBuffers")) return false;
-        if (!Check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers"))
+        if (!Check(gpu.swap_chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers"))
         {
-            std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(device->GetDeviceRemovedReason()));
+            std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(gpu.device->GetDeviceRemovedReason()));
             return false;
         }
         if (Inject(FailurePoint::AfterResize, "Injected failure after ResizeBuffers")) return false;
@@ -180,27 +153,27 @@ struct Smoke
     {
         if (!HasViews()) return false;
         ID3D11RenderTargetView* target = rtv.get();
-        context->OMSetRenderTargets(1, &target, dsv.get());
+        gpu.context->OMSetRenderTargets(1, &target, dsv.get());
         D3D11_VIEWPORT vp = {};
         vp.Width = float(width); vp.Height = float(height); vp.MaxDepth = 1.0f;
-        context->RSSetViewports(1, &vp);
+        gpu.context->RSSetViewports(1, &vp);
         const float color[] = {green ? 0.0f : 1.0f, green ? 1.0f : 0.0f, 0, 1};
-        context->ClearRenderTargetView(rtv.get(), color);
-        context->ClearDepthStencilView(dsv.get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+        gpu.context->ClearRenderTargetView(rtv.get(), color);
+        gpu.context->ClearDepthStencilView(dsv.get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
         ID3D11Texture2D* raw = nullptr;
-        if (!Check(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "Readback buffer")) return false;
+        if (!Check(gpu.swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&raw)), "Readback buffer")) return false;
         Com<ID3D11Texture2D> back(raw);
         D3D11_TEXTURE2D_DESC rd = {};
         back->GetDesc(&rd);
         rd.Usage = D3D11_USAGE_STAGING; rd.BindFlags = 0; rd.MiscFlags = 0;
         rd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* staging = nullptr;
-        if (!Check(device->CreateTexture2D(&rd, nullptr, &staging), "Create readback")) return false;
+        if (!Check(gpu.device->CreateTexture2D(&rd, nullptr, &staging), "Create readback")) return false;
         Com<ID3D11Texture2D> read(staging);
-        context->OMSetRenderTargets(0, nullptr, nullptr);
-        context->CopyResource(read.get(), back.get());
+        gpu.context->OMSetRenderTargets(0, nullptr, nullptr);
+        gpu.context->CopyResource(read.get(), back.get());
         D3D11_MAPPED_SUBRESOURCE map = {};
-        if (!Check(context->Map(read.get(), 0, D3D11_MAP_READ, 0, &map), "Map readback")) return false;
+        if (!Check(gpu.context->Map(read.get(), 0, D3D11_MAP_READ, 0, &map), "Map readback")) return false;
         const unsigned char expected[] = {static_cast<unsigned char>(green ? 0 : 255),
             static_cast<unsigned char>(green ? 255 : 0), 0, 255};
         bool ok = map.pData && map.RowPitch >= width * 4u;
@@ -213,12 +186,12 @@ struct Smoke
                     if (std::memcmp(row + x*4u, expected, 4) != 0) { ok = false; break; }
             }
         }
-        context->Unmap(read.get(), 0);
+        gpu.context->Unmap(read.get(), 0);
         if (!ok) { std::fputs("Readback mismatch\n", stderr); return false; }
         if (Inject(FailurePoint::BeforePresent, "Injected failure before Present")) return false;
-        HRESULT hr = swap->Present(0, 0);
+        HRESULT hr = gpu.swap_chain->Present(0, 0);
         if (hr == S_OK) presented = true;
-        if (FAILED(hr)) std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(device->GetDeviceRemovedReason()));
+        if (FAILED(hr)) std::fprintf(stderr, "Device reason: 0x%08lx\n", static_cast<unsigned long>(gpu.device->GetDeviceRemovedReason()));
         if (hr == DXGI_STATUS_OCCLUDED) std::puts("Present occluded (readback verified)");
         return Check(hr, "Present");
     }
@@ -279,6 +252,25 @@ static bool MinimizeRestore(HWND window, Smoke& smoke)
 
 static bool VerifyInjectedFailures(HWND window, bool warp, bool debug)
 {
+    {
+        Smoke test;
+        if (DX11Presentation::Create(window, 0, 240, warp, debug, test.gpu) != E_INVALIDARG ||
+            test.gpu.device || test.gpu.context || test.gpu.swap_chain)
+        {
+            std::fputs("Zero-width creation did not leave an empty device\n", stderr);
+            return false;
+        }
+        if (!test.Init(window, warp, debug)) return false;
+        auto* swap = test.gpu.swap_chain.Get();
+        if (DX11Presentation::Create(window, 320, 240, warp, debug, test.gpu) != E_INVALIDARG ||
+            test.gpu.swap_chain.Get() != swap)
+        {
+            std::fputs("Repeated creation did not preserve the active swap chain\n", stderr);
+            return false;
+        }
+        if (!test.DrawAndVerify()) return false;
+    }
+
     const FailurePoint points[] = {FailurePoint::AfterDevice, FailurePoint::AfterColorView,
         FailurePoint::BeforeResize, FailurePoint::AfterResize, FailurePoint::BeforePresent};
     for (FailurePoint point : points)
