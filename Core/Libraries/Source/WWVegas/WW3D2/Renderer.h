@@ -32,6 +32,7 @@ class LightClass;
 class LightEnvironmentClass;
 class Matrix3D;
 class Matrix4x4;
+class RenderDeviceDescClass;
 class Vector3;
 class ShaderClass;
 class TextureBaseClass;
@@ -81,8 +82,18 @@ public:
     static bool Init(void * window, bool lite);
     static void Shutdown();
 
+    static bool Set_Render_Device(const char * name, int width, int height, int bits,
+                                  int windowed, bool resize_window);
+    static bool Set_Render_Device(int device, int width, int height, int bits, int windowed,
+                                  bool resize_window, bool reset_device, bool restore_assets);
+    static bool Set_Any_Render_Device();
+    static bool Set_Next_Render_Device();
+    static bool Toggle_Windowed();
+    static bool Set_Device_Resolution(int width, int height, int bits, int windowed, bool resize_window);
+
     static int Get_Render_Device_Count();
     static int Get_Render_Device();
+    static const RenderDeviceDescClass & Get_Render_Device_Desc(int device_index);
     static const char * Get_Render_Device_Name(int device_index);
     static void Get_Device_Resolution(int & width, int & height, int & bits, bool & windowed);
     static void Get_Render_Target_Resolution(int & width, int & height, int & bits, bool & windowed);
@@ -93,8 +104,22 @@ public:
     static unsigned Get_Max_Square_Texture_Size();
     static bool Supports_Texture_2D_Format(WW3DFormat format);
     static int Get_Swap_Interval();
+    static void Set_Swap_Interval(int interval);
     static bool Has_Stencil();
     static WW3DFormat Get_Back_Buffer_Format();
+
+    static bool Registry_Save_Render_Device(const char * sub_key);
+    static bool Registry_Save_Render_Device(const char * sub_key, int device, int width, int height,
+                                            int depth, bool windowed, int texture_depth);
+    static bool Registry_Load_Render_Device(const char * sub_key, bool resize_window);
+    static bool Registry_Load_Render_Device(const char * sub_key, char * device, int device_len,
+                                            int & width, int & height, int & depth, int & windowed,
+                                            int & texture_depth);
+
+    // A readiness query leaves device state untouched. Prepare_Frame may
+    // attempt recovery and tell the caller to skip the current frame.
+    static bool Is_Device_Ready();
+    static bool Prepare_Frame();
 
     static void Set_Gamma(float gamma, float bright, float contrast, bool calibrate = true, bool uselimit = true);
 

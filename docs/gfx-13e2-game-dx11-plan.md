@@ -1,0 +1,62 @@
+# GFX 13e.2 game DX11 bring-up and 13e.3 acceptance
+
+The reference is fork main at `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` with tree `d6dfbebc88ed192d0ce4d2c729f9c6cea78f1b69`. Use the accepted DX8 runs from PR #148 for historical comparison. For paired performance measurements, use identical data, settings and instrumentation on both backends. Issues #124 and #125 track the migration.
+
+## Implementation order
+
+| Slice | Work and dependencies | Check after owner authorization |
+| --- | --- | --- |
+| Shared device creation | Move the windowed D3D11.0 device and swap-chain creation from the device smoke into `DX11SwapChain`. The existing smoke uses the shared implementation and keeps its readback and injected failure checks. | Win32 device smoke on the same hardware and WARP. Check release/debug fallback, first present, resize, minimize/restore and repeated startup. |
+| Presentation and device setup | Route WW3D device creation, mode changes and frame availability through the existing renderer boundary. Reuse the shared swap chain and `DX11RenderTargets` depth/target code. Decide the first opt-in game build shape with the architect using the current link-selected `Renderer` contract. | Batch build wiring, backend identification and startup diagnostics with presentation initialization. Check the DX8 default and clean failure of explicit DX11 startup when unsupported. |
+| Resource ownership | Migrate the handles owned by textures, surfaces and vertex/index buffers. Reuse `DX11Texture2D`, `DX11TextureSubresources`, `DX11ImmutableBuffer`, `DX11StreamingBuffer` and `DX11SurfaceReadback`. Keep texture/surface ownership and streaming geometry in independently reviewable commits. | Resource smoke plus targeted asset checks. Verify pending texture uploads, balanced references and mappings, BC/legacy DDS, sRGB, mip chains, cube/volume resources and screenshot/readback. |
+| Game frame | Bind the existing fixed-function shaders, state cache and indexed draw path to the game device. Bring up the shell/UI and a skirmish, then shadows, terrain/water, world meshes, particles, decals and minimap. Preserve DX8 ordering and asset semantics. | Batch call sites that preserve the same state and ownership contract. Run screenshot comparisons and a gameplay smoke on original Generals, Zero Hour and Contra Invasion before exposing DX11 for wider testing. |
+| Window and device lifecycle | Connect resize, fullscreen mode changes, minimize/restore and device removal to the game resource lifecycle. Retest resource recreation on game data. | Independently test failure rollback, repeated map loads and window transitions. Log the failing operation and DXGI removal reason. Keep DX8 selectable as the reference. |
+
+Backend selection is opt-in at startup for the first game build. Prefer retaining the current one-backend-per-build link contract for the first playable target, subject to architect review. An unavailable DX11 selection should report a clear error. A future startup fallback must finish DX11 cleanup before initializing DX8 and must report the backend actually selected.
+
+### Native dependencies that still gate game startup
+
+- Game and editor device setup, mode changes, registry settings and per-frame availability now use `Renderer`. The linked game implementation is DX8. An opt-in DX11 game target still needs a backend implementation for device setup, color and depth targets, and presentation.
+- `TextureBaseClass`, `SurfaceClass` and the vertex/index buffer classes currently own typed DX8 handles. A DX11 draw path requires consistent creation, mapping, binding and destruction for each native resource.
+- `W3DDisplay` still queries DX8 capabilities. WW3D still uses native DX8 paths for screenshot capture, surface copies and several rendering settings. Inspect those and both World Builders before enabling a game or editor selection.
+
+The first slice shares creation code with the smoke target. It can be rolled back independently before other slices depend on it. CI #149, PR #94, the mesh decal candidate and GFX 30–32 remain separate. GFX 13f requires a separate decision.
+
+### Shared device creation validation
+
+The standalone `gfx_dx11_smoke` target built in Win32 Release using Visual Studio 2022, MSVC 19.44.35230 and Windows SDK 10.0.26100.0. The executable SHA-256 is `9E10B2E86F290F09D824F069A52F270CC43962CD223A1978FCA3052B6C3AE834`. The build manifest records the four source hashes.
+
+| Driver | Normal | `--failures` | `--debug --failures` |
+| --- | --- | --- | --- |
+| NVIDIA GeForce RTX 5080, 32.0.16.2140 | PASS | PASS | PASS with fallback. Debug Layer and live objects BLOCKED. |
+| Microsoft WARP | PASS | PASS | PASS with fallback. Debug Layer and live objects BLOCKED. |
+
+With feature level 11_0, the smoke passed readback, presentation, resize, minimize/restore, repeated initialization, invalid creation and injected failures. The four source files used by that build matched the manifest after the next slice. DX11 game and World Builder runtime remain NOT TESTED.
+
+### Game device setup and frame availability validation
+
+`WW3D` delegates device selection, mode changes, registry calls and swap interval to `Renderer`. `Prepare_Frame` preserves DX8 device loss handling, including attempting a reset and skipping the current frame when a reset is requested. `W3DDisplay` uses a separate readiness query before updating visible geometry, including repeated render passes. The two queries retain their previous behavior when no native device exists. The slice changes no game file formats and preserves the DX8 default.
+
+Win32 Release builds succeeded for both games, both World Builders and both GoogleTest targets. CTest passed 294 cases per game. Windowed launches of Generals, Zero Hour and Contra Invasion reached responsive main windows and exited with code 0. Both World Builders opened Tournament Desert and the fixture hashes matched before and after. World Builder Zero Hour closed normally. World Builder Generals repeated the baseline exit failure `0xC0000374` after a close request.
+
+Strict headless playback exited with code 0 and reported no CRC mismatch for the Contra control at `04:49/04:49` and for both short mixed-match replays at the baseline log markers `00:23/00:23` and `00:25/00:26`. The two mixed-match runs use the normalized data setup from first-integration validation. The Win32 Release executable and tested source hashes, CTest output and runtime logs are in the project backup `GFX13e2-DeviceBoundary-20261130-150343Z`.
+
+The installed Contra executable passed a windowed startup and shutdown check. Its SHA-256 is `C9631E3C4E3D50804B24E2D521FCA2186CF13B2D317761CAC22DDAD7C995F297`. The previous mod executable and installation hashes are in `mod-rollback` in the same project backup. Restore `generals.exe.before` as `generals.exe` with the game closed to roll back the local installation.
+
+Changing fullscreen resolution from 1920×1080 to 1024×768 in Contra Invasion blocked main menu clicks on the PR #148 reference executable and on the first 13e.2 build. The input trace shows those clicks reaching `ControlBar.wnd:EnvFogEffectParent` after recreating the control bar above the menu. The owner authorized the UI fix within 13e.2. Both games now recreate the control bar before restoring shell layouts when applying or cancelling a resolution change. This restores the startup window order and leaves the mod's UI layout files intact.
+
+In the corrected Win32 Release build, `Options` reopened after confirming 1920×1080 → 1024×768. After applying 800×600 and selecting `Cancel` in the confirmation dialog, the game restored 1024×768 and both `Options` and `Solo Play` responded. Both games and both editors built, CTest passed 588 cases, and three reference replays passed strict CRC validation. Reproduction steps, logs, executable hashes and rollback are in project backup `GFX13e2-Fullscreen-20261130-151412Z`.
+
+The owner accepted the corrected Contra Invasion build, SHA-256 `834DED8F2EF701ECF6773276B4D966991304119503E04CB722B1EEE23463B52C`. They confirmed menu clicks after fullscreen and windowed resolution changes, Alt+Tab and map reload. Separate gameplay HUD input cases and resolution changes in the stock games were not reported. This closes the DX8 device-boundary check for this slice.
+
+## GFX 13e.3 acceptance
+
+| Gate | Required evidence |
+| --- | --- |
+| Builds and launch | Both game and both World Builder variants. Record the exact commit, target/build settings, EXE hashes, driver and selected backend. Exercise default DX8, explicit DX11 and an unavailable DX11 startup. |
+| Visual compatibility | Match camera, settings, input and game tick for DX8/DX11 screenshots. Cover terrain, shoreline/water, shadows, animated and static meshes, transparency/fog/decals, particles and trails, UI/fonts/minimap and the zoom crossings at 2400 and 3000 in Contra Invasion. Verify both editors open maps unchanged and render waypoints, trigger/boundary overlays, brush previews and wireframe. |
+| Resource lifecycle | Verify resize, minimize/restore, Alt+Tab, fullscreen/window transitions, repeated map loads, shutdown and device removal/recovery or clear failure. Run hardware and WARP smoke. Use DX11 Debug Layer and inspect live objects after shutdown, including the injected failure and restart paths. Record a blocked Debug Layer run separately. |
+| SIM and compatibility | Verify saved-game loading and strict replay playback with matching data. Compare per-tick SIM CRC and RNG state in a diagnostic replay and run a LAN match under battle load with differing render rates. Record the first differing tick and confirm that game data, INI precedence and client settings are comparable. |
+| Performance | Capture comparable light and battle segments at matching logic ticks before the results screen. Report frame-time percentiles, CPU/GPU time, RAM/VRAM and draw counts when measurable. Repeat with alternating order and investigate repeatable regressions outside the measured run-to-run variance. |
+
+Record PASS, FAIL, BLOCKED or NOT TESTED for each gate and cite the logs. Track pre-existing World Builder Generals exit code `0xC0000374` and Win32 `.big1` alias loading in their own reports. Decide any acceptance exceptions with the architect before progressing to DX8 removal.

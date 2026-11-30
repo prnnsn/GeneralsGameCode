@@ -87,6 +87,39 @@ void Renderer::Shutdown()
     Initialized = false;
 }
 
+bool Renderer::Set_Render_Device(const char * name, int width, int height, int bits,
+                                 int windowed, bool resize_window)
+{
+    return DX8Wrapper::Set_Render_Device(name, width, height, bits, windowed, resize_window);
+}
+
+bool Renderer::Set_Render_Device(int device, int width, int height, int bits, int windowed,
+                                 bool resize_window, bool reset_device, bool restore_assets)
+{
+    return DX8Wrapper::Set_Render_Device(device, width, height, bits, windowed,
+                                         resize_window, reset_device, restore_assets);
+}
+
+bool Renderer::Set_Any_Render_Device()
+{
+    return DX8Wrapper::Set_Any_Render_Device();
+}
+
+bool Renderer::Set_Next_Render_Device()
+{
+    return DX8Wrapper::Set_Next_Render_Device();
+}
+
+bool Renderer::Toggle_Windowed()
+{
+    return DX8Wrapper::Toggle_Windowed();
+}
+
+bool Renderer::Set_Device_Resolution(int width, int height, int bits, int windowed, bool resize_window)
+{
+    return DX8Wrapper::Set_Device_Resolution(width, height, bits, windowed, resize_window);
+}
+
 int Renderer::Get_Render_Device_Count()
 {
     return DX8Wrapper::Get_Render_Device_Count();
@@ -95,6 +128,11 @@ int Renderer::Get_Render_Device_Count()
 int Renderer::Get_Render_Device()
 {
     return DX8Wrapper::Get_Render_Device();
+}
+
+const RenderDeviceDescClass & Renderer::Get_Render_Device_Desc(int device_index)
+{
+    return DX8Wrapper::Get_Render_Device_Desc(device_index);
 }
 
 const char * Renderer::Get_Render_Device_Name(int device_index)
@@ -137,6 +175,11 @@ int Renderer::Get_Swap_Interval()
     return DX8Wrapper::Get_Swap_Interval();
 }
 
+void Renderer::Set_Swap_Interval(int interval)
+{
+    DX8Wrapper::Set_Swap_Interval(interval);
+}
+
 bool Renderer::Has_Stencil()
 {
     return DX8Wrapper::Has_Stencil();
@@ -145,6 +188,52 @@ bool Renderer::Has_Stencil()
 WW3DFormat Renderer::Get_Back_Buffer_Format()
 {
     return DX8Wrapper::getBackBufferFormat();
+}
+
+bool Renderer::Registry_Save_Render_Device(const char * sub_key)
+{
+    return DX8Wrapper::Registry_Save_Render_Device(sub_key);
+}
+
+bool Renderer::Registry_Save_Render_Device(const char * sub_key, int device, int width, int height,
+                                           int depth, bool windowed, int texture_depth)
+{
+    return DX8Wrapper::Registry_Save_Render_Device(sub_key, device, width, height, depth, windowed, texture_depth);
+}
+
+bool Renderer::Registry_Load_Render_Device(const char * sub_key, bool resize_window)
+{
+    return DX8Wrapper::Registry_Load_Render_Device(sub_key, resize_window);
+}
+
+bool Renderer::Registry_Load_Render_Device(const char * sub_key, char * device, int device_len,
+                                           int & width, int & height, int & depth, int & windowed,
+                                           int & texture_depth)
+{
+    return DX8Wrapper::Registry_Load_Render_Device(sub_key, device, device_len, width, height, depth,
+                                                  windowed, texture_depth);
+}
+
+bool Renderer::Is_Device_Ready()
+{
+    auto * device = DX8Wrapper::_Get_D3D_Device8();
+    return device && device->TestCooperativeLevel() == D3D_OK;
+}
+
+bool Renderer::Prepare_Frame()
+{
+    auto * device = DX8Wrapper::_Get_D3D_Device8();
+    // Preserve WW3D::Begin_Render's behavior when no native device is present.
+    if (!device)
+        return true;
+
+    const HRESULT result = device->TestCooperativeLevel();
+    if (result == D3DERR_DEVICENOTRESET)
+    {
+        WWDEBUG_SAY(("WW3D::Begin_Render is resetting the device."));
+        DX8Wrapper::Reset_Device();
+    }
+    return result == D3D_OK;
 }
 
 void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibrate, bool uselimit)
