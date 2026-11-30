@@ -44,9 +44,7 @@
 #include "font3d.h"
 #include "WWMath/rect.h"
 #include "texture.h"
-#include "WWMath/matrix4.h"
 #include "WWMath/matrix3d.h"
-#include "vertmaterial.h"
 #include "WWDebug/wwprofile.h"
 #include "WWDebug/wwmemlog.h"
 #include "assetmgr.h"
@@ -609,16 +607,6 @@ void Render2DClass::Render()
 		return;
 	}
 
-	// save the view and projection matrices since we're nuking them
-	Matrix4x4 view,proj;
-	Matrix4x4 identity(true);
-
-	Renderer::Get_Transform(RenderTransform_View,view);
-	Renderer::Get_Transform(RenderTransform_Projection,proj);
-
-	//
-	//	Configure the viewport for entire screen
-	//
 	int width, height, bits;
 	bool windowed;
 	WW3D::Get_Device_Resolution( width, height, bits, windowed );
@@ -629,24 +617,7 @@ void Render2DClass::Render()
 	vp.height	= height;
 	vp.min_z		= 0;
 	vp.max_z		= 1;
-	Renderer::Set_Viewport(vp);
-	Renderer::Set_Texture(0,Texture);
-
-	VertexMaterialClass *vm=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	Renderer::Set_Material(vm);
-	REF_PTR_RELEASE(vm);
-
-	Renderer::Set_World_Identity();
-	Renderer::Set_View_Identity();
-	Renderer::Set_Transform(RenderTransform_Projection,identity);
-
-	Renderer::Draw_2D_Triangles(batch, Shader, IsGrayScale);
-
-	Renderer::Set_Transform(RenderTransform_View,view);
-	Renderer::Set_Transform(RenderTransform_Projection,proj);
-	if (IsGrayScale)
-		ShaderClass::Invalidate();	//force both stages to be reset.
-
+	Renderer::Draw_2D_Triangles(batch, vp, Shader, Texture, IsGrayScale);
 }
 
 

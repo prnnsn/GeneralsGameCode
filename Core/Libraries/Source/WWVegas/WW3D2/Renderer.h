@@ -174,11 +174,10 @@ public:
     // Buffer allocation/binding and texture sampler policy remain separate.
     static void Set_Shader(const ShaderClass & shader);
     static void Set_Texture(unsigned stage, TextureBaseClass * texture);
-    // Apply the legacy opaque grayscale override for a 2D draw.
-    // The caller invalidates the shader after drawing so the next draw restores its state.
-    static void Apply_2D_Grayscale_State();
-    // Positions are already in W3D's normalized 2D coordinates.
-    static void Draw_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale);
+    // Positions are already in W3D's normalized 2D coordinates. The renderer
+    // supplies the device-specific state for the whole 2D draw.
+    static void Draw_2D_Triangles(const Render2DTriangles & batch, const RenderViewport & viewport,
+                                  const ShaderClass & shader, TextureClass * texture, bool grayscale);
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
@@ -377,4 +376,7 @@ public:
     static void Set_Light(unsigned index, const LightClass & light);
     static void Clear_Light(unsigned index);
     static void Set_Fog(bool enable, const Vector3 & color, float start, float end);
+
+private:
+    static void Submit_2D_Triangles(const Render2DTriangles &batch, const ShaderClass &shader, bool grayscale);
 };

@@ -87,9 +87,11 @@ TextureFilterClass::TextureFilterClass(MipCountType mip_level_count)
 */
 void TextureFilterClass::Apply(unsigned int stage)
 {
-	Renderer::Set_Texture_Min_Filter(stage, _MinTextureFilters[stage][TextureMinFilter]);
-	Renderer::Set_Texture_Mag_Filter(stage, _MagTextureFilters[stage][TextureMagFilter]);
-	Renderer::Set_Texture_Mip_Filter(stage, _MipMapFilters[stage][MipMapFilter]);
+	Renderer::TextureFilter min, mag, mip;
+	Get_Resolved_Filters(stage, min, mag, mip);
+	Renderer::Set_Texture_Min_Filter(stage, min);
+	Renderer::Set_Texture_Mag_Filter(stage, mag);
+	Renderer::Set_Texture_Mip_Filter(stage, mip);
 
 	switch (Get_U_Addr_Mode())
 	{
@@ -112,6 +114,14 @@ void TextureFilterClass::Apply(unsigned int stage)
 		Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Clamp);
 		break;
 	}
+}
+
+void TextureFilterClass::Get_Resolved_Filters(unsigned stage, Renderer::TextureFilter &min,
+	Renderer::TextureFilter &mag, Renderer::TextureFilter &mip) const
+{
+	min = _MinTextureFilters[stage][TextureMinFilter];
+	mag = _MagTextureFilters[stage][TextureMagFilter];
+	mip = _MipMapFilters[stage][MipMapFilter];
 }
 
 //**********************************************************************************************

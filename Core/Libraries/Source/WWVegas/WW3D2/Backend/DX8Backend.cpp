@@ -39,6 +39,8 @@
 #include "WW3D2/missingtexture.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
+#include "WW3D2/vertmaterial.h"
+#include "WWMath/matrix4.h"
 #include "WWMath/vector2.h"
 #include "WWMath/vector3.h"
 #include "WWLib/ref_ptr.h"
@@ -361,7 +363,7 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass * texture)
     DX8Wrapper::Set_Texture(stage, texture);
 }
 
-void Renderer::Apply_2D_Grayscale_State()
+static void Apply_2D_Grayscale_State()
 {
     DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
     DX8Wrapper::Apply_Render_State_Changes();
@@ -851,7 +853,7 @@ bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass & access, const void
     return uploaded;
 }
 
-void Renderer::Draw_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale)
+void Renderer::Submit_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale)
 {
     if (!DX8Wrapper::_Get_D3D_Device8() || !batch.vertex_count || !batch.index_count ||
         batch.vertex_count > RenderBuffers::MaxElements || batch.index_count > RenderBuffers::MaxElements ||
@@ -898,6 +900,31 @@ void Renderer::Draw_2D_Triangles(const Render2DTriangles & batch, const ShaderCl
         Set_Shader(shader);
     Draw_Triangles(0, static_cast<unsigned short>(batch.index_count / 3), 0,
                    static_cast<unsigned short>(batch.vertex_count));
+}
+
+void Renderer::Draw_2D_Triangles(const Render2DTriangles &batch, const RenderViewport &viewport,
+                                 const ShaderClass &shader, TextureClass *texture, bool grayscale)
+{
+    Matrix4x4 view, projection;
+    const Matrix4x4 identity(true);
+    Get_Transform(RenderTransform_View, view);
+    Get_Transform(RenderTransform_Projection, projection);
+
+    Set_Viewport(viewport);
+    Set_Texture(0, texture);
+    auto *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+    Set_Material(material);
+    REF_PTR_RELEASE(material);
+    Set_World_Identity();
+    Set_View_Identity();
+    Set_Transform(RenderTransform_Projection, identity);
+
+    Submit_2D_Triangles(batch, shader, grayscale);
+
+    Set_Transform(RenderTransform_View, view);
+    Set_Transform(RenderTransform_Projection, projection);
+    if (grayscale)
+        ShaderClass::Invalidate();
 }
 
 bool Renderer::Upload_Dynamic_Indices(DynamicIBAccessClass & access, const unsigned short * source)
