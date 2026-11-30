@@ -289,6 +289,8 @@ The DX11 diagnostic verified the back-buffer readback, pixel colors and alpha, R
 
 The installed Contra DX8 executable has SHA-256 `1AF7967B3CCA73028A3FE903EA9341AEA5DBF97D9C4DB758A1C8A36B5DA0FCBF`. The DX11 diagnostic has SHA-256 `BB8842C4F9312D8F1FB9B5E49BBFF2206D8110536566A0402F0C811BFDB14B17`. Build logs and rollback are in project backup `GFX13e2-FrameReadback-20261130-210238Z`. In a Contra skirmish, use F12 and Ctrl+F12. Check the new JPEG and PNG for the map and HUD, channel order, orientation and dimensions. Legacy AVI encoding was not exercised. Restore `mod-rollback/generals.exe.before` after closing the game for local rollback. Revert the DX11 capture commit before the shared capture commit for source rollback.
 
+The owner accepted the installed Contra DX8 build. F12 saved JPEG and Ctrl+F12 saved PNG. Both screenshots showed the map and HUD with the expected colors, orientation and dimensions.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
