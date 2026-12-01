@@ -37,6 +37,7 @@
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RewritableGeometry.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/shader.h"
@@ -254,11 +255,13 @@ Int DrawObject::initData()
 	freeMapResources();	//free old data and ib/vb
 
 	m_numTriangles = 2*NUM_TRI;
-	m_indexBuffer=NEW_REF(DX8IndexBufferClass,(m_numTriangles*3, DX8IndexBufferClass::USAGE_DYNAMIC));
+	m_indexBuffer=RenderBuffers::CreateRewritableIndices(m_numTriangles*3);
 
 	// Fill up the IB
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexBuffer, 0, m_indexBuffer ? m_indexBuffer->Get_Index_Count() : 0);
+	UnsignedShort *ib = static_cast<UnsignedShort *>(lockIdxBuffer.Data());
+	if (!ib)
+		return 0;
 
 	for (i=0; i<3*m_numTriangles; i+=3)
 	{
@@ -269,11 +272,11 @@ Int DrawObject::initData()
 		ib+=3;	//skip the 3 indices we just filled
 	}
 
-	m_vertexBufferTile1=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_numTriangles*3,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_vertexBufferTile2=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_numTriangles*3,DX8VertexBufferClass::USAGE_DYNAMIC));
+	m_vertexBufferTile1=RenderBuffers::CreateRewritableVertices(DX8_FVF_XYZDUV1, sizeof(VertexFormatXYZDUV1), m_numTriangles*3);
+	m_vertexBufferTile2=RenderBuffers::CreateRewritableVertices(DX8_FVF_XYZDUV1, sizeof(VertexFormatXYZDUV1), m_numTriangles*3);
 
-	m_vertexFeedback=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,NUM_FEEDBACK_VERTEX,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_indexFeedback=NEW_REF(DX8IndexBufferClass,(NUM_FEEDBACK_INDEX,DX8IndexBufferClass::USAGE_DYNAMIC));
+	m_vertexFeedback=RenderBuffers::CreateRewritableVertices(DX8_FVF_XYZDUV1, sizeof(VertexFormatXYZDUV1), NUM_FEEDBACK_VERTEX);
+	m_indexFeedback=RenderBuffers::CreateRewritableIndices(NUM_FEEDBACK_INDEX);
 
 	//go with a preset material for now.
 	m_vertexMaterialClass=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
@@ -323,12 +326,14 @@ void DrawObject::updateMeshVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
 	if (m_moldMesh == nullptr) {
@@ -451,12 +456,14 @@ void DrawObject::updateRampVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
 	Int i, j;
@@ -567,12 +574,14 @@ void DrawObject::updateBoundaryVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
  	CWorldBuilderDoc *pDoc = CWorldBuilderDoc::GetActiveDoc();
@@ -743,12 +752,14 @@ void DrawObject::updateAmbientSoundVB()
 {
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
 	MapObject* mo = MapObject::getFirstMapObject();
@@ -853,12 +864,14 @@ void DrawObject::updateWaypointVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
  	CWorldBuilderDoc *pDoc = CWorldBuilderDoc::GetActiveDoc();
@@ -1091,12 +1104,14 @@ void DrawObject::updatePolygonVB(PolygonTrigger *pTrig, Bool selected, Bool isOp
 	green = green<<8;
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
 	Int i;
@@ -1185,12 +1200,14 @@ void DrawObject::updateFeedbackVB()
 	const Int theAlpha = 64;
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, D3DLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	Renderer::BufferWrite lockIdxBuffer(m_indexFeedback, 0, m_indexFeedback ? m_indexFeedback->Get_Index_Count() : 0);
+	UnsignedShort *ib=static_cast<UnsignedShort *>(lockIdxBuffer.Data());
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, D3DLOCK_DISCARD);
-	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+	Renderer::BufferWrite lockVtxBuffer(m_vertexFeedback, 0, m_vertexFeedback ? m_vertexFeedback->Get_Vertex_Count() : 0);
+	VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+		return;
 	VertexFormatXYZDUV1 *curVb = vb;
 
 	Bool doubleResolution = 0;
@@ -1372,7 +1389,7 @@ but doesn't, really.
 
 /** updateVB puts a circle with an arrow into the vertex buffer. */
 
-Int DrawObject::updateVB(DX8VertexBufferClass	*pVB, Int color, Bool doArrow, Bool doDiamond)
+Int DrawObject::updateVB(VertexBufferClass	*pVB, Int color, Bool doArrow, Bool doDiamond)
 {
 	Int i, k;
 
@@ -1394,8 +1411,10 @@ Int DrawObject::updateVB(DX8VertexBufferClass	*pVB, Int color, Bool doArrow, Boo
 	if (pVB )
 	{
 
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(pVB, D3DLOCK_DISCARD);
-		VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
+		Renderer::BufferWrite lockVtxBuffer(pVB, 0, pVB ? pVB->Get_Vertex_Count() : 0);
+		VertexFormatXYZDUV1 *vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+		if (!vb)
+			return 0;
 
 		const Real theZ = 0.0f;
 		Real theRadius = THE_RADIUS;
