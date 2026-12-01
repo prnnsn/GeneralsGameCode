@@ -38,6 +38,7 @@ class Vector2;
 class Vector3;
 class ShaderClass;
 class TextureBaseClass;
+namespace RenderTextures { struct SpatialTextureData; }
 class TextureClass;
 class ZTextureClass;
 class SurfaceClass;
@@ -207,6 +208,7 @@ public:
                                       bool initialize);
     static void Apply_Missing_Texture_2D(TextureBaseClass & target);
     static bool Is_Missing_Texture_2D(const TextureBaseClass &target);
+    static bool Apply_Spatial_Texture(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data);
 
     // Map all levels or release any partial mapping and return zero.
     // Both arrays must have capacity entries. Call Unmap on the render thread
@@ -233,6 +235,7 @@ public:
     static bool Copy_Current_Color_To_Texture(TextureClass *& texture);
     // While active, world draws write a camera-projected texture's alpha and depth.
     static void Set_Projected_Alpha_Mask(TextureClass *texture, const Matrix4x4 *projection);
+    static bool Is_Projected_Alpha_Mask_Active();
     static void Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format);
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);

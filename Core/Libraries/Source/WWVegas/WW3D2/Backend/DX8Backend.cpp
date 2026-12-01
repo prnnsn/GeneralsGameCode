@@ -431,6 +431,11 @@ bool Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DH
     return true;
 }
 
+bool Renderer::Apply_Spatial_Texture(TextureBaseClass &, const RenderTextures::SpatialTextureData &)
+{
+    return false;
+}
+
 bool Renderer::Is_Missing_Texture_2D(const TextureBaseClass &target)
 {
     auto *missing = MissingTexture::_Get_Missing_Texture();
@@ -1015,6 +1020,7 @@ void Renderer::Submit_2D_Triangles(const Render2DTriangles & batch, const Shader
 }
 
 void Renderer::Set_Projected_Alpha_Mask(TextureClass *, const Matrix4x4 *) {}
+bool Renderer::Is_Projected_Alpha_Mask_Active() { return false; }
 
 bool Renderer::Draw_Viewport_Effect(const Render2DTriangles &, const RenderViewport &,
                                      const ShaderClass &, TextureClass &, const RenderViewportEffect &)

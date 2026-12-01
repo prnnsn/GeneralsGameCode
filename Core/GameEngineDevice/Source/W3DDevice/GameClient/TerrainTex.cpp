@@ -370,59 +370,86 @@ void TerrainTextureClass::setLOD(Int LOD)
 //=============================================================================
 Bool TerrainTextureClass::updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell)
 {
-	// D3DTexture is our texture;
-
-	IDirect3DSurface8 *surface_level;
-	D3DSURFACE_DESC surface_desc;
-	D3DLOCKED_RECT locked_rect;
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(0, &surface_level));
-	DX8_ErrorCode(surface_level->GetDesc(&surface_desc));
-	DEBUG_ASSERTCRASH((Int)surface_desc.Width == cellWidth*pixelsPerCell, ("Bitmap too small."));
-	DEBUG_ASSERTCRASH((Int)surface_desc.Height == cellWidth*pixelsPerCell, ("Bitmap too small."));
-	if (surface_desc.Width != cellWidth*pixelsPerCell) {
+	const Int extent = cellWidth * pixelsPerCell;
+	if (!htMap || extent <= 0 || Get_Width() != extent || Get_Height() != extent)
 		return false;
-	}
 
-	DX8_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
+	auto writeTiles = [&](unsigned char *pixels, unsigned pitch)
+	{
+		for (Int cellY = 0; cellY < cellWidth; ++cellY)
+		{
+			for (Int cellX = 0; cellX < cellWidth; ++cellX)
+			{
+				const auto *source = htMap->getPointerToTileData(xCell + cellX, yCell + cellY, pixelsPerCell);
+				if (!source)
+					continue;
 
-
-	if (surface_desc.Format == D3DFMT_A1R5G5B5) {
-
-		Int pixelBytes = 2;
-		Int cellX, cellY;
-#if 0
-		UnsignedInt X, Y;
-		for (X = 0; X < surface_desc.Width; X++) {
-			for (Y = 0; Y < surface_desc.Height; Y++) {
-				UnsignedByte *pBGR = ((UnsignedByte *)locked_rect.pBits)+(Y*surface_desc.Width+X)*pixelBytes;
-				*((Short*)pBGR) = (((255-2*Y)>>3)<<10) + ((2*X)>>4);
-			}
-		}
-#endif
-		for (cellX = 0; cellX < cellWidth; cellX++) {
-			for (cellY = 0; cellY < cellWidth; cellY++) {
-				UnsignedByte *pBGRX_data = ((UnsignedByte*)locked_rect.pBits);
-				UnsignedByte *pBGR = htMap->getPointerToTileData(xCell+cellX, yCell+cellY, pixelsPerCell);
-				if (pBGR == nullptr) continue; // past end of defined terrain. [3/24/2003]
-				Int k, l;
-				for (k=pixelsPerCell-1; k>=0; k--) {
-					UnsignedByte *pBGRX = pBGRX_data + (pixelsPerCell*(cellWidth-cellY-1)+k)*surface_desc.Width*pixelBytes +
-						cellX*pixelsPerCell*pixelBytes;
-					for (l=0; l<pixelsPerCell; l++) {
-						*((Short*)pBGRX) = 0x8000 + ((pBGR[2]>>3)<<10) + ((pBGR[1]>>3)<<5) + (pBGR[0]>>3);
-						pBGRX +=pixelBytes;
-						pBGR +=TILE_BYTES_PER_PIXEL;
-					}
+				const Int top = pixelsPerCell * (cellWidth - cellY) - 1;
+				for (Int row = 0; row < pixelsPerCell; ++row)
+				{
+					auto *target = reinterpret_cast<UnsignedShort *>(pixels + (top - row) * pitch)
+						+ cellX * pixelsPerCell;
+					for (Int column = 0; column < pixelsPerCell; ++column, source += TILE_BYTES_PER_PIXEL)
+						target[column] = 0x8000 | ((source[2] >> 3) << 10) | ((source[1] >> 3) << 5) | (source[0] >> 3);
 				}
 			}
 		}
+	};
+
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		Renderer::TextureMipWrite write;
+		if (!write.Try_Begin(*this, 0) || write.View().format != WW3D_FORMAT_A1R5G5B5)
+			return false;
+		writeTiles(write.View().data, write.View().pitch);
+		if (!write.Finish())
+			return false;
+		auto *texture = Peek_D3D_Texture();
+		return texture && SUCCEEDED(D3DXFilterTexture(texture, nullptr, 0, D3DX_FILTER_BOX));
 	}
 
-	surface_level->UnlockRect();
-	surface_level->Release();
-	DX8_ErrorCode(D3DXFilterTexture(Peek_D3D_Texture(), nullptr, 0, D3DX_FILTER_BOX));
-	return(surface_desc.Height);
+	auto texture = Renderer::Create_Load_Texture_2D(extent, extent, WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_ALL);
+	unsigned char *pixels[32]{};
+	unsigned pitch[32]{};
+	const unsigned levels = Renderer::Map_Texture_2D_Mips(texture, pixels, pitch, ARRAY_SIZE(pixels));
+	bool published = false;
+	if (levels)
+	{
+		writeTiles(pixels[0], pitch[0]);
+		for (unsigned level = 1; level < levels; ++level)
+		{
+			const Int sourceExtent = max(1, extent >> (level - 1));
+			const Int targetExtent = max(1, sourceExtent / 2);
+			for (Int y = 0; y < targetExtent; ++y)
+			{
+				const auto *row0 = reinterpret_cast<const UnsignedShort *>(pixels[level - 1] + (2 * y) * pitch[level - 1]);
+				const auto *row1 = reinterpret_cast<const UnsignedShort *>(pixels[level - 1] + min(2 * y + 1, sourceExtent - 1) * pitch[level - 1]);
+				auto *target = reinterpret_cast<UnsignedShort *>(pixels[level] + y * pitch[level]);
+				for (Int x = 0; x < targetExtent; ++x)
+				{
+					const Int left = 2 * x;
+					const Int right = min(left + 1, sourceExtent - 1);
+					const UnsignedShort samples[] = {row0[left], row0[right], row1[left], row1[right]};
+					UnsignedInt red = 0, green = 0, blue = 0, alpha = 0;
+					for (const UnsignedShort pixel : samples)
+					{
+						red += (pixel >> 10) & 31;
+						green += (pixel >> 5) & 31;
+						blue += pixel & 31;
+						alpha += pixel >> 15;
+					}
+					target[x] = ((alpha >= 2) << 15) | (((red + 2) / 4) << 10)
+						| (((green + 2) / 4) << 5) | ((blue + 2) / 4);
+				}
+			}
+		}
+		if (Renderer::Unmap_Texture_2D_Mips(texture, pixels, pitch, levels))
+			published = Renderer::Apply_Load_Texture_2D(*this, texture, true);
+	}
+	Renderer::Release_Texture_2D(texture);
+	return published;
 }
+
 
 //=============================================================================
 // TerrainTextureClass::Apply

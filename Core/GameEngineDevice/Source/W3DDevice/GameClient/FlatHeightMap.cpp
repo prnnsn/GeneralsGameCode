@@ -458,6 +458,10 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(Terrain_Render)
 
+	if (!m_map || !m_tiles || Is_Hidden())
+		return;
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	const bool alphaMask = Renderer::Is_Projected_Alpha_Mask_Active();
 	Int devicePasses;
 	W3DShaderManager::ShaderTypes st;
 	const Bool doCloud = useCloud();
@@ -489,7 +493,8 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	Renderer::Set_Light_Environment(rinfo.light_environment);
 
 	// Force shaders to update.
-	m_stageTwoTexture->restore();
+	if (legacy && m_stageTwoTexture)
+		m_stageTwoTexture->restore();
 	Renderer::Set_Texture(0,nullptr);
 	Renderer::Set_Texture(1,nullptr);
 	ShaderClass::Invalidate();
@@ -522,7 +527,7 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 
 
 	//Find number of passes required to render current shader
- 	devicePasses=W3DShaderManager::getShaderPasses(st);
+	devicePasses = legacy ? W3DShaderManager::getShaderPasses(st) : 1;
 
  	if (m_disableTextures)
  		devicePasses=1;	//force to 1 lighting-only pass
@@ -538,6 +543,7 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  	W3DShaderManager::setTexture(2,m_stageTwoTexture);	//cloud
  	W3DShaderManager::setTexture(3,m_stageThreeTexture);//noise
 	//Disable writes to destination alpha channel (if there is one)
+	const unsigned previousMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
 	if (Renderer::Get_Back_Buffer_Format() == WW3D_FORMAT_A8R8G8B8) {
 		Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
 	}
@@ -548,8 +554,13 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	Int xCoordMax = 0;
 	Int xCoordMin = m_map->getYExtent();
  	for (pass=0; pass<devicePasses; pass++) {
-		Bool disableTex = m_disableTextures;
-		if (m_disableTextures ) {
+		Bool disableTex = m_disableTextures || alphaMask;
+		if (!legacy)
+		{
+			Renderer::Set_Shader(disableTex ? ShaderClass::_PresetOpaqueSolidShader : m_shaderClass);
+			Renderer::Set_Passthrough_Coordinates(0, 0);
+		}
+		else if (m_disableTextures ) {
 			Renderer::Set_Shader(ShaderClass::_PresetOpaque2DShader);
 			Renderer::Set_Texture(0,nullptr);
 		} else {
@@ -582,8 +593,48 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		}
 	}
 
-	if (pass)	//shader was applied at least once?
- 		W3DShaderManager::resetShader(st);
+	if (legacy && pass)
+		W3DShaderManager::resetShader(st);
+	if (alphaMask)
+	{
+		Renderer::Set_Color_Write_Mask(previousMask);
+		return;
+	}
+
+	if (!legacy && !m_disableTextures)
+	{
+		// TheSuperHackers @feature Draw the same low-LOD tiles through the
+		// native renderer and apply the existing world-space projections.
+		const auto drawProjection = [&](TextureClass *texture, const Matrix4x4 &projection, bool blend)
+		{
+			if (!texture)
+				return;
+			ShaderClass shader = blend ? ShaderClass::_PresetAlphaSpriteShader : ShaderClass::_PresetMultiplicativeSpriteShader;
+			shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+			shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+			shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
+			Renderer::Set_Shader(shader);
+			Renderer::Set_Texture(0, texture);
+			Renderer::Set_Affine_Texture_Coordinates(0, 0, projection);
+			Renderer::Set_Camera_Space_Texture_Coordinates(0);
+			for (Int tile = 0; tile < m_tilesWidth * m_tilesHeight; ++tile)
+				m_tiles[tile].drawVisiblePolys(rinfo, TRUE);
+		};
+
+		Matrix4x4 cloud, lightMap, shroud;
+		if (W3DShaderManager::getTerrainTextureProjections(cloud, lightMap))
+		{
+			if (doCloud)
+				drawProjection(m_stageTwoTexture, cloud, false);
+			if (TheGlobalData->m_useLightMap)
+				drawProjection(m_stageThreeTexture, lightMap, false);
+		}
+		if (rinfo.Additional_Pass_Count())
+			if (auto *texture = getProjectedShroud(shroud))
+				drawProjection(texture, shroud, texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4);
+		Renderer::Set_Texture(0, nullptr);
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+	}
 #if 1
 
 	//Draw feathered shorelines
@@ -592,7 +643,8 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 #ifdef DO_ROADS
 	Renderer::Set_Texture(0,nullptr);
 	Renderer::Set_Texture(1,nullptr);
-	m_stageTwoTexture->restore();
+	if (legacy && m_stageTwoTexture)
+		m_stageTwoTexture->restore();
 
 	ShaderClass::Invalidate();
 	if (!ShaderClass::Is_Backface_Culling_Inverted()) {
@@ -608,13 +660,15 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 
 	Renderer::Set_Texture(0,nullptr);
 	Renderer::Set_Texture(1,nullptr);
-	m_stageTwoTexture->restore();
+	if (legacy && m_stageTwoTexture)
+		m_stageTwoTexture->restore();
 
 	drawScorches();
 
 	Renderer::Set_Texture(0,nullptr);
 	Renderer::Set_Texture(1,nullptr);
-	m_stageTwoTexture->restore();
+	if (legacy && m_stageTwoTexture)
+		m_stageTwoTexture->restore();
 	ShaderClass::Invalidate();
 	Renderer::Apply_Render_State_Changes();
 
@@ -633,9 +687,12 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	// We do some custom blending, so tell the shader class to reset everything.
 	Renderer::Set_Texture(0,nullptr);
 	Renderer::Set_Texture(1,nullptr);
-	m_stageTwoTexture->restore();
+	if (legacy && m_stageTwoTexture)
+		m_stageTwoTexture->restore();
 	ShaderClass::Invalidate();
 	Renderer::Set_Material(nullptr);
+	if (!legacy)
+		Renderer::Set_Color_Write_Mask(previousMask);
 
 }
 

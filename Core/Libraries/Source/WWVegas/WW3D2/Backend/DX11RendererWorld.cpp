@@ -337,6 +337,11 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass *texture)
 
 void Renderer::Clear_Untracked_Texture(unsigned stage) { Set_Texture(stage, nullptr); }
 
+bool Renderer::Is_Projected_Alpha_Mask_Active()
+{
+    return RendererDevice().World().alphaMask.Get() != nullptr;
+}
+
 void Renderer::Set_Projected_Alpha_Mask(TextureClass *texture, const Matrix4x4 *projection)
 {
     auto &world = RendererDevice().World();

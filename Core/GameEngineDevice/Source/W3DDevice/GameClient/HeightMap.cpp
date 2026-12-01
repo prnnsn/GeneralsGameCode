@@ -1939,7 +1939,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				}
 			}
 		};
-		if (static_cast<RTS3DScene *>(rinfo.Camera.Get_User_Data())->getCustomPassMode() == SCENE_PASS_ALPHA_MASK)
+		if (Renderer::Is_Projected_Alpha_Mask_Active())
 		{
 			Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
 			drawTiles();
