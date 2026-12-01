@@ -807,7 +807,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     context.PSSetShaderResources(9, 2, maskViews);
     context.PSSetSamplers(9, 1, &linearState);
     context.PSSetSamplers(0, 1, samplers);
-    auto projected = cases[0].constants;
+    auto shadowStages = cases[0].constants;
     shadowStages.projectedShadowCount = 2;
     for (unsigned i = 0; i < shadowStages.projectedShadowCount; ++i)
     {
