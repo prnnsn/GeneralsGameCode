@@ -93,7 +93,9 @@
 #include "ImpassableOptions.h"
 
 
+#ifndef RTS_DX11_GAME
 #include <d3dx8.h>
+#endif
 
 
 // ----------------------------------------------------------------------------
@@ -490,10 +492,12 @@ void WbView3d::shutdownWW3D()
 	delete m_buildLayer;
 	m_buildLayer = nullptr;
 
+#ifndef RTS_DX11_GAME
 	if (m3DFont) {
 		m3DFont->Release();
 		m3DFont = nullptr;
 	}
+#endif
 }
 
 //=============================================================================
@@ -506,10 +510,12 @@ void WbView3d::ReleaseResources()
 	if (TheTerrainRenderObject) {
 		TheTerrainRenderObject->ReleaseResources();
 	}
+#ifndef RTS_DX11_GAME
 	if (m3DFont) {
 		m3DFont->Release();
 	}
 	m3DFont = nullptr;
+#endif
 }
 
 //=============================================================================
@@ -524,6 +530,7 @@ void WbView3d::ReAcquireResources()
 		TheTerrainRenderObject->loadRoadsAndBridges(nullptr,FALSE);
 		TheTerrainRenderObject->worldBuilderUpdateBridgeTowers( m_assetManager, m_scene );
 	}
+#ifndef RTS_DX11_GAME
 	IDirect3DDevice8* pDev = DX8Wrapper::_Get_D3D_Device8();
 	if (pDev) {
 
@@ -555,6 +562,7 @@ void WbView3d::ReAcquireResources()
 	} else {
 		m3DFont = nullptr;
 	}
+#endif
 
 }
 
@@ -2057,9 +2065,11 @@ void WbView3d::render()
 		// Draw the 3d obj icons on top of the rest of the data.
 		WW3D::Render(m_overlayScene,m_camera);
 		//if (mytext) mytext->Render();
+#ifndef RTS_DX11_GAME
 		if (m3DFont) {
 			drawLabels(nullptr);
 		}
+#endif
 
 
 		WW3D::End_Render();
@@ -2186,6 +2196,7 @@ void WbView3d::initWW3D()
 			}
 		}
 
+#ifndef RTS_DX11_GAME
 		IDirect3DDevice8* pDev = DX8Wrapper::_Get_D3D_Device8();
 		if (pDev) {
 
@@ -2217,6 +2228,7 @@ void WbView3d::initWW3D()
 		} else {
 			m3DFont = nullptr;
 		}
+#endif
 
 		WW3D::Enable_Static_Sort_Lists(true);
 		WW3D::Set_Thumbnail_Enabled(false);
@@ -2288,7 +2300,9 @@ void WbView3d::OnPaint()
 		CMainFrame::GetMainFrame()->adjustWindowSize();
 		m_firstPaint = false;
 	}
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::SetCleanupHook(this);
+#endif
 
 }
 
@@ -2393,6 +2407,7 @@ void WbView3d::drawLabels(HDC hdc)
 							red = 255, green = 0;
 						}
 
+#ifndef RTS_DX11_GAME
 						if (m3DFont && !hdc) {
 							RECT rct;
 							pt.y -= 5;
@@ -2403,6 +2418,9 @@ void WbView3d::drawLabels(HDC hdc)
 								DT_LEFT | DT_NOCLIP | DT_TOP | DT_SINGLELINE, 0xAF000000 + (red<<16) + (green<<8));
 
 						} else if (!m3DFont) {
+#else
+						if (hdc) {
+#endif
 							//docToViewCoords(pos, &pt);
 							::SetBkMode(hdc, TRANSPARENT);
 							pt.y -= 5;

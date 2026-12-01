@@ -223,6 +223,7 @@ if(WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows")
 
     target_sources(g_worldbuilder PRIVATE res/WorldBuilder.rc)
     if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+        target_compile_definitions(g_worldbuilder PRIVATE RTS_DX11_GAME)
         set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderV-dx11${RTS_BUILD_OUTPUT_SUFFIX}")
     else()
         set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderV${RTS_BUILD_OUTPUT_SUFFIX}")

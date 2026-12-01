@@ -50,7 +50,9 @@ class DrawObject;
 class CWorldBuilderView;
 class BuildListInfo;
 class TransRenderObj;
+#ifndef RTS_DX11_GAME
 struct ID3DXFont;
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 // WbView3d view
@@ -201,7 +203,9 @@ private:
 	Bool										m_showAmbientSounds;	///< Flag whether to show all the ambient sounds or not
 
 
+#ifndef RTS_DX11_GAME
 	ID3DXFont*							m3DFont;
+#endif
 	Int											m_pickPixels;
 	Int											m_partialMapSize;
 
