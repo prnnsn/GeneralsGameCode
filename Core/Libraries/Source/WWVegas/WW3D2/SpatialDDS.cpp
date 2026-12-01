@@ -230,4 +230,3 @@ bool DecodeSpatialDDS(const unsigned char *file, std::size_t bytes, bool cube,
     return true;
 }
 }
-

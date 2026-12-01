@@ -19,4 +19,3 @@ struct SpatialTextureData
 bool DecodeSpatialDDS(const unsigned char *file, std::size_t bytes, bool cube,
                       unsigned reduction, unsigned requestedMipLevels, SpatialTextureData &output);
 }
-
