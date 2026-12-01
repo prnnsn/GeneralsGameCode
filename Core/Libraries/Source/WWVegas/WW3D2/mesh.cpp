@@ -362,7 +362,9 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 	// of rendering it.
 	unsigned int sort_level = (unsigned int)Model->Get_Sort_Level();
 
-	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection) {
+	const bool projectedShadowReceiver = rinfo.Texture_Projector &&
+		(rinfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
+	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection && !projectedShadowReceiver) {
 
 		Set_Lighting_Environment(rinfo.light_environment);
 		//Add custom alpha

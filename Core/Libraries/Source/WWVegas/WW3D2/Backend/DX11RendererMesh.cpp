@@ -8,6 +8,7 @@
 #include "WW3D2/dx8vertexbuffer.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+#include "WW3D2/matrixmapper.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/texproject.h"
 #include "WW3D2/texture.h"
@@ -90,10 +91,13 @@ MaterialBatch GetMaterialBatch(const MeshModelClass &model, unsigned polygon, un
 
 bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
 {
-    if (renderInfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY)
+    const auto flags = renderInfo.Current_Override_Flags();
+    auto *projector = renderInfo.Texture_Projector;
+    const bool receiveShadow = projector && (flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
+    if (!receiveShadow && (flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY))
         return true;
 
-    const bool shadow = renderInfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_SHADOW_RENDERING;
+    const bool castShadow = projector && (flags & RenderInfoClass::RINFO_OVERRIDE_SHADOW_RENDERING);
     auto &model = *mesh.Peek_Model();
     const unsigned vertexCount = model.Get_Vertex_Count();
     const unsigned polygonCount = model.Get_Polygon_Count();
@@ -128,25 +132,33 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         Set_Transform(RenderTransform_World, transform);
     }
     unsigned maskColor = 0xffffffffu;
-    if (shadow)
+    if (castShadow)
     {
-        const float intensity = std::clamp(renderInfo.Texture_Projector->Get_Intensity(), 0.0f, 1.0f);
+        const float intensity = std::clamp(projector->Get_Intensity(), 0.0f, 1.0f);
         const auto channel = static_cast<unsigned>(std::lround((1.0f - intensity) * 255.0f));
         maskColor = 0xff000000u | channel * 0x010101u;
+    }
+    if (castShadow || receiveShadow)
+    {
         auto *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
         Set_Material(material);
         material->Release_Ref();
     }
-    const bool sorted = !shadow && model.Get_Sort_Level() != SORT_LEVEL_NONE && !renderInfo.shroud_projection;
+    const bool sorted = !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE && !renderInfo.shroud_projection;
     Set_Light_Environment(sorted ? mesh.Get_Lighting_Environment() : renderInfo.light_environment);
     const ScopedMeshShroud shroud(renderInfo.shroud_projection);
     Set_Passthrough_Coordinates(0, 0);
     Set_Passthrough_Coordinates(1, 1);
+    if (receiveShadow)
+    {
+        projector->Peek_Mapper()->Apply(0);
+        Set_Passthrough_Coordinates(1, 0);
+    }
 
     constexpr unsigned maxBatchTriangles = (std::numeric_limits<unsigned short>::max)() / 3;
     std::vector<VertexFormatXYZNDUV2> vertices(vertexCount);
     std::vector<unsigned short> indices(std::min(maxBatchTriangles, polygonCount) * 3);
-    const int passCount = shadow ? std::min(1, model.Get_Pass_Count()) : model.Get_Pass_Count();
+    const int passCount = (castShadow || receiveShadow) ? std::min(1, model.Get_Pass_Count()) : model.Get_Pass_Count();
     for (int pass = 0; pass < passCount; ++pass)
     {
         const auto *primaryUV = model.Get_UV_Array(pass, 0);
@@ -158,7 +170,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
             const auto &n = normals[i];
             const Vector2 uv = primaryUV ? primaryUV[i] : Vector2(0, 0);
             const Vector2 detail = detailUV ? detailUV[i] : uv;
-            const auto color = shadow ? maskColor : (colors ? colors[i] : 0xffffffffu);
+            const auto color = (castShadow || receiveShadow) ? maskColor : (colors ? colors[i] : 0xffffffffu);
             vertices[i] = {p.X, p.Y, p.Z, n.X, n.Y, n.Z, color,
                            uv.X, uv.Y, detail.X, detail.Y};
         }
@@ -190,7 +202,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 unsigned end = triangle + 1;
                 while (end < count && batch == GetMaterialBatch(model, first + end, polygons[first + end].I, pass))
                     ++end;
-                if (shadow)
+                if (castShadow || receiveShadow)
                 {
                     if (batch.shader.Get_Src_Blend_Func() != ShaderClass::SRCBLEND_ONE ||
                         batch.shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO)
@@ -198,15 +210,28 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                         triangle = end;
                         continue;
                     }
-                    ShaderClass mask = ShaderClass::_PresetOpaqueSolidShader;
-                    mask.Set_Cull_Mode(batch.shader.Get_Cull_Mode());
-                    mask.Set_Alpha_Test(batch.shader.Get_Alpha_Test());
                     const bool cutout = batch.primary && batch.shader.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE;
-                    Set_Shader(mask);
-                    if (cutout)
-                        DX11Backend::RendererDevice().World().stages.primary = DX11FixedFunction::PrimaryColor::DiffuseWithTextureAlpha;
-                    Set_Texture(0, cutout ? batch.primary : nullptr);
-                    Set_Texture(1, nullptr);
+                    ShaderClass mask = receiveShadow ? ShaderClass::_PresetMultiplicativeShader :
+                        ShaderClass::_PresetOpaqueSolidShader;
+                    mask.Set_Cull_Mode(batch.shader.Get_Cull_Mode());
+                    mask.Set_Alpha_Test(cutout ? batch.shader.Get_Alpha_Test() : ShaderClass::ALPHATEST_DISABLE);
+                    if (receiveShadow)
+                    {
+                        mask.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+                        if (cutout)
+                            mask.Set_Post_Detail_Alpha_Func(ShaderClass::DETAILALPHA_DETAIL);
+                        Set_Shader(mask);
+                        Set_Texture(0, projector->Peek_Texture());
+                        Set_Texture(1, cutout ? batch.primary : nullptr);
+                    }
+                    else
+                    {
+                        Set_Shader(mask);
+                        if (cutout)
+                            DX11Backend::RendererDevice().World().stages.primary = DX11FixedFunction::PrimaryColor::DiffuseWithTextureAlpha;
+                        Set_Texture(0, cutout ? batch.primary : nullptr);
+                        Set_Texture(1, nullptr);
+                    }
                 }
                 else
                 {

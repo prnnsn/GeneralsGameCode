@@ -1467,6 +1467,72 @@ void W3DProjectedShadowManager::prepareShadows()
 	m_drawStartY=hmap->getDrawOrgY();
 }
 
+void W3DProjectedShadowManager::renderNativeMeshReceivers(RenderInfoClass &rinfo)
+{
+	if (!m_numProjectionShadows || !TheGlobalData->m_useShadowDecals || !ThePartitionManager)
+		return;
+
+	RenderInfoClass receivers(rinfo.Camera);
+	receivers.Push_Override_Flags(RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
+	const unsigned channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+	const unsigned occlusionMask = TheW3DShadowManager->getStencilShadowMask();
+	Renderer::Set_Color_Write_Mask(channels & Renderer::ColorWriteRGB);
+	if (occlusionMask)
+	{
+		// Keep the already composited behind-building markers visible.
+		Renderer::Set_Stencil_Enable(true);
+		Renderer::Set_Stencil_Compare(occlusionMask == 0x80808080 ? Renderer::Compare::NotEqual : Renderer::Compare::GreaterEqual);
+		Renderer::Set_Stencil_Reference(0x80);
+		Renderer::Set_Stencil_Read_Mask(occlusionMask & 0xff);
+		Renderer::Set_Stencil_Write_Mask(0);
+		Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep);
+		Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep);
+		Renderer::Set_Stencil_Pass(Renderer::StencilOp::Keep);
+	}
+	for (auto *shadow = m_shadowList; shadow; shadow = shadow->m_next)
+	{
+		const auto &bounds = shadow->m_nativeProjectionBounds;
+		if (shadow->m_type != SHADOW_PROJECTION || !shadow->m_nativeProjectionReady ||
+			!shadow->m_isEnabled || shadow->m_isInvisibleEnabled ||
+			CollisionMath::Overlap_Test(*shadowCameraFrustum, bounds) == CollisionMath::OUTSIDE)
+			continue;
+
+		// TheSuperHackers @feature Draw projected shadows on depth-tested
+		// mesh receivers after the scene has established their opaque depth.
+		shadow->updateProjectionParameters(rinfo.Camera.Get_Transform());
+		receivers.Texture_Projector = shadow->m_shadowProjector;
+		const Coord3D center{bounds.Center.X, bounds.Center.Y, bounds.Center.Z};
+		auto *iter = ThePartitionManager->iterateObjectsInRange(&center, bounds.Extent.Length(), FROM_CENTER_3D);
+		MemoryPoolObjectHolder hold(iter);
+		AABoxIntersectionTestClass intersection(bounds, COLL_TYPE_ALL);
+		for (auto *object = iter->first(); object; object = iter->next())
+		{
+			auto *drawable = object->getDrawable();
+			if (!drawable)
+				continue;
+			for (auto **module = drawable->getDrawModules(); *module; ++module)
+			{
+				auto *draw = (*module)->getObjectDrawInterface();
+				if (!draw)
+					continue;
+				auto *renderObject = static_cast<W3DModelDraw *>(draw)->getRenderObject();
+				if (renderObject && renderObject != shadow->m_robj && renderObject->Is_Really_Visible() &&
+					(!renderObject->Is_Alpha() || !object->isKindOf(KINDOF_IMMOBILE)) &&
+					renderObject->Intersect_AABox(intersection))
+					renderObject->Render(receivers);
+			}
+		}
+	}
+	Renderer::Set_Texture(0, nullptr);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Passthrough_Coordinates(0, 0);
+	Renderer::Set_Passthrough_Coordinates(1, 1);
+	if (occlusionMask)
+		Renderer::Set_Stencil_Enable(false);
+	Renderer::Set_Color_Write_Mask(channels);
+	receivers.Pop_Override_Flags();
+}
+
 Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 {
 	Int projectionCount=0;

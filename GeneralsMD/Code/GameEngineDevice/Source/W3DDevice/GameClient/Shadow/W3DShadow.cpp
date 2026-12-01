@@ -118,6 +118,10 @@ void DoShadows(RenderInfoClass & rinfo, Bool stencilPass)
 				projectionCount=TheW3DProjectedShadowManager->renderShadows(rinfo);
 	}
 
+	if (stencilPass && TheW3DProjectedShadowManager && TheW3DShadowManager->isShadowScene() &&
+		!Renderer::Supports_Legacy_Shader_Programs())
+		TheW3DProjectedShadowManager->renderNativeMeshReceivers(rinfo);
+
 	if (stencilPass == TRUE && TheW3DVolumetricShadowManager)
 	{
 
