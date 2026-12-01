@@ -816,7 +816,7 @@ Both builds use the source in tree cb4057af280e4c0f32c941215156005d4e9e1ab2. The
 | Absent SDK | A separate fresh configure with an absent SDK directory stops in cmake/dx8.cmake. W3D still exposes native DX8 resource types and Bezier still needs the legacy D3DX8 math path. |
 | Replay checks | Both Zero Hour EXEs run the three existing headless replay cases to their reference markers with exit 0 and zero reported CRC mismatches. |
 | Game and editor startup | Contra reaches a textured world frame and Generals starts. Both DX11 editors open Tournament Desert fixtures. All four processes load d3d11.dll without d3d8.dll. The Zero Hour editor exits normally. Generals World Builder reproduces its existing 0xC0000374 shutdown defect. |
-| Owner visual comparison | Pending in Contra Invasion. Compare object placement, shadows and sorted transparent effects from matching camera positions on DX8 and DX11. |
+| Owner visual comparison | The owner confirmed the paired DX8 and DX11 builds in Contra Invasion. Shadows, smoke and trails all looked correct. |
 
 The GFX13e2f-SdkLinkBoundary backup contains the builds, SHA-256 manifests, link and include records, replay logs, DX11 frame and Compare-Contra.cmd launcher. The launcher uses separate executables against the installed mod data. DX11 Zero Hour SHA-256 is 46A7F695EB73FAE5216949C2E958DE5B596C9A0D8B602806DAC9668495237D59.
 
