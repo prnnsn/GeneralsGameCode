@@ -373,7 +373,20 @@ Both games and both World Builders built in the default configuration, and both 
 
 The owner confirmed that the manual checks passed for the DX11 follow-up candidate `ffa8dc11364f276b9ab34a3f6119dd61eed4dee1`.
 
-The current DX11 game uses single-sample color and depth. MSAA requires supported sample-count selection for both formats, multisampled scene targets, a resolve into the single-sample back buffer, and checks for resize and screenshots. Test it as a separate step after the text and terrain shroud candidate is accepted.
+## Windowed MSAA
+
+Win32 Release candidate `2114c905971e419358e1ba68b0a3cdbc13d01b4d` on `graphics/gfx-13e2-game-dx11`. Experimental EXE SHA-256 `8BFBA19EF46010ED273589FD436A4A86710B7D0DD7B9CC854775B459990FD21B`. Build settings are the same as for the first rendered match. Evidence and the executable are in `Backups/GFX13e2-MSAA-20261201-084016Z`.
+
+The experimental renderer now reads the existing `Options.ini` key `AntiAliasing` at startup. The supported requests are 0, 2, 4 and 8. The window uses the highest supported count at or below the request, or single-sample rendering if multisampling is unavailable. Sample count and quality are matched for the default color and depth/stencil targets. The swap chain and sampled offscreen textures remain single-sample. The backend resolves scene color before presentation and back-buffer readback. A resize preserves the active sample count and restores the previous usable targets when DXGI rejects the resize. The startup log records both requested and active counts. The existing preferences and game data formats are unchanged. [D3D11 sample-count support](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-checkmultisamplequalitylevels) · [D3D11 resolve](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-resolvesubresource)
+
+| Check | Result |
+| --- | --- |
+| Startup diagnostics on hardware and WARP | Off, 2×, 4× and 8× passed. Readback found no intermediate edge pixels with AA off and found intermediate edge pixels in each active MSAA mode. Same-size offscreen isolation, a mismatched depth rejection, swap-chain resize failure and recovery, and a successful resize passed. Hardware and WARP repeated runs passed after the injected startup failure. |
+| Zero Hour DX11 game | The menu presented at 2560×1440 with 2× and closed normally. Stock replay 3 presented at 800×600 with 4×, with terrain, models, minimap and HUD visible in the resolved BMP. The harness terminated replay mode after a 24-second observation. Replay completion and CRC equality were outside this check. |
+| Default DX8 | Both games and both World Builders built. All 588 GoogleTest cases passed via CTest. Stock DX8 Zero Hour opened and closed normally. The installed Contra EXE hash was verified against its prior value. |
+| Manual | Pending. Compare one fixed view in a stock skirmish with `Анти-Альязинг` set to `Выкл.` and `Высокий` (4×), restarting for each setting. With 4× active, resize the game through the options menu and restore the starting resolution. Check the visible interface and map in F12 JPEG and Ctrl+F12 PNG captures. |
+
+MSAA applies at startup in the windowed experimental game. The stock Russian localization labels 2× as `Низкий` and 4× as `Высокий`. The stock Russian and English CSFs lack `GUI:AntiAliasing3` for 8×. To request 8× for a direct test, set `AntiAliasing = 8` in the user's `Options.ini` with the game closed and restore the previous value afterwards. Fullscreen and Debug Layer validation remain under the 13e.3 acceptance gates. For rollback, use the previous experimental EXE or revert the source commit above and rebuild the experimental target.
 
 ## GFX 13e.3 acceptance
 
