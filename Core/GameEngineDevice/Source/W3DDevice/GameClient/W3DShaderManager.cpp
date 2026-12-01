@@ -55,6 +55,7 @@
 
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "WWMath/matrix4.h"
 #include "WW3D2/assetmgr.h"
 #include "Lib/BaseType.h"
 #include "Common/file.h"
@@ -1495,12 +1496,12 @@ void MaskTextureShader::reset()
 /*=========      Terrain Shaders	=========================================================*/
 /*===========================================================================================*/
 
+static constexpr float terrainProjectionScale = float(1 / (63.0 * MAP_XY_FACTOR / 2));
+
 ///regular terrain shader that should work on all multi-texture video cards (slowest version)
 class TerrainShader2Stage : public W3DShaderInterface
 {
 public:
-	float m_xSlidePerSecond ;	 ///< How far the clouds move per second.
-	float m_ySlidePerSecond ;	 ///< How far the clouds move per second.
 	float m_xOffset;
 	float m_yOffset;
 
@@ -1508,6 +1509,7 @@ public:
 	virtual Int init() override;			///<perform any one time initialization and validation
 	virtual void reset() override;		///<do any custom resetting necessary to bring W3D in sync.
 
+	void resetCloud();
 	void updateCloud();
 	void updateNoise1 (D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate=true);	///<generate the uv coordinates for Noise1 (i.e clouds)
 	void updateNoise2 (D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate=true);	///<generate the uv coordinates for Noise2 (i.e lightmap)
@@ -1579,11 +1581,7 @@ W3DShaderInterface *FlatTerrainShaderList[]=
 
 Int TerrainShader2Stage::init()
 {
-	//initialize settings for uv animated clouds
-	m_xSlidePerSecond = -0.02f;
-	m_ySlidePerSecond =  1.50f * m_xSlidePerSecond;
-	m_xOffset = 0;
-	m_yOffset = 0;
+	resetCloud();
 
 	//no special device validation needed - anything in our min spec should handle this.
 
@@ -1614,11 +1612,19 @@ void TerrainShader2Stage::reset()
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU|1);
 }
 
+void TerrainShader2Stage::resetCloud()
+{
+	m_xOffset = 0;
+	m_yOffset = 0;
+}
+
 void TerrainShader2Stage::updateCloud()
 {
 	const float frame_time = WW3D::Get_Logic_Frame_Time_Seconds();
-	m_xOffset += m_xSlidePerSecond * frame_time;
-	m_yOffset += m_ySlidePerSecond * frame_time;
+	constexpr float slideXPerSecond = -0.02f;
+	constexpr float slideYPerSecond = 1.50f * slideXPerSecond;
+	m_xOffset += slideXPerSecond * frame_time;
+	m_yOffset += slideYPerSecond * frame_time;
 
 	// This moves offsets towards zero when smaller -1.0 or larger 1.0
 	m_xOffset -= (Int)m_xOffset;
@@ -1627,13 +1633,7 @@ void TerrainShader2Stage::updateCloud()
 
 void TerrainShader2Stage::updateNoise1(D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate)
 {
-	#define STRETCH_FACTOR ((float)(1/(63.0*MAP_XY_FACTOR/2))) /* covers 63/2 tiles */
-
-	D3DXMATRIX scale;
-
-	D3DXMatrixScaling(&scale, STRETCH_FACTOR, STRETCH_FACTOR,1);
-	*destMatrix = *curViewInverse * scale;
-
+	updateNoise2(destMatrix, curViewInverse, doUpdate);
 	D3DXMATRIX offset;
 	D3DXMatrixTranslation(&offset, m_xOffset, m_yOffset,0);
 	*destMatrix *= offset;
@@ -1644,7 +1644,7 @@ void TerrainShader2Stage::updateNoise2(D3DXMATRIX *destMatrix,D3DXMATRIX *curVie
 
 	D3DXMATRIX scale;
 
-	D3DXMatrixScaling(&scale, STRETCH_FACTOR, STRETCH_FACTOR,1);
+	D3DXMatrixScaling(&scale, terrainProjectionScale, terrainProjectionScale,1);
 	*destMatrix = *curViewInverse * scale;
 }
 
@@ -2626,7 +2626,10 @@ void W3DShaderManager::init()
 {
 	// This table owns DX8 shader programs and native render targets.
 	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		terrainShader2Stage.resetCloud();
 		return;
+	}
 
 	int i,j;
 
@@ -2735,6 +2738,24 @@ void W3DShaderManager::shutdown()
 }
 
 //=============================================================================
+bool W3DShaderManager::getTerrainTextureProjections(Matrix4x4 &cloud, Matrix4x4 &lightMap)
+{
+	Matrix4x4 view, inverseView;
+	Renderer::Get_Transform(RenderTransform_View, view);
+	if (!Matrix4x4::Inverse(&inverseView, nullptr, &view))
+		return false;
+
+	// TheSuperHackers @feature Map camera-space positions to the same world UVs as the DX8 terrain shaders.
+	Matrix4x4 worldToTexture(true);
+	worldToTexture[0][0] = terrainProjectionScale;
+	worldToTexture[1][1] = terrainProjectionScale;
+	lightMap = worldToTexture * inverseView;
+	cloud = lightMap;
+	cloud[0][3] += terrainShader2Stage.m_xOffset;
+	cloud[1][3] += terrainShader2Stage.m_yOffset;
+	return true;
+}
+
 void W3DShaderManager::updateCloud()
 {
 	terrainShader2Stage.updateCloud();

@@ -1952,7 +1952,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			drawTiles();
 		}
 		Renderer::Set_Passthrough_Coordinates(0, 0);
-		if ((!m_disableTextures && TheGlobalData->m_use3WayTerrainBlends) || TheGlobalData->m_use3WayTerrainBlends == 2)
+		const bool whiteBlendTiles = TheGlobalData->m_use3WayTerrainBlends == 2;
+		if (!m_disableTextures && TheGlobalData->m_use3WayTerrainBlends && !whiteBlendTiles)
 			renderExtraBlendTiles();
 #ifdef DO_ROADS
 		if (m_roadBuffer && !ShaderClass::Is_Backface_Culling_Inverted())
@@ -1964,6 +1965,48 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				x, x + m_x - 1, y, y + m_y - 1, nullptr);
 		}
 #endif
+		// TheSuperHackers @feature Modulate the completed terrain and road color with the world projections.
+		// The base terrain supplies depth. Marks, bridge decks and shroud draw after this pass.
+		if (!m_disableTextures && WW3D::Is_Texturing_Enabled() && !ShaderClass::Is_Backface_Culling_Inverted())
+		{
+			TextureClass *cloud = useCloud() ? m_stageTwoTexture : nullptr;
+			TextureClass *lightMap = TheGlobalData->m_useLightMap ? m_stageThreeTexture : nullptr;
+			Matrix4x4 cloudProjection, lightMapProjection;
+			if (cloud)
+				W3DShaderManager::updateCloud();
+			if ((cloud || lightMap) && W3DShaderManager::getTerrainTextureProjections(cloudProjection, lightMapProjection))
+			{
+				const auto bindProjection = [](unsigned stage, TextureClass *texture, const Matrix4x4 &projection, bool cloudTexture) {
+					Renderer::Set_Texture(stage, texture);
+					Renderer::Set_Texture_Address_U(stage, Renderer::TextureAddress::Wrap);
+					Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Wrap);
+					Renderer::Set_Texture_Min_Filter(stage, cloudTexture ? Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
+					Renderer::Set_Texture_Mag_Filter(stage, Renderer::TextureFilter::Linear);
+					Renderer::Set_Texture_Mip_Filter(stage, TheGlobalData->m_trilinearTerrainTex ?
+						Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
+					Renderer::Set_Affine_Texture_Coordinates(stage, 0, projection);
+					Renderer::Set_Camera_Space_Texture_Coordinates(stage);
+				};
+				ShaderClass shader = ShaderClass::_PresetMultiplicativeSpriteShader;
+				shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+				if (cloud && lightMap)
+				{
+					shader.Set_Post_Detail_Color_Func(ShaderClass::DETAILCOLOR_SCALE);
+					bindProjection(1, lightMap, lightMapProjection, false);
+				}
+				Renderer::Set_Shader(shader);
+				Renderer::Set_Transform(RenderTransform_World, Transform);
+				Renderer::Set_Material(m_vertexMaterialClass);
+				Renderer::Set_Index_Buffer(m_indexBuffer, 0);
+				bindProjection(0, cloud ? cloud : lightMap, cloud ? cloudProjection : lightMapProjection, cloud != nullptr);
+				drawTiles();
+				Renderer::Set_Texture(1, nullptr);
+				Renderer::Set_Passthrough_Coordinates(1, 0);
+				Renderer::Set_Passthrough_Coordinates(0, 0);
+			}
+		}
+		if (whiteBlendTiles)
+			renderExtraBlendTiles();
 		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		drawScorches();
 		if (TheTerrainTracksRenderObjClassSystem)
