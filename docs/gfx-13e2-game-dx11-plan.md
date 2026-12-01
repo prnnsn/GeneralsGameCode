@@ -723,6 +723,22 @@ The tested DX11 processes run without the D3D8 graphics runtime. Source and SDK 
 
 The owner's combined visual acceptance and live LAN run remain pending until the DX8 removal readiness gate. The DX11 Debug Layer is unavailable on the test PC and the full device lifecycle check remains open. The pre-existing Generals World Builder exit defect stays separate. Reverse the terrain, spatial DDS, and cursor commits in that order to roll back this package. The comparison launcher, binaries, SHA-256 manifest, captures, and logs are under project backup GFX13e2-DX8Boundary-20261201-174005Z.
 
+## DX11 build without the DX8 SDK
+
+The isolation changes at c16d2a8da24b811779b5d861ec1c84baa1ab1bbe remove the D3DX font and reset-hook calls from both DX11 editors and keep their existing GDI labels. Native terrain and tree textures use the existing mip upload path. Legacy surface copy and filtering code remains in the DX8 configuration.
+
+| Check | Result |
+| --- | --- |
+| Clean Win32 Release with the existing SDK | PASS. Both games and both editors link from an empty build directory. Both DX11 editors open Tournament Desert without loading d3d8.dll. The Generals editor still reproduces 0xC0000374 on exit. |
+| DX8 reference | PASS. Both games and both editors link, and both CTest executables pass all 294 cases each. |
+| Replay regression | PASS. Both Zero Hour executables complete the three reference replay runs with no mismatch messages. |
+| Clean configure with DX8 SDK absent | BLOCKED at cmake/dx8.cmake. The root still fetches the SDK and the shared engine and WWVegas targets link d3d8lib. |
+| Relink while omitting d3dx8.lib | FAIL on all four DX11 targets. Remaining undefined symbols include texture factories in dx8wrapper.cpp, matrix functions in W3DWater.cpp and W3DShaderManager.cpp, and D3DXVec4Transform in the shared game engine. |
+
+D3DXVec4Transform is a simulation dependency. DumbProjectileBehavior::calcFlightPath in both editions uses BezierSegment for flight distance and trajectory samples, with the D3DX implementation selected in the default configuration. A separate x86 comparison with the game's x87 precision and rounding settings produced 82,506 bitwise differences out of 250,000 basis transforms when using the existing scalar implementation. The comparison establishes that substituting the existing branch requires a SIM and RNG review. Keep projectile math unchanged until a replacement is approved and verified. The graphics cleanup still needs to isolate the remaining DX8-only shader, texture and vertex/index code and its headers from the DX11 targets.
+
+LAN installation is gated on a clean SDK-free build. Install the same Zero Hour DX11 executable as generals.exe on both mod installations, save their previous executables outside the mod directories, and verify identical SHA-256 values before starting the game. Compare active archives and overrides if the clients report different game data. For final acceptance use Contra Invasion on both clients with a sustained battle at unlimited and 60 FPS, respectively. Record connection, duration, desyncs or disconnects, and keep both replays.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
