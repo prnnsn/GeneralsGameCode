@@ -493,6 +493,21 @@ Win32 Release code candidate `70d3803ccddb5f07e69107b84e9d4358bab9edd1` on `grap
 
 For a local comparison use option 2 in `Compare-BridgesPlacement.cmd`. For source rollback revert the corresponding commits and rebuild. The radius decal guard is independent of bridge and building placement rendering.
 
+## Zero Hour roads and the third terrain layer
+
+Win32 Release code candidate `fedd49a8488ee0d11ce508744d29e7d4d1c5a5dc` on `graphics/gfx-13e2-game-dx11`. DX11 executable SHA-256 `1E977C69C7A2E90E56908F64257CF3D05F9D94358C441650B960D656741FFD71`. DX8 reference SHA-256 `707017D17B1D03894A49CA3EDE72CB64808E0D14D7285AA07320E7A30083439D`. The binaries, comparison CMD and validation data are in `Backups/GFX13e3-RoadsTerrainBlend-20261201-122506Z`.
+
+- `469938c1c` draws the existing extra blend geometry in DX11 using the same atlas and filtering as the first two layers. The alpha, tile orientation and draw extent come from the map's original blend data. The diagnostic white-tile mode keeps the same meaning.
+- `fedd49a84` draws the existing road segments, curves and junctions in their original stacking order. DX11 creates buffers on demand for visible road types and reuses them across camera movement. Roads and the third terrain layer draw before the terrain shroud and preserve destination alpha. The two legacy cloud and lightmap projections are still absent on these DX11 passes. No changes to formats, game assets or simulation are needed.
+
+| Check | Result |
+| --- | --- |
+| Matched DX11 frame pairs | Both versions present the terrain and HUD at 800×600 and game time 00:01.15 in stock replays 3 and 4. Replay 3, Tournament B, shows the asphalt curve, lane markings and shoulders in the candidate. A 25,380-pixel crop of that area changes in 16,753 pixels. The stock map contains 125 road segments and 974 tiles with a third blend. Replay 4, Tournament Island, has no road segments and 549 tiles with a third blend. Two unobstructed terrain crops show local changes without an overall brightness shift. These are visual checks and the harness stops each replay after capture. |
+| Default DX8 | Win32 Release games and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference markers with zero CRC mismatches. Installed Contra EXE SHA-256 matches the accepted prior build. Both launcher options open the appropriate build and exit with code 0. |
+| Owner test | Pending. Compare road edges, markings and snow or grass junctions on Tournament B. Pan and zoom near a road entering shroud. Load Tournament City in the same process, then check its intersections and ensure road geometry from the previous map has cleared. |
+
+Option 2 in `Compare-RoadsTerrainBlend.cmd` runs the DX8 reference on the same stock game data. For source rollback revert the corresponding commits and rebuild the experimental executable.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
