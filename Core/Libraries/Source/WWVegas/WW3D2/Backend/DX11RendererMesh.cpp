@@ -492,7 +492,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
     const int passCount = basePasses + (shadowDraw ? 0 : additionalPasses);
     for (int drawPass = 0; drawPass < passCount; ++drawPass)
     {
-        const auto *extra = drawPass < basePasses ? nullptr : renderInfo.Peek_Additional_Pass(drawPass - basePasses);
+        auto *extra = drawPass < basePasses ? nullptr : renderInfo.Peek_Additional_Pass(drawPass - basePasses);
         if (drawPass >= basePasses && (!extra || !extra->Peek_Material() ||
                 (mesh.Is_Translucent() && !extra->Is_Enabled_On_Translucent_Meshes())))
             continue;
@@ -614,7 +614,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 if ((!delayedPass && !depthSorted) || pipeline.depthStencil.stencilTest ||
                     !device.IsRenderingToBackBuffer() ||
                     !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle,
-                                   depthSorted, alphaReceiver ? &mesh : nullptr)
+                                   depthSorted, alphaReceiver ? &mesh : nullptr))
                 {
                     Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
                                    0, static_cast<unsigned short>(vertexCount));
