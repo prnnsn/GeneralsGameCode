@@ -139,7 +139,7 @@ VertexMaterialClass & VertexMaterialClass::operator = (const VertexMaterialClass
 		DiffuseColorSource = src.DiffuseColorSource;
 		UseLighting=src.UseLighting;
 		UniqueID=src.UniqueID;
-		CRCDirty=src.CRCDirty;
+		CRCDirty=true;
 		int stage;
 		for (stage=0;stage<MeshBuilderClass::MAX_STAGES;++stage) {
 			if (Mapper[stage] != nullptr) {

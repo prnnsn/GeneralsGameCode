@@ -18,6 +18,7 @@ set(COREI_GOOGLETEST_SRC
     Libraries/WWVegas/WW3D2/RenderTargetDescTest.cpp
     Libraries/WWVegas/WW3D2/RenderTextureSubresourcesTest.cpp
     Libraries/WWVegas/WW3D2/TextureAtlasTest.cpp
+    Libraries/WWVegas/WW3D2/VertexMaterialTest.cpp
     Libraries/WWVegas/WW3D2/hlod_test.cpp
     Libraries/WWVegas/WW3D2/soundrobj_test.cpp
     Libraries/WWVegas/WWMath/WWMathCalls.h
