@@ -29,18 +29,38 @@
 
 #pragma once
 
-#include <d3dx8math.h>
 #include "Common/STLTypedefs.h"
 #include "Lib/BaseDefines.h"
+
+#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
+#include <array>
+#include "WWMath/SimVec4.h"
+#else
+#include <d3dx8math.h>
+#endif
 
 #define USUAL_TOLERANCE 1.0f
 
 class BezierMath
 {
 public:
-	static void D3DXVec4Transform(D3DXVECTOR4* out, const D3DXVECTOR4* v, const D3DXMATRIX* m)
+#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
+	using Vector = std::array<float, 4>;
+	using Matrix = std::array<float, 16>;
+
+	static Vector MakeVector(float x, float y, float z, float w) { return {x, y, z, w}; }
+#else
+	typedef D3DXVECTOR4 Vector;
+	typedef D3DXMATRIX Matrix;
+
+	static Vector MakeVector(float x, float y, float z, float w) { return Vector(x, y, z, w); }
+#endif
+
+	static void Transform(Vector* out, const Vector* v, const Matrix* m)
 	{
-#if USE_DETERMINISTIC_MATH
+#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
+		SimVec4::TransformPairwise(out->data(), v->data(), m->data());
+#elif USE_DETERMINISTIC_MATH
 		const float x = v->x, y = v->y, z = v->z, w = v->w;
 		out->x = ((x * m->m[0][0] + y * m->m[1][0]) + z * m->m[2][0]) + w * m->m[3][0];
 		out->y = ((x * m->m[0][1] + y * m->m[1][1]) + z * m->m[2][1]) + w * m->m[3][1];
@@ -51,9 +71,11 @@ public:
 #endif
 	}
 
-	static float D3DXVec4Dot(const D3DXVECTOR4* a, const D3DXVECTOR4* b)
+	static float Dot(const Vector* a, const Vector* b)
 	{
-#if USE_DETERMINISTIC_MATH
+#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
+		return SimVec4::DotSequential(a->data(), b->data());
+#elif USE_DETERMINISTIC_MATH
 		return ((a->x * b->x + a->y * b->y) + a->z * b->z) + a->w * b->w;
 #else
 		return ::D3DXVec4Dot(a, b);
@@ -64,7 +86,7 @@ public:
 class BezierSegment
 {
 	protected:
-		static const D3DXMATRIX s_bezBasisMatrix;
+		static const BezierMath::Matrix s_bezBasisMatrix;
 		Coord3D m_controlPoints[4];
 
 	public:	// Constructors
