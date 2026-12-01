@@ -6,6 +6,7 @@
 #include "WW3D2/dx8fvf.h"
 #include "WW3D2/dx8indexbuffer.h"
 #include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/mapper.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/matrixmapper.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -67,6 +69,31 @@ public:
 private:
     bool bound = false;
 };
+
+void ApplyMeshCoordinates(const VertexMaterialClass *material, unsigned stage, unsigned uv,
+                          const RenderObjClass::Material_Override *override)
+{
+    Renderer::Set_Passthrough_Coordinates(stage, uv);
+    auto *mapper = material ? material->Peek_Mapper(stage) : nullptr;
+    if (!mapper)
+        return;
+
+    // Tank treads override stage zero without advancing the shared material.
+    if (stage == 0 && override && mapper->Mapper_ID() == TextureMapperClass::MAPPER_ID_LINEAR_OFFSET)
+    {
+        auto *linear = static_cast<LinearOffsetTextureMapperClass *>(mapper);
+        const auto syncTime = linear->Get_LastUsedSyncTime();
+        Vector2 offset;
+        linear->Get_Current_UV_Offset(offset);
+        linear->Set_LastUsedSyncTime(WW3D::Get_Sync_Time());
+        linear->Set_Current_UV_Offset(override->customUVOffset);
+        linear->Apply(uv);
+        linear->Set_Current_UV_Offset(offset);
+        linear->Set_LastUsedSyncTime(syncTime);
+        return;
+    }
+    mapper->Apply(uv);
+}
 
 struct MaterialBatch
 {
@@ -152,6 +179,12 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
     if (opacity == 0.0f)
         return true;
     auto &stages = DX11Backend::RendererDevice().World().stages;
+    const auto *userData = mesh.Get_User_Data();
+    int userDataType = 0;
+    if (userData)
+        std::memcpy(&userDataType, userData, sizeof(userDataType));
+    const auto *uvOverride = userDataType == RenderObjClass::USER_DATA_MATERIAL_OVERRIDE ?
+        static_cast<const RenderObjClass::Material_Override *>(userData) : nullptr;
     Set_Light_Environment(sorted ? mesh.Get_Lighting_Environment() : renderInfo.light_environment);
     const ScopedMeshShroud shroud(renderInfo.shroud_projection);
     Set_Passthrough_Coordinates(0, 0);
@@ -244,6 +277,8 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 {
                     Set_Material(batch.material);
                     Set_Normalize_Normals(mesh.Get_ObjectScale() != 1.0f);
+                    ApplyMeshCoordinates(batch.material, 0, 0, uvOverride);
+                    ApplyMeshCoordinates(batch.material, 1, 1, uvOverride);
                     auto shader = batch.shader;
                     if (opacity < 1.0f && shader.Get_Color_Mask() == ShaderClass::COLOR_WRITE_ENABLE)
                     {
@@ -272,5 +307,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
             first += count;
         }
     }
+    Set_Passthrough_Coordinates(0, 0);
+    Set_Passthrough_Coordinates(1, 1);
     return true;
 }
