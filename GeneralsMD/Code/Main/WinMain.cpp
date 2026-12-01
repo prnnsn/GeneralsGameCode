@@ -65,7 +65,7 @@
 #include "GeneratedVersion.h"
 #include "resource.h"
 
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 #include "GameClient/Display.h"
 #include "GameClient/View.h"
 #include "Common/ReplaySimulation.h"
@@ -100,7 +100,7 @@ static Bool isWinMainActive = false;
 
 static HBITMAP gLoadScreenBitmap = nullptr;
 
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 static HRESULT gDX11DeviceLoss = S_OK;
 
 static void OnDX11DeviceLoss(HRESULT reason)
@@ -532,7 +532,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 			}
 
 			//-------------------------------------------------------------------------
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 			case WM_SYSKEYDOWN:
 			{
 				if (wParam != VK_RETURN || !(lParam & (1L << 29)))
@@ -949,7 +949,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 #endif
 
 		// register windows class and create application window
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 		// The renderer saves this frame when entering borderless fullscreen.
 		const Bool createWindowed = TRUE;
 #else
@@ -1002,11 +1002,11 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		DEBUG_LOG(("CRC message is %d", GameMessage::MSG_LOGIC_CRC));
 
 		// run the game main loop
-		#ifdef RTS_ZEROHOUR_DX11_GAME
+		#ifdef RTS_DX11_GAME
 		DX11Backend::SetDeviceLossHandler(OnDX11DeviceLoss);
 		#endif
 		exitcode = GameMain();
-		#ifdef RTS_ZEROHOUR_DX11_GAME
+		#ifdef RTS_DX11_GAME
 		DX11Backend::SetDeviceLossHandler(nullptr);
 		if (FAILED(gDX11DeviceLoss))
 		{

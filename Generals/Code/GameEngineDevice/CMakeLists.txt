@@ -169,6 +169,10 @@ set(GAMEENGINEDEVICE_SRC
 add_library(g_gameenginedevice STATIC)
 set_target_properties(g_gameenginedevice PROPERTIES OUTPUT_NAME gameenginedevice)
 
+if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+    target_compile_definitions(g_gameenginedevice PRIVATE RTS_DX11_GAME)
+endif()
+
 target_sources(g_gameenginedevice PRIVATE ${GAMEENGINEDEVICE_SRC})
 
 target_include_directories(g_gameenginedevice PUBLIC

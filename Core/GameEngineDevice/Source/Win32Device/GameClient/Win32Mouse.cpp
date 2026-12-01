@@ -36,7 +36,7 @@
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
 
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 #include "GameClient/Display.h"
 #endif
 
@@ -238,7 +238,7 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 
 	}
 
-#ifdef RTS_ZEROHOUR_DX11_GAME
+#ifdef RTS_DX11_GAME
 	// Borderless presentation stretches the game frame to the monitor client
 	// area. Apply the inverse transform to clicks, moves and wheel events.
 	if (TheDisplay && !TheDisplay->getWindowed())

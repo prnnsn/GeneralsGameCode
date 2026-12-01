@@ -254,8 +254,8 @@ target_precompile_headers(z_ww3d2 PRIVATE
 
 set(z_ww3d2_backend corei_ww3d2_dx8)
 if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
-    if(NOT TARGET corei_ww3d2_dx11 OR RTS_BUILD_ZEROHOUR_TOOLS OR RTS_BUILD_ZEROHOUR_EXTRAS OR RTS_BUILD_DX11_STARTUP_CHECK)
-        message(FATAL_ERROR "Experimental DX11 requires modern Windows and a Zero Hour game configuration without tools, extras or the standalone startup check")
+    if(NOT TARGET corei_ww3d2_dx11 OR RTS_BUILD_ZEROHOUR_EXTRAS OR RTS_BUILD_DX11_STARTUP_CHECK)
+        message(FATAL_ERROR "Experimental DX11 requires modern Windows and a Zero Hour configuration without extras or the standalone startup check")
     endif()
     set(z_ww3d2_backend corei_ww3d2_dx11)
 endif()
