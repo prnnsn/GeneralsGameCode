@@ -1954,6 +1954,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		Renderer::Set_Passthrough_Coordinates(0, 0);
 		drawScorches();
+		if (TheTerrainTracksRenderObjClassSystem)
+			TheTerrainTracksRenderObjClassSystem->flush();
 		if (rinfo.Additional_Pass_Count())
 		{
 			Matrix4x4 projection;

@@ -54,12 +54,14 @@
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/assetmgr.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/scene.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Object.h"
 #include "GameClient/Drawable.h"
+
+#include <cstddef>
 
 
 #define BRIDGE_OFFSET_FACTOR	0.25f	//amount to raise tracks above bridges.
@@ -596,24 +598,32 @@ TerrainTracksRenderObjClassSystem::~TerrainTracksRenderObjClassSystem()
 //=============================================================================
 void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+	using namespace RenderBuffers;
+	ReleaseResources();
+	const Int numModules = TheGlobalData->m_maxTerrainTracks;
+	if (numModules <= 0 || m_maxTankTrackEdges < 2 || m_maxTankTrackEdges > MAX_TRACK_EDGE_COUNT ||
+		numModules > MaxElements / (m_maxTankTrackEdges * 2u))
 		return;
-	Int i;
-	const Int numModules=TheGlobalData->m_maxTerrainTracks;
 
-	// just for paranoia's sake.
-	REF_PTR_RELEASE(m_indexBuffer);
-	REF_PTR_RELEASE(m_vertexBuffer);
+	const unsigned vertexCount = numModules * m_maxTankTrackEdges * 2;
+	const unsigned indexCount = (m_maxTankTrackEdges - 1) * 6;
+	const BufferDesc indices = { Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+		indexCount, sizeof(UnsignedShort), IndexFormat::UInt16, {} };
+	m_indexBuffer = Renderer::Create_Rewritable_Index_Buffer(indices);
+	if (!m_indexBuffer)
+		return;
 
-	//Create static index buffers.  These will index the vertex buffers holding the track segments
-	m_indexBuffer=NEW_REF(DX8IndexBufferClass,((m_maxTankTrackEdges-1)*6));
-
-	// Fill up the IB
+	// Indices describe a single maximum-length track and are shared by all strips in the batch.
 	{
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		Renderer::BufferWrite write(m_indexBuffer, 0, indexCount);
+		auto *ib = static_cast<UnsignedShort *>(write.Data());
+		if (!ib)
+		{
+			ReleaseResources();
+			return;
+		}
 
-		for (i=0; i<(m_maxTankTrackEdges-1); i++)
+		for (Int i=0; i<(m_maxTankTrackEdges-1); i++)
 		{
 			ib[3]=ib[0]=i*2;
 			ib[1]=i*2+1;
@@ -621,11 +631,35 @@ void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 			ib[5]=(i+1)*2;
 			ib+=6;	//skip the 6 indices we just filled
 		}
+		if (!write.Finish())
+		{
+			ReleaseResources();
+			return;
+		}
 	}
 
-	DEBUG_ASSERTCRASH(numModules*m_maxTankTrackEdges*2 < 65535, ("Too many terrain track edges"));
-
-	m_vertexBuffer=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,numModules*m_maxTankTrackEdges*2,DX8VertexBufferClass::USAGE_DYNAMIC));
+	// TheSuperHackers @feature Keep the legacy streaming allocation and use Renderer buffers on DX11.
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		auto *buffer = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZDUV1, static_cast<unsigned short>(vertexCount),
+			DX8VertexBufferClass::USAGE_DYNAMIC, false));
+		if (!buffer->Get_DX8_Vertex_Buffer())
+			REF_PTR_RELEASE(buffer);
+		m_vertexBuffer = buffer;
+	}
+	else
+	{
+		const VertexLayout layout = { sizeof(VertexFormatXYZDUV1), 3, {
+			{ Semantic::Position, 0, ElementType::Float3, offsetof(VertexFormatXYZDUV1, x) },
+			{ Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(VertexFormatXYZDUV1, diffuse) },
+			{ Semantic::TexCoord, 0, ElementType::Float2, offsetof(VertexFormatXYZDUV1, u1) }
+		} };
+		const BufferDesc vertices = { Role::Vertex, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			vertexCount, sizeof(VertexFormatXYZDUV1), IndexFormat::Absent, layout };
+		m_vertexBuffer = Renderer::Create_Rewritable_Vertex_Buffer(vertices);
+	}
+	if (!m_vertexBuffer)
+		ReleaseResources();
 }
 
 //=============================================================================
@@ -840,9 +874,21 @@ Try improving the fit to vertical surfaces like cliffs.
 	//check if there is anything to draw and fill vertex buffer
 	if (m_edgesToFlush >= 2)
 	{
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBuffer);
-		VertexFormatXYZDUV1 *verts = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
-		trackStartIndex=0;
+		unsigned vertexCount = m_vertexBuffer->Get_Vertex_Count();
+		if (!Renderer::Supports_Legacy_Shader_Programs())
+		{
+			vertexCount = 0;
+			for (auto *track = m_usedModules; track; track = track->m_nextSystem)
+				if (track->m_activeEdgeCount >= 2 && track->Is_Really_Visible())
+					vertexCount += track->m_activeEdgeCount * 2;
+		}
+		Renderer::BufferWrite write(m_vertexBuffer, 0, vertexCount);
+		auto *verts = static_cast<VertexFormatXYZDUV1 *>(write.Data());
+		if (!verts)
+		{
+			m_edgesToFlush = 0;
+			return;
+		}
 
 		mod=m_usedModules;
 		//Fill our vertex buffer with all the tracks
@@ -899,6 +945,11 @@ Try improving the fit to vertical surfaces like cliffs.
 				}
 			}
 			mod = mod->m_nextSystem;
+		}
+		if (!write.Finish())
+		{
+			m_edgesToFlush = 0;
+			return;
 		}
 	}
 
