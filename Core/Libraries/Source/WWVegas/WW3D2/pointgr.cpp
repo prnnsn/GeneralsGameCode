@@ -535,7 +535,8 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	const bool sort = Billboard &&
 	                  Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO &&
 	                  Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE &&
-	                  WW3D::Is_Sorting_Enabled();
+	                  WW3D::Is_Sorting_Requested();
+	const bool nativeSort = sort && !Renderer::Supports_Legacy_Shader_Programs();
 
 	IndexBufferClass *indexbuffer;
 	int	verticesperprimitive;/// lorenzen fixed
@@ -592,7 +593,20 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			}
 		}
 
-		Renderer::Set_Index_Buffer(indexbuffer, 0);
+		if (nativeSort)
+		{
+			const auto *cpuIndices = static_cast<SortingIndexBufferClass *>(indexbuffer);
+			const auto count = static_cast<unsigned short>(delta / verticesperprimitive * 3);
+			DynamicIBAccessClass staged(BUFFER_TYPE_DYNAMIC_SORTING, count);
+			if (!Renderer::Upload_Dynamic_Indices(staged, cpuIndices->Peek_Indices()))
+			{
+				current += delta;
+				continue;
+			}
+			Renderer::Set_Index_Buffer(staged, 0);
+		}
+		else
+			Renderer::Set_Index_Buffer(indexbuffer, 0);
 		Renderer::Set_Vertex_Buffer(PointVerts);
 
 		if ( sort )

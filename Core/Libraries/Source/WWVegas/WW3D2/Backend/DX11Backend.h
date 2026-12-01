@@ -7,6 +7,8 @@
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/RenderTexture.h"
+#include "WW3D2/dx8fvf.h"
+#include <vector>
 
 namespace DX11Textures { class LoadDevice; }
 namespace DX11Draw { class Render2DPass; class WorldPass; }
@@ -68,6 +70,8 @@ struct WorldDrawState : WorldDrawParameters
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
     std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices;
+    std::vector<VertexFormatXYZNDUV2> sortedVertices;
+    std::vector<unsigned short> sortedIndices;
     const void *pendingVertices = nullptr;
     const void *pendingIndices = nullptr;
     RenderBuffers::VertexLayout streamedLayout = {};

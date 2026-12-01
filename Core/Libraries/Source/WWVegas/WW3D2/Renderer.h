@@ -171,6 +171,7 @@ public:
     static void Set_Mesh_Camera(CameraClass & camera);
     static void Flush_Meshes();
     static void Flush_Deferred_Meshes();
+    static bool Try_Queue_Sorted_Triangles(unsigned startIndex, unsigned triangles, bool billboardQuads);
     static bool Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo);
     static void Clear_Pending_Mesh_Deletes();
     static void Invalidate_Mesh_Cache();

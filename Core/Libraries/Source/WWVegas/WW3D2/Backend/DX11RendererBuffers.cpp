@@ -160,6 +160,7 @@ void Renderer::Set_Vertex_Buffer(const VertexBufferClass *buffer, unsigned strea
         return;
     }
     world.vertexOffset = 0;
+    world.sortedVertices.clear();
     world.vertices.Reset();
     world.vertexCount = 0;
     if (!buffer)
@@ -179,6 +180,7 @@ void Renderer::Set_Index_Buffer(const IndexBufferClass *buffer, unsigned short i
     auto &world = RendererDevice().World();
     world.indexBase = indexBase;
     world.indexOffset = 0;
+    world.sortedIndices.clear();
     world.indices.Reset();
     world.indexCount = 0;
     if (!buffer)
@@ -206,6 +208,12 @@ bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass &access, const void 
     world.pendingVertices = nullptr;
     if (!Upload(world.streamVertices, desc, source, world.streamedVertexFirst))
         return false;
+    world.sortedVertices.clear();
+    if (access.SortedStaging && access.FVF_Info().Get_FVF() == DX8_FVF_XYZNDUV2 && stride == sizeof(VertexFormatXYZNDUV2))
+    {
+        const auto *vertices = static_cast<const VertexFormatXYZNDUV2 *>(source);
+        world.sortedVertices.assign(vertices, vertices + count);
+    }
     world.streamedLayout = layout;
     world.pendingVertices = &access;
     return true;
@@ -220,6 +228,9 @@ bool Renderer::Upload_Dynamic_Indices(DynamicIBAccessClass &access, const unsign
     world.pendingIndices = nullptr;
     if (!Upload(world.streamIndices, desc, source, world.streamedIndexFirst))
         return false;
+    world.sortedIndices.clear();
+    if (access.SortedStaging)
+        world.sortedIndices.assign(source, source + access.Get_Index_Count());
     world.pendingIndices = &access;
     return true;
 }

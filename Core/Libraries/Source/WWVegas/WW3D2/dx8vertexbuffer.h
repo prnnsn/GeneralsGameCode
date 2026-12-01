@@ -133,6 +133,7 @@ class DynamicVBAccessClass
 
 	const FVFInfoClass FVFInfo;
 	unsigned Type;
+	bool SortedStaging = false;
 	unsigned short VertexCount;
 	unsigned short VertexBufferOffset;
 	VertexBufferClass* VertexBuffer;

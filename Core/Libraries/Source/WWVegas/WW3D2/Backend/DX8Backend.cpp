@@ -345,6 +345,7 @@ void Renderer::Flush_Meshes()
 }
 
 void Renderer::Flush_Deferred_Meshes() {}
+bool Renderer::Try_Queue_Sorted_Triangles(unsigned, unsigned, bool) { return false; }
 
 bool Renderer::Try_Draw_Mesh(MeshClass &, RenderInfoClass &)
 {

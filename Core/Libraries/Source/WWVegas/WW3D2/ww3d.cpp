@@ -1258,6 +1258,11 @@ bool WW3D::Is_Sorting_Enabled()
 	return IsSortingEnabled && Renderer::Supports_Legacy_Shader_Programs();
 }
 
+bool WW3D::Is_Sorting_Requested()
+{
+	return IsSortingEnabled;
+}
+
 void WW3D::Enable_Sorting(bool onoff)
 {
 	IsSortingEnabled = onoff;

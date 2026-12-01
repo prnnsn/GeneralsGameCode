@@ -261,7 +261,7 @@ struct DeferredGeometry
 
 bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
                    const std::vector<VertexFormatXYZNDUV2> &vertices, const unsigned short *indices,
-                   unsigned triangles, bool sortByDepth, const MeshClass *shadowReceiver)
+                   unsigned triangles, bool sortByDepth, const MeshClass *shadowReceiver, bool billboardQuads = false)
 {
     if (geometry.depths.empty())
     {
@@ -284,13 +284,19 @@ bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
     }
     const auto batch = static_cast<unsigned>(deferred.batches.size());
     deferred.batches.push_back({MeshDrawState(device), shadowReceiver, geometry.firstVertex, static_cast<unsigned>(vertices.size())});
+    float quadDepth = 0.0f;
     for (unsigned i = 0; i < triangles; ++i, indices += 3)
     {
         // Additional-only draws run after depth writers and before the blended meshes.
         const float depth = sortByDepth ?
             (geometry.depths[indices[0]] + geometry.depths[indices[1]] + geometry.depths[indices[2]]) / 3.0f :
             -(std::numeric_limits<float>::max)();
-        deferred.triangles.push_back({batch, {indices[0], indices[1], indices[2]}, std::isfinite(depth) ? depth : 0.0f});
+        if (billboardQuads && i % 2 == 0)
+            quadDepth = (geometry.depths[indices[0]] + geometry.depths[indices[1]] +
+                geometry.depths[indices[2]] + geometry.depths[indices[4]]) * 0.25f;
+        const float sortDepth = billboardQuads ? quadDepth : depth;
+        deferred.triangles.push_back({batch, {indices[0], indices[1], indices[2]},
+            std::isfinite(sortDepth) ? sortDepth : 0.0f});
     }
     return true;
 }
@@ -308,6 +314,30 @@ void DX11Backend::DiscardDeferredMeshes()
     deferred.batches.clear();
     deferred.triangles.clear();
     meshProjections.clear();
+}
+
+bool Renderer::Try_Queue_Sorted_Triangles(unsigned startIndex, unsigned triangles, bool billboardQuads)
+{
+    auto &device = DX11Backend::RendererDevice();
+    if (!device.IsRenderingToBackBuffer() || !device.IsRenderThread() || FAILED(device.DeviceStatus()) ||
+        !triangles || (billboardQuads && triangles % 2))
+        return false;
+
+    const auto &pipeline = device.StateCache().RequestedPipeline();
+    if (!pipeline.blend.enabled || pipeline.depthStencil.stencilTest)
+        return false;
+
+    const auto &world = device.World();
+    const auto &indices = world.sortedIndices;
+    if (startIndex >= indices.size() || triangles > (indices.size() - startIndex) / 3 || world.indexBase)
+        return false;
+    const auto *first = indices.data() + startIndex;
+    for (unsigned i = 0; i < triangles * 3; ++i)
+        if (first[i] >= world.sortedVertices.size())
+            return false;
+
+    DeferredGeometry geometry;
+    return QueueMeshDraw(device, geometry, world.sortedVertices, first, triangles, true, nullptr, billboardQuads);
 }
 
 void Renderer::Flush_Deferred_Meshes()

@@ -737,6 +737,7 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 {
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
 	if (!Renderer::Supports_Legacy_Shader_Programs()) {
+		SortedStaging = Type == BUFFER_TYPE_DYNAMIC_SORTING;
 		Type = BUFFER_TYPE_DX11;
 		VertexBufferOffset = 0;
 		return;
