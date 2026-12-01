@@ -1447,6 +1447,14 @@ void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_PROJECTED | D3DTTFF_COUNT3);
 }
 
+void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT00, F2DW(cosine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT01, F2DW(-sine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT10, F2DW(sine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT11, F2DW(cosine));
+}
+
 void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                   const Matrix4x4 & transform)
 {

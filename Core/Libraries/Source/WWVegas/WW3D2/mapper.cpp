@@ -41,7 +41,6 @@
 #include "WWLib/chunkio.h"
 #include "w3derr.h"
 #include "meshmatdesc.h"
-#include "dx8wrapper.h"
 #include "Renderer.h"
 #include "WWDebug/wwdebug.h"
 #include "matinfo.h"
@@ -995,14 +994,7 @@ void BumpEnvTextureMapperClass::Apply(int uv_array_index)
 	c=ScaleFactor * WWMath::Fast_Cos(CurrentAngle);
 	s=ScaleFactor * WWMath::Fast_Sin(CurrentAngle);
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
-
-	// Set the Bump Environment Matrix
-	DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_BUMPENVMAT00, F2DW(c));
-	DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_BUMPENVMAT01, F2DW(-s));
-	DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_BUMPENVMAT10, F2DW(s));
-	DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_BUMPENVMAT11, F2DW(c));
+	Renderer::Set_Bump_Environment_Matrix(Stage, c, s);
 }
 
 /*

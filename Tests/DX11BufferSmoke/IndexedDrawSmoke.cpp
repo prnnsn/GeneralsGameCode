@@ -832,6 +832,34 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         return false;
     std::puts("Overlapping projected mesh shadows preserve alpha and pixels outside the projection");
 
+    // The signed V channel shifts U through the off-diagonal matrix term.
+    const unsigned char bumpPixel[] = {0, 0x81};
+    const RenderTextures::Texture2DDesc bumpDesc = {1, 1, 1, WW3D_FORMAT_U8V8};
+    const DX11Textures::MipSource bumpSource = {bumpPixel, sizeof(bumpPixel), sizeof(bumpPixel)};
+    DX11Textures::SampledTexture2D bump;
+    if (!Check(bump.Create(device, bumpDesc, &bumpSource, 1), "Create signed UV bump map"))
+        return false;
+    auto *bumpView = bump.View();
+    context.PSSetShaderResources(0, 1, &bumpView);
+    TextureStageConstants bumpStages{PrimaryColor::BumpEnvironment, DetailColor::Select,
+                                    DetailAlpha::Keep, AlphaTest::Disabled};
+    for (float rotationTerm : {0.0f, -0.5f})
+    {
+        bumpStages.bumpMatrix[1] = rotationTerm;
+        if (!Check(program.Bind(context, bumpStages), "Bind signed UV bump stage"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const std::array<unsigned char, 4> reflected = rotationTerm == 0.0f ?
+            std::array<unsigned char, 4>{255, 97, 0, 179} : std::array<unsigned char, 4>{100, 64, 255, 179};
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{20, 23, reflected}, {0, 0, ClearPixel}}, "Signed bump displaces the detail texture"))
+            return false;
+    }
+    context.PSSetShaderResources(0, 1, views);
+    std::puts("Signed U8V8 bump environment displacement verified");
+
     auto unsupported = linearSampler;
     unsupported.min = Renderer::TextureFilter::Anisotropic;
     if (states.Get(unsupported, linear) != E_INVALIDARG || linear.Get() != linearState ||

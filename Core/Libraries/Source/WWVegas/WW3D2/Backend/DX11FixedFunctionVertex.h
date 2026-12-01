@@ -32,7 +32,7 @@ enum class DetailColor : std::uint32_t
     ModulateAlphaAddColor = 12
 };
 enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
-enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5, DiffuseWithTextureAlpha = 6, ScaleWithDiffuseAlpha = 7 };
+enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5, DiffuseWithTextureAlpha = 6, ScaleWithDiffuseAlpha = 7, BumpEnvironment = 8 };
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 enum class MeshShroudMode : std::uint32_t { Disabled = 0, Modulate = 1, Blend = 2 };
 
@@ -52,8 +52,9 @@ struct alignas(16) TextureStageConstants
     unsigned projectedShadowCount = 0;
     unsigned shadowPadding[3] = {};
     float projectedShadows[MeshShadowCount][3][4] = {};
+    float bumpMatrix[4] = {};
 };
-static_assert(sizeof(TextureStageConstants) == 48 + MeshShadowCount * 48);
+static_assert(sizeof(TextureStageConstants) == 64 + MeshShadowCount * 48);
 
 enum class UVSource : std::uint32_t
 {
@@ -365,6 +366,7 @@ cbuffer TextureStages : register(b1)
     float outputColorScale;
     uint projectedShadowCount;
     row_major float3x4 projectedShadows[8];
+    float4 bumpMatrix;
 };
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
@@ -403,7 +405,13 @@ float CombineDetailAlpha(float current, float detail)
 float4 OutputTextureStages(VertexOutput input) : SV_Target0
 {
     float4 current = input.diffuse;
-    if (primaryMode != 4)
+    float2 detailUV = input.detailUV.xy / input.detailUV.z;
+    if (primaryMode == 8)
+    {
+        const float2 gradient = OutputDecal(input).rg;
+        detailUV += float2(dot(bumpMatrix.xy, gradient), dot(bumpMatrix.zw, gradient));
+    }
+    else if (primaryMode != 4)
     {
         const float4 first = OutputDecal(input);
         current = first;
@@ -424,7 +432,7 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     current = saturate(current);
     if (detailMode || detailAlphaMode)
     {
-        const float4 detail = detailTexture.Sample(detailSampler, input.detailUV.xy / input.detailUV.z);
+        const float4 detail = detailTexture.Sample(detailSampler, detailUV);
         current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
     }
     // Round the scaled alpha before subtraction. Fusing the operations can

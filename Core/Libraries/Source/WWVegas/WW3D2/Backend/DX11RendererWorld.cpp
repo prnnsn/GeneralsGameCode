@@ -264,7 +264,9 @@ void Renderer::Set_Shader(const ShaderClass &shader)
     world.stages.alphaReference = output.alphaReference;
     world.shaderFog = static_cast<FogMode>(shader.Get_Fog_Func());
 
-    constexpr PrimaryColor primary[] = {PrimaryColor::Select, PrimaryColor::Scale, PrimaryColor::Add, PrimaryColor::Scale2X};
+    constexpr PrimaryColor primary[] = {PrimaryColor::Select, PrimaryColor::Scale, PrimaryColor::Add,
+        PrimaryColor::BumpEnvironment, PrimaryColor::Diffuse, PrimaryColor::Scale2X};
+    std::fill(std::begin(world.stages.bumpMatrix), std::end(world.stages.bumpMatrix), 0.0f);
     const auto gradient = static_cast<unsigned>(shader.Get_Primary_Gradient());
     world.stages.primary = shader.Uses_Texture() && gradient < std::size(primary) ? primary[gradient] : PrimaryColor::Diffuse;
     if (shader.Uses_Post_Detail_Texture())
@@ -324,6 +326,16 @@ void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
 void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 &transform)
 {
     StoreCoordinates(stage, UVSource::ViewPosition, UVTransformMode::Projected, &transform);
+}
+
+void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)
+{
+    if (stage != 0)
+        return;
+    auto &matrix = RendererDevice().World().stages.bumpMatrix;
+    matrix[0] = matrix[3] = cosine;
+    matrix[1] = sine;
+    matrix[2] = -sine;
 }
 
 void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source, const Matrix4x4 &transform)

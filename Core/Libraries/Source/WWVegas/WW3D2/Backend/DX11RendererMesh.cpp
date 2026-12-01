@@ -576,8 +576,6 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 {
                     Set_Material(batch.material);
                     Set_Normalize_Normals(mesh.Get_ObjectScale() != 1.0f);
-                    ApplyMeshCoordinates(batch.material, 0, 0, uvOverride);
-                    ApplyMeshCoordinates(batch.material, 1, 1, uvOverride);
                     auto shader = batch.shader;
                     if (extra)
                     {
@@ -602,6 +600,8 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                         stages.outputAlphaScale = opacity;
                     }
                     Set_Shader(shader);
+                    ApplyMeshCoordinates(batch.material, 0, 0, uvOverride);
+                    ApplyMeshCoordinates(batch.material, 1, 1, uvOverride);
                     Set_Texture(0, batch.primary);
                     Set_Texture(1, batch.detail);
                 }

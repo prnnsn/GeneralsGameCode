@@ -97,6 +97,13 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
     auto stages = world.stages;
     if (!StateCache().HasTexture(0, active.color.Get()))
         stages.primary = DX11FixedFunction::PrimaryColor::Diffuse;
+    if (stages.primary == DX11FixedFunction::PrimaryColor::BumpEnvironment)
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC bump{};
+        StateCache().GetTexture(0)->GetDesc(&bump);
+        if (bump.Format != DXGI_FORMAT_R8G8_SNORM)
+            stages.primary = DX11FixedFunction::PrimaryColor::Diffuse;
+    }
     if (!StateCache().HasTexture(1, active.color.Get()))
     {
         stages.detail = DX11FixedFunction::DetailColor::Keep;

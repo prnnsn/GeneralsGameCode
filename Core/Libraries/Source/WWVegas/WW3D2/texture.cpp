@@ -664,7 +664,11 @@ TextureClass::TextureClass
 		// If requesting bumpmap format that isn't available we'll just return the surface in whatever color
 		// format the texture file is in. (This is illegal case, the format support should always be queried
 		// before creating a bump texture!)
-		if (!DX8Wrapper::Is_Initted() || !DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(TextureFormat))
+	{
+		const bool formatSupported = Renderer::Supports_Legacy_Shader_Programs()
+			? DX8Wrapper::Is_Initted() && DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(TextureFormat)
+			: Renderer::Supports_Texture_2D_Format(TextureFormat);
+		if (!formatSupported)
 		{
 			TextureFormat=WW3D_FORMAT_UNKNOWN;
 		}
@@ -677,6 +681,7 @@ TextureClass::TextureClass
 			Filter.Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
 		}
 		break;
+	}
 	default:	break;
 	}
 
@@ -1080,7 +1085,15 @@ TextureClass* Load_Texture(ChunkLoadClass & cload)
 
 				case W3DTEXTURE_TYPE_BUMPMAP:
 				{
-					if (DX8Wrapper::Is_Initted() && DX8Wrapper::Get_Current_Caps()->Support_Bump_Envmap())
+					if (!Renderer::Supports_Legacy_Shader_Programs())
+					{
+						if (Renderer::Supports_Texture_2D_Format(WW3D_FORMAT_U8V8))
+						{
+							mipcount = MIP_LEVELS_1;
+							format = WW3D_FORMAT_U8V8;
+						}
+					}
+					else if (DX8Wrapper::Is_Initted() && DX8Wrapper::Get_Current_Caps()->Support_Bump_Envmap())
 					{
 						// No mipmaps to bumpmap for now
 						mipcount=MIP_LEVELS_1;

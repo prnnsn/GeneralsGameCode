@@ -175,13 +175,8 @@ void BitmapHandlerClass::Copy_Image(
 			dest_ptr+=y*dest_surface_pitch;
 			unsigned char* src_ptr_mid=src_surface;
 			src_ptr_mid+=y*src_surface_pitch;
-			unsigned char* src_ptr_next_line = ( src_ptr_mid + src_surface_pitch );
-			unsigned char* src_ptr_prev_line = ( src_ptr_mid - src_surface_pitch );
-
-			if( y == src_surface_height-1 )  // Don't go past the last line
-				src_ptr_next_line = src_ptr_mid;
-			if( y == 0 )               // Don't go before first line
-				src_ptr_prev_line = src_ptr_mid;
+			unsigned char* src_ptr_next_line = y + 1 < src_surface_height ? src_ptr_mid + src_surface_pitch : src_ptr_mid;
+			unsigned char* src_ptr_prev_line = y > 0 ? src_ptr_mid - src_surface_pitch : src_ptr_mid;
 
 			for( unsigned x=0; x<dest_surface_width; x++ ) {
 				unsigned pixel00;
@@ -191,8 +186,8 @@ void BitmapHandlerClass::Copy_Image(
 				unsigned pixel1M;
 
 				Read_B8G8R8A8(pixel00,src_ptr_mid,src_surface_format,nullptr,0);
-				Read_B8G8R8A8(pixel01,src_ptr_mid+src_bpp,src_surface_format,nullptr,0);
-				Read_B8G8R8A8(pixelM1,src_ptr_mid-src_bpp,src_surface_format,nullptr,0);
+				Read_B8G8R8A8(pixel01, x + 1 < src_surface_width ? src_ptr_mid + src_bpp : src_ptr_mid, src_surface_format, nullptr, 0);
+				Read_B8G8R8A8(pixelM1, x > 0 ? src_ptr_mid - src_bpp : src_ptr_mid, src_surface_format, nullptr, 0);
 				Read_B8G8R8A8(pixel10,src_ptr_prev_line,src_surface_format,nullptr,0);
 				Read_B8G8R8A8(pixel1M,src_ptr_next_line,src_surface_format,nullptr,0);
 

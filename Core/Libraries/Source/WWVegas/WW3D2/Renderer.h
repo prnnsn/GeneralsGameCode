@@ -333,6 +333,7 @@ public:
     static void Set_Camera_Space_Texture_Coordinates(unsigned stage);
     static void Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform);
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
+    static void Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine);
     static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                     const Matrix4x4 & transform);
     static void Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
