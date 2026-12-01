@@ -430,6 +430,21 @@ The DX11 renderer latches the first device-loss failure and logs the failed oper
 
 For a shell-only synthetic reset, set `RTS_DX11_TEST_DEVICE_REMOVAL=1`. The `world` value waits for a successful present with textured world and UI. Both values simulate a failing HRESULT in the experimental executable and can be used without changing system graphics settings. For rollback, run the accepted fullscreen executable or revert the source commit above and rebuild the experimental target. [D3D11 live-object report](https://learn.microsoft.com/en-us/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11debug-reportlivedeviceobjects)
 
+## Terrain atlas minification
+
+Win32 Release candidate `2af5dd677966ea7b953cdcd8d78db192eaa9ac42` on `graphics/gfx-13e2-game-dx11`. Experimental EXE SHA-256 `1DE968AA8056B152201AE01DA0CC2729CBF0662D7FC2354068BB278FCC1DC6A1`. Baseline DX11 executable is the accepted device-loss candidate. Both executables, the standard DX8 reference, `Compare-Terrain.cmd` and the test logs are in `Backups/GFX13e3-TerrainMips-20261201-095117Z`.
+
+The DX11 terrain atlas previously allocated only mip 0 and forced the sampler to use it for the base and blend passes. DX11 now stages and publishes the three atlas levels using the existing 64, 32 and 16 pixel tile images. The shared atlas writer keeps each class's wrapping border at four, two and one texel respectively. The DX8 path calls the same level-zero writer and retains its existing DX8 mip generation and LOD path. DX11 selects the levels through the same terrain-specific point or trilinear policy as the DX8 base terrain stage. Camera limits, map formats and MSAA settings are unchanged. [Mip filtering](https://learn.microsoft.com/en-us/windows/uwp/graphics-concepts/texture-filtering-with-mipmaps)
+
+| Check | Result |
+| --- | --- |
+| Matched DX11 frame pairs | Both versions present the map and HUD at 800×600, MSAA off and game time 00:01.15 in stock replays 3 and 4. In the two recorded terrain crops, mean adjacent-pixel luma difference drops from 12.95 to 5.19 on snow and from 16.27 to 5.17 on sand. These are spatial comparisons. |
+| Extended zoom in stock replay 3 | Both DX11 versions reach a whole-map view with the same two scroll inputs. Snow and roads appear less grainy in the candidate. A fine pattern remains on the rock border at the farthest view. Both versions report the same pre-existing rendered replay CRC mismatch at frame 110. Use this fixture as visual evidence only. |
+| Standard DX8 | Both games and both World Builders build. Both CTest suites pass, 588 GoogleTest cases total. The three strict DX8 replays complete at their reference markers with zero CRC mismatches. Installed Contra EXE hash matches its prior value. |
+| Owner test | Pending. Use the same stock map and start position in `Compare-Terrain.cmd` options 1 and 2. Compare terrain at normal zoom, during wheel zoom and at whole-map view. Inspect terrain transitions for seams and note where shimmer remains. Option 3 runs the DX8 reference from the same game data and requested window dimensions. |
+
+Further reduction at maximum zoom may need additional atlas levels or a different border scheme. Below mip 2 the existing atlas would have less than one texel of border. For rollback use option 1 in the comparison launcher, or revert this code commit and rebuild the experimental target.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
