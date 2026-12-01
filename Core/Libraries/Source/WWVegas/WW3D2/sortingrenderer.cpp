@@ -40,6 +40,7 @@
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
 #include "dx8wrapper.h"
+#include "dx8convert.h"
 #include "Renderer.h"
 #include "vertmaterial.h"
 #include "texture.h"

@@ -52,6 +52,7 @@
 #include "WWMath/vector4.h"
 #include "WWLib/cpudetect.h"
 #include "dx8caps.h"
+#include "dx8convert.h"
 
 #include "texture.h"
 #include "dx8vertexbuffer.h"

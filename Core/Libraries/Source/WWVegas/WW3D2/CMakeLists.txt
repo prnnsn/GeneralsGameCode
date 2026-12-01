@@ -49,6 +49,7 @@ set(WW3D2_SRC
     dllist.h
     dx8caps.cpp
     dx8caps.h
+    dx8convert.cpp
     dx8convert.h
     dx8fvf.cpp
     dx8fvf.h
@@ -258,10 +259,12 @@ target_include_directories(corei_ww3d2 INTERFACE
 target_link_libraries(corei_ww3d2 INTERFACE
     core_wwlib
     core_wwmath
+    rts_dx8_headers
 )
 
 add_library(corei_ww3d2_dx8 INTERFACE)
 target_sources(corei_ww3d2_dx8 INTERFACE Backend/DX8Backend.cpp)
+target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
 
 if(WIN32 AND NOT IS_VS6_BUILD)
     add_library(corei_ww3d2_dx11_runtime INTERFACE)

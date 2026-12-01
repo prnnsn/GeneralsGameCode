@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "WWLib/win.h"
 #include "WWMath/vector3.h"
 #include <d3d8types.h>
 
@@ -39,3 +40,14 @@ inline D3DCOLORVALUE To_D3DCOLORVALUE(const Vector3& rgb, float a)
 	dxc.a = a;
 	return dxc;
 }
+
+class Matrix3D;
+class Matrix4x4;
+
+// Transpose between W3D matrices and the D3D row-vector convention.
+void To_D3DMATRIX(D3DMATRIX& dxm, const Matrix3D& m);
+D3DMATRIX To_D3DMATRIX(const Matrix3D& m);
+void To_D3DMATRIX(D3DMATRIX& dxm, const Matrix4x4& m);
+D3DMATRIX To_D3DMATRIX(const Matrix4x4& m);
+void To_Matrix4x4(Matrix4x4& m, const D3DMATRIX& dxm);
+Matrix4x4 To_Matrix4x4(const D3DMATRIX& dxm);
