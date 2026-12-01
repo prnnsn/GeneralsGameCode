@@ -2,6 +2,7 @@
 #include "WW3D2/Backend/DX11FixedFunctionProgram.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
 
+#include <cstdio>
 #include <utility>
 
 namespace DX11FixedFunction
@@ -25,13 +26,13 @@ static HRESULT CreateConstants(ID3D11Device &device, UINT byteWidth, ComPtr<ID3D
     return device.CreateBuffer(&desc, nullptr, buffer.GetAddressOf());
 }
 
-HRESULT Compile(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode,
-                ComPtr<ID3DBlob> &diagnostics)
+static HRESULT CompileShader(const char *entry, const char *profile, UINT extraFlags,
+                             ComPtr<ID3DBlob> &bytecode, ComPtr<ID3DBlob> &diagnostics)
 {
     ComPtr<ID3DBlob> compiled;
     ComPtr<ID3DBlob> messages;
     const HRESULT result = D3DCompile(PositionDiffuseUVShader, sizeof(PositionDiffuseUVShader) - 1,
-        "DX11FixedFunctionVertex", nullptr, nullptr, entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
+        "DX11FixedFunctionVertex", nullptr, nullptr, entry, profile, D3DCOMPILE_ENABLE_STRICTNESS | extraFlags, 0,
         compiled.GetAddressOf(), messages.GetAddressOf());
     diagnostics = std::move(messages);
     if (SUCCEEDED(result))
@@ -39,10 +40,35 @@ HRESULT Compile(const char *entry, const char *profile, ComPtr<ID3DBlob> &byteco
     return result;
 }
 
+HRESULT Compile(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode,
+                ComPtr<ID3DBlob> &diagnostics)
+{
+    return CompileShader(entry, profile, 0, bytecode, diagnostics);
+}
+
+static bool NeedsUnoptimizedTextureStages(ID3D11Device &device)
+{
+    ComPtr<IDXGIDevice> dxgiDevice;
+    ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC desc = {};
+    if (FAILED(device.QueryInterface(IID_PPV_ARGS(dxgiDevice.GetAddressOf()))) ||
+        FAILED(dxgiDevice->GetAdapter(adapter.GetAddressOf())) ||
+        FAILED(adapter->GetDesc(&desc)))
+        return false;
+
+    // The optimized shader corrupts textured draws on the tested GeForce GTX 650.
+    return desc.VendorId == 0x10de && desc.DeviceId == 0x0fc6;
+}
+
 HRESULT TextureStageProgram::Create(ID3D11Device &device, ComPtr<ID3DBlob> &diagnostics)
 {
+    const bool skipOptimization = NeedsUnoptimizedTextureStages(device);
+    if (skipOptimization)
+        std::fputs("DX11 Renderer: using unoptimized texture stages on GeForce GTX 650\n", stderr);
+
     ComPtr<ID3DBlob> code;
-    HRESULT result = Compile("OutputTextureStages", "ps_5_0", code, diagnostics);
+    const UINT extraFlags = skipOptimization ? D3DCOMPILE_SKIP_OPTIMIZATION : 0;
+    HRESULT result = CompileShader("OutputTextureStages", "ps_5_0", extraFlags, code, diagnostics);
     if (FAILED(result))
         return result;
 

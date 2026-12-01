@@ -739,6 +739,16 @@ D3DXVec4Transform is a simulation dependency. DumbProjectileBehavior::calcFlight
 
 LAN installation is gated on a clean SDK-free build. Install the same Zero Hour DX11 executable as generals.exe on both mod installations, save their previous executables outside the mod directories, and verify identical SHA-256 values before starting the game. Compare active archives and overrides if the clients report different game data. For final acceptance use Contra Invasion on both clients with a sustained battle at unlimited and 60 FPS, respectively. Record connection, duration, desyncs or disconnects, and keep both replays.
 
+## GeForce GTX 650 texture stages
+
+On the second LAN PC, DXGI selected a GeForce GTX 650 (PCI 10de:0fc6). Captures taken before Present showed corrupted textured draws on drivers 472.12 and 475.14. The problem also appeared in windowed mode, with MSAA disabled, and at native 1920x1080 resolution. WARP produced a clean capture. On driver 472.12, compiling the original OutputTextureStages entry with D3DCOMPILE_SKIP_OPTIMIZATION restored the menu. A separate optimized UI shader still showed artifacts.
+
+The game uses the verified compile flag for OutputTextureStages on PCI 10de:0fc6. The same shader source serves the UI and world draw paths. Other adapters and shader entry points retain their normal compile flags. Revert this commit to restore the previous compiler flags. Game data and settings use their existing formats.
+
+The owner accepted the Release Zero Hour build in Contra Invasion. The hardware buffer and texture stand passed on the GTX 650 and the game recorded textured UI and world frames at 640x480 and 1920x1080 with MSAA 2x. The checks on the RTX 5080 included the hardware and WARP stands and a rendered Contra replay. The accepted GTX 650 EXE SHA-256 is 68C3C5BC1613A0847478443164B784DEF77FFE9CF3DAEB24492DB7E1BE9F0E28. The test binary and logs are under GFX13e2-SDKSeparation/AMD-Display/GTX650-Fix in the project backups.
+
+The GTX 650 skirmish recorded five deferred vertex allocation failures (0x80070057). The deferred mesh queue can aggregate more vertices than the 65,535-element limit checked by StreamingBuffer::Create. The short local replay comparison did not reproduce the diagnostic with either EXE. The queued count and cause of those five failures remain to be verified before closing combined graphics acceptance.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
