@@ -489,7 +489,7 @@ Win32 Release code candidate `70d3803ccddb5f07e69107b84e9d4358bab9edd1` on `grap
 | Stock DX11 skirmishes | With both rendering commits, the occupied placement area beside the China command center displays red on Alpine Assault. A nuclear reactor placed on open ground completes. Two successive map loads succeed. Winding River shows bridge decks and supports over the river during high zoom, with shroud visible. |
 | Final DX11 candidate | Opens through the comparison CMD and exits with code 0. Both stock replay fixtures present world and HUD. The harness stops each replay after its captured frame. The specific ability-targeting path, bridge traversal, and bridge damage or repair require a manual check. |
 | Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference markers with zero CRC mismatches. Installed Contra EXE SHA-256 matches the preceding build. |
-| Owner test | Pending. Compare bridge geometry and shroud at near and far zoom on Winding River, send a unit across a bridge, then load Alpine Assault and try valid and blocked construction placement. In a USA skirmish use Spy Satellite from the command center to check that targeting and reveal complete without a crash. |
+| Owner test | PASS for code candidate 70d3803cc. The owner accepted the combined bridge, construction placement and ability-targeting checks. |
 
 For a local comparison use option 2 in `Compare-BridgesPlacement.cmd`. For source rollback revert the corresponding commits and rebuild. The radius decal guard is independent of bridge and building placement rendering.
 
