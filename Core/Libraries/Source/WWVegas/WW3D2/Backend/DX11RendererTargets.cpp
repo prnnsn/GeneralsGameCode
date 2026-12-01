@@ -95,7 +95,7 @@ void Renderer::Get_Render_Target_Resolution(int &width, int &height, int &bits, 
     width = static_cast<int>(target.viewport.Width);
     height = static_cast<int>(target.viewport.Height);
     bits = 32;
-    windowed = true;
+    windowed = Is_Windowed();
 }
 
 WW3DFormat Renderer::Get_Back_Buffer_Format()

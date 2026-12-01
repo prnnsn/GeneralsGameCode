@@ -65,6 +65,11 @@
 #include "GeneratedVersion.h"
 #include "resource.h"
 
+#ifdef RTS_ZEROHOUR_DX11_GAME
+#include "GameClient/Display.h"
+#include "GameClient/View.h"
+#endif
+
 #ifdef RTS_DX11_STARTUP_CHECK
 #include "DX11StartupCheck.h"
 #include <cstdio>
@@ -512,6 +517,27 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 			}
 
 			//-------------------------------------------------------------------------
+#ifdef RTS_ZEROHOUR_DX11_GAME
+			case WM_SYSKEYDOWN:
+			{
+				if (wParam != VK_RETURN || !(lParam & (1L << 29)))
+					break;
+				if (!(lParam & (1L << 30)) && TheDisplay && TheTacticalView)
+				{
+					const Bool windowed = !TheDisplay->getWindowed();
+					if (TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(),
+						TheDisplay->getBitDepth(), windowed))
+					{
+						TheDisplay->setWindowed(windowed);
+						TheWritableGlobalData->m_windowed = windowed;
+						if (TheMouse)
+							TheMouse->refreshCursorCapture();
+					}
+				}
+				return 0;
+			}
+#endif
+
 			case WM_KEYDOWN:
 			{
 				Int key = (Int)wParam;
@@ -552,8 +578,8 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 				if( TheWin32Mouse == nullptr )
 					return 0;
 
-				long x = (long) LOWORD(lParam);
-				long y = (long) HIWORD(lParam);
+				long x = static_cast<short>(LOWORD(lParam));
+				long y = static_cast<short>(HIWORD(lParam));
 				RECT rect;
 
 				// ignore when outside of client area
@@ -908,7 +934,13 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 #endif
 
 		// register windows class and create application window
-		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, TheGlobalData->m_windowed) == false)
+#ifdef RTS_ZEROHOUR_DX11_GAME
+		// The renderer saves this frame when entering borderless fullscreen.
+		const Bool createWindowed = TRUE;
+#else
+		const Bool createWindowed = TheGlobalData->m_windowed;
+#endif
+		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, createWindowed) == false)
 		{
 			return exitcode;
 		}

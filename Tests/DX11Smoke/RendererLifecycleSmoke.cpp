@@ -245,13 +245,10 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
     const int driver = warp ? 1 : 0;
     if (!Check(Renderer::Init(window, false) && Renderer::Is_Render_Thread() && !Renderer::Is_Device_Ready(), "initialize window") ||
         !Check(VerifyDisplayModes(), "enumerate display modes before device creation") ||
-        !Check(!Renderer::Set_Render_Device(driver, 320, 240, 32, 0, true, false, false) &&
-               LastRendererResult() == E_NOTIMPL, "reject unsupported fullscreen mode") ||
         !Check(Renderer::Set_Render_Device(Renderer::Get_Render_Device_Name(driver), 320, 240, 32, 1, true) &&
                Renderer::Get_Render_Device() == driver && Renderer::Prepare_Frame(), "select explicit adapter") ||
         !Check(&Renderer::Get_Render_Device_Desc(-1) == &Renderer::Get_Render_Device_Desc(driver) &&
                !Renderer::Set_Next_Render_Device() && LastRendererResult() == E_NOTIMPL &&
-               !Renderer::Toggle_Windowed() && LastRendererResult() == E_NOTIMPL &&
                Renderer::Get_Render_Device() == driver, "preserve selected windowed driver") ||
         !Check(VerifySamplerBindings(), "apply independent sampler states and reject invalid changes") ||
         !Check(!Renderer::Supports_Legacy_Shader_Programs() && !Renderer::Requires_Screen_UV_Bias(), "report DX11 capabilities") ||
@@ -260,6 +257,23 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
 
     const auto &device = DX11Backend::RendererDevice();
     const auto *identity = device.NativeDevice();
+    RECT original = {}, fullscreen = {}, restored = {};
+    MONITORINFO display = {};
+    display.cbSize = sizeof(display);
+    const auto originalStyle = GetWindowLongPtrW(window, GWL_STYLE);
+    if (!Check(GetWindowRect(window, &original) &&
+               GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &display) &&
+               Renderer::Toggle_Windowed() && !Renderer::Is_Windowed() &&
+               GetWindowRect(window, &fullscreen) && EqualRect(&fullscreen, &display.rcMonitor) &&
+               device.NativeDevice() == identity && VerifyFrame(320, 240),
+               "cover the monitor while retaining the render resolution and device") ||
+        !Check(Renderer::Toggle_Windowed() && Renderer::Is_Windowed() &&
+               GetWindowRect(window, &restored) && EqualRect(&restored, &original) &&
+               GetWindowLongPtrW(window, GWL_STYLE) == originalStyle &&
+               device.NativeDevice() == identity && VerifyFrame(320, 240),
+               "restore the original window and render a frame"))
+        return false;
+
     Renderer::Begin_Scene();
     auto held = CurrentColorTarget(*device.ImmediateContext());
     if (!Check(held && !Renderer::Set_Device_Resolution(512, 288, 32, 1, true) &&
@@ -305,6 +319,6 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
         return false;
     std::puts("DX11 fixed-function Renderer states passed: depth, stencil, blend, write mask and rasterizer");
     std::puts("DX11 sampler stages passed: independent state, rejection, resize and fresh device");
-    std::puts("DX11 Renderer lifecycle passed: mode selection, resize rollback, minimize/restore and restart");
+    std::puts("DX11 Renderer lifecycle passed: mode selection, borderless toggle, resize rollback, minimize/restore and restart");
     return true;
 }

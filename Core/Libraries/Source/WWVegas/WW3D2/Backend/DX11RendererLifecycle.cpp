@@ -29,6 +29,9 @@ struct RendererState
     int interval = 0;
     unsigned requestedSamples = 0;
     HRESULT lastResult = E_UNEXPECTED;
+    bool windowed = true;
+    DWORD windowedStyle = 0;
+    RECT windowedBounds = {};
     bool reportedUI = false;
     bool reportedWorldAndUI = false;
     unsigned worldAndUIFrames = 0;
@@ -45,18 +48,28 @@ bool Report(HRESULT result, const char *operation)
     return SUCCEEDED(result);
 }
 
-HRESULT ResizeClientWindow(HWND window, int width, int height, RECT &oldRect)
+bool SetWindowBounds(HWND window, const RECT &rect, UINT flags)
 {
-    if (!GetWindowRect(window, &oldRect))
-        return E_FAIL;
-    RECT rect = {0, 0, width, height};
-    const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
-    const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
-    if (!AdjustWindowRectEx(&rect, style, GetMenu(window) != nullptr, extended) ||
-        !SetWindowPos(window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
-                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
-        return E_FAIL;
-    return S_OK;
+    return SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                        flags | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+}
+
+bool SetWindowFrame(HWND window, DWORD style, const RECT &rect)
+{
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongPtrW(window, GWL_STYLE, style) && GetLastError() != ERROR_SUCCESS)
+        return false;
+    return SetWindowBounds(window, rect, SWP_FRAMECHANGED);
+}
+
+bool SizeWindowFrame(HWND window, DWORD style, DWORD extended, int width, int height, RECT &bounds)
+{
+    RECT client = {0, 0, width, height};
+    if (!AdjustWindowRectEx(&client, style, GetMenu(window) != nullptr, extended))
+        return false;
+    bounds.right = bounds.left + (client.right - client.left);
+    bounds.bottom = bounds.top + (client.bottom - client.top);
+    return true;
 }
 }
 
@@ -101,7 +114,7 @@ bool Renderer::Init(void *window, bool lite)
             desktop.add_resolution(mode.dmPelsWidth, mode.dmPelsHeight, 32);
     }
 
-    // Both driver profiles present on the same desktop in windowed mode.
+    // Both driver profiles use the display that owns the game window.
     for (int adapter = 0; adapter < deviceCount; ++adapter)
     {
         state.descriptions[adapter] = desktop;
@@ -128,6 +141,9 @@ void Renderer::Shutdown()
     state.adapter = -1;
     state.interval = 0;
     state.requestedSamples = 0;
+    state.windowed = true;
+    state.windowedStyle = 0;
+    state.windowedBounds = {};
     state.lastResult = E_UNEXPECTED;
     state.reportedUI = state.reportedWorldAndUI = false;
     state.worldAndUIFrames = 0;
@@ -180,35 +196,83 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
         return Report(E_INVALIDARG, "select DX11 adapter");
     if ((state.adapter >= 0 && state.adapter != adapter) || resetDevice)
         return Report(E_NOTIMPL, "replace the active DX11 device");
-    if ((windowed != 1 && windowed != -1) || (bits != 32 && bits != -1))
-        return Report(E_NOTIMPL, "set a fullscreen or non-32-bit DX11 mode");
+    if (windowed < -1 || windowed > 1 || (bits != 32 && bits != -1))
+        return Report(E_INVALIDARG, "validate DX11 presentation mode and bit depth");
+    const bool nextWindowed = windowed == -1 ? state.windowed : windowed != 0;
 
-    RECT client = {};
-    if (!GetClientRect(state.window, &client))
-        return Report(E_FAIL, "query DX11 window dimensions");
+    WINDOWINFO window = {};
+    window.cbSize = sizeof(window);
+    if (!GetWindowInfo(state.window, &window))
+        return Report(E_FAIL, "query DX11 window geometry");
+    const int clientWidth = window.rcClient.right - window.rcClient.left;
+    const int clientHeight = window.rcClient.bottom - window.rcClient.top;
     if (width == -1)
-        width = state.device.Width() ? static_cast<int>(state.device.Width()) : client.right;
+        width = state.device.Width() ? static_cast<int>(state.device.Width()) : clientWidth;
     if (height == -1)
-        height = state.device.Height() ? static_cast<int>(state.device.Height()) : client.bottom;
+        height = state.device.Height() ? static_cast<int>(state.device.Height()) : clientHeight;
     if (width <= 0 || height <= 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         return Report(E_INVALIDARG, "validate DX11 mode dimensions");
 
-    RECT oldRect = {};
-    const bool changeWindow = resizeWindow && (width != client.right || height != client.bottom);
-    if (changeWindow && !Report(ResizeClientWindow(state.window, width, height, oldRect), "resize DX11 client window"))
-        return false;
+    const bool changeMode = nextWindowed != state.windowed;
+    const bool changeSize = resizeWindow && nextWindowed && (width != clientWidth || height != clientHeight);
+    RECT bounds = window.rcWindow;
+    DWORD style = window.dwStyle;
+    if (changeMode && !nextWindowed)
+    {
+        MONITORINFO display = {};
+        display.cbSize = sizeof(display);
+        if (!GetMonitorInfoW(MonitorFromWindow(state.window, MONITOR_DEFAULTTONEAREST), &display))
+            return Report(E_FAIL, "query DX11 fullscreen monitor bounds");
+        bounds = display.rcMonitor;
+        // The swap chain stays windowed and scales the game frame to the monitor client area.
+        style &= ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    }
+    else if (nextWindowed)
+    {
+        if (changeMode)
+        {
+            style = state.windowedStyle;
+            bounds = state.windowedBounds;
+        }
+        if (resizeWindow && (changeMode || changeSize) &&
+            !SizeWindowFrame(state.window, style, window.dwExStyle, width, height, bounds))
+            return Report(E_FAIL, "calculate DX11 windowed bounds");
+    }
 
     const bool firstSelection = state.adapter < 0;
-    const auto result = !firstSelection ? state.device.Resize(width, height) :
-        state.device.Initialize(state.window, width, height, adapter == 1, false, state.requestedSamples);
+    const auto oldWidth = state.device.Width();
+    const auto oldHeight = state.device.Height();
+    const bool windowChanged = changeMode || changeSize;
+    if (windowChanged && !(changeMode ? SetWindowFrame(state.window, style, bounds) :
+                                        SetWindowBounds(state.window, bounds, SWP_NOMOVE)))
+    {
+        SetWindowFrame(state.window, window.dwStyle, window.rcWindow);
+        return Report(E_FAIL, "apply DX11 window geometry");
+    }
+    const auto result = firstSelection ?
+        state.device.Initialize(state.window, width, height, adapter == 1, false, state.requestedSamples) :
+        state.device.Resize(width, height);
     if (FAILED(result.code))
     {
-        if (changeWindow)
-            SetWindowPos(state.window, nullptr, 0, 0, oldRect.right - oldRect.left, oldRect.bottom - oldRect.top,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (windowChanged)
+            SetWindowFrame(state.window, window.dwStyle, window.rcWindow);
         return Report(result.code, result.failedOperation);
     }
+    if (changeMode && !nextWindowed)
+    {
+        state.windowedStyle = window.dwStyle;
+        state.windowedBounds = window.rcWindow;
+    }
+    if (firstSelection || changeMode || oldWidth != width || oldHeight != height)
+    {
+        RECT client = {};
+        GetClientRect(state.window, &client);
+        std::fprintf(stderr, "DX11 Renderer: %s %dx%d (client %ldx%ld, MSAA %ux)\n",
+                     nextWindowed ? "windowed" : "fullscreen", width, height, client.right, client.bottom,
+                     state.device.SampleCount());
+    }
+    state.windowed = nextWindowed;
     state.adapter = adapter;
     Render2DClass::Set_Screen_Resolution(RectClass(0, 0, static_cast<float>(width), static_cast<float>(height)));
     if (firstSelection)
@@ -231,7 +295,7 @@ bool Renderer::Set_Device_Resolution(int width, int height, int bits, int window
 
 bool Renderer::Set_Any_Render_Device()
 {
-    return Set_Render_Device(-1, -1, -1, 32, 1, false, false, false);
+    return Set_Render_Device(-1, -1, -1, 32, -1, false, false, false);
 }
 
 bool Renderer::Set_Next_Render_Device()
@@ -241,7 +305,7 @@ bool Renderer::Set_Next_Render_Device()
 
 bool Renderer::Toggle_Windowed()
 {
-    return Report(E_NOTIMPL, "toggle DX11 fullscreen mode");
+    return Set_Device_Resolution(-1, -1, -1, !Is_Windowed(), true);
 }
 
 void Renderer::Get_Device_Resolution(int &width, int &height, int &bits, bool &windowed)
@@ -254,7 +318,7 @@ void Renderer::Get_Device_Resolution(int &width, int &height, int &bits, bool &w
 
 int Renderer::Get_Device_Resolution_Width() { return static_cast<int>(state.device.Width()); }
 int Renderer::Get_Device_Resolution_Height() { return static_cast<int>(state.device.Height()); }
-bool Renderer::Is_Windowed() { return true; }
+bool Renderer::Is_Windowed() { return state.windowed; }
 bool Renderer::Is_Device_Ready() { return state.device.DeviceStatus() == S_OK; }
 bool Renderer::Prepare_Frame() { return Is_Render_Thread() && !IsIconic(state.window) && Is_Device_Ready(); }
 int Renderer::Get_Swap_Interval() { return state.interval; }
