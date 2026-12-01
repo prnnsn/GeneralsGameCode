@@ -117,6 +117,7 @@ HRESULT Cache::Get(const Rasterizer &state, Microsoft::WRL::ComPtr<ID3D11Rasteri
         if (!desc.CullMode || !desc.FillMode)
             return E_INVALIDARG;
         desc.FrontCounterClockwise = state.cull == Renderer::Cull::Clockwise;
+        desc.DepthBias = state.depthBias;
         desc.DepthClipEnable = TRUE;
         return device_->CreateRasterizerState(&desc, out);
     });
@@ -195,7 +196,25 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
     });
 }
 
-HRESULT Cache::Apply(ID3D11DeviceContext &context)
+HRESULT Cache::SetTexture(unsigned stage, ID3D11ShaderResourceView *view)
+{
+    if (stage >= Renderer::TextureStageCount)
+        return E_INVALIDARG;
+    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+    if (view)
+    {
+        Microsoft::WRL::ComPtr<ID3D11Device> owner;
+        view->GetDevice(owner.GetAddressOf());
+        if (owner.Get() != device_.Get())
+            return E_INVALIDARG;
+        view->GetResource(resource.GetAddressOf());
+    }
+    textures_[stage] = view;
+    sampledResources_[stage] = std::move(resource);
+    return S_OK;
+}
+
+HRESULT Cache::Apply(ID3D11DeviceContext &context, const ID3D11Resource *output)
 {
     Microsoft::WRL::ComPtr<ID3D11Device> owner;
     context.GetDevice(owner.GetAddressOf());
@@ -218,6 +237,10 @@ HRESULT Cache::Apply(ID3D11DeviceContext &context)
     context.OMSetDepthStencilState(depth.Get(), requestedPipeline_.stencilReference);
     context.OMSetBlendState(blend.Get(), nullptr, D3D11_DEFAULT_SAMPLE_MASK);
     context.RSSetState(rasterizer.Get());
+    ID3D11ShaderResourceView *views[Renderer::TextureStageCount];
+    for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
+        views[stage] = sampledResources_[stage].Get() == output ? nullptr : textures_[stage].Get();
+    context.PSSetShaderResources(0, Renderer::TextureStageCount, views);
     return S_OK;
 }
 

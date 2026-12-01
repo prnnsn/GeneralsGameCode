@@ -51,10 +51,11 @@ struct Rasterizer
 {
     Renderer::Cull cull = Renderer::Cull::CounterClockwise;
     Renderer::FillMode fill = Renderer::FillMode::Solid;
+    int depthBias = 0;
 
     bool operator<(const Rasterizer &other) const
     {
-        return std::tie(cull, fill) < std::tie(other.cull, other.fill);
+        return std::tie(cull, fill, depthBias) < std::tie(other.cull, other.fill, other.depthBias);
     }
 };
 
@@ -85,7 +86,12 @@ public:
     HRESULT Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result);
     Sampler &RequestedSampler(unsigned stage) { return requestedSamplers_[stage]; }
     Pipeline &RequestedPipeline() { return requestedPipeline_; }
-    HRESULT Apply(ID3D11DeviceContext &context);
+    HRESULT SetTexture(unsigned stage, ID3D11ShaderResourceView *view);
+    bool HasTexture(unsigned stage, const ID3D11Resource *output) const
+    {
+        return textures_[stage] && sampledResources_[stage].Get() != output;
+    }
+    HRESULT Apply(ID3D11DeviceContext &context, const ID3D11Resource *output = nullptr);
 
 private:
     HRESULT ApplySamplers(ID3D11DeviceContext &context);
@@ -104,6 +110,8 @@ private:
     std::map<Blend, Microsoft::WRL::ComPtr<ID3D11BlendState>> blend_;
     std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>, SamplerLess> sampler_;
     Sampler requestedSamplers_[Renderer::TextureStageCount];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> textures_[Renderer::TextureStageCount];
+    Microsoft::WRL::ComPtr<ID3D11Resource> sampledResources_[Renderer::TextureStageCount];
     Pipeline requestedPipeline_;
 };
 }

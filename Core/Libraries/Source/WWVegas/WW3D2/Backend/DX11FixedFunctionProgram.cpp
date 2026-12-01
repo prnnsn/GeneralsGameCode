@@ -19,6 +19,12 @@ static bool MatchesContext(ID3D11DeviceChild &resource, ID3D11DeviceContext &con
     return owner.Get() == contextDevice.Get();
 }
 
+static HRESULT CreateConstants(ID3D11Device &device, UINT byteWidth, ComPtr<ID3D11Buffer> &buffer)
+{
+    const D3D11_BUFFER_DESC desc = {byteWidth, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    return device.CreateBuffer(&desc, nullptr, buffer.GetAddressOf());
+}
+
 HRESULT Compile(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode,
                 ComPtr<ID3DBlob> &diagnostics)
 {
@@ -46,12 +52,8 @@ HRESULT TextureStageProgram::Create(ID3D11Device &device, ComPtr<ID3DBlob> &diag
     if (FAILED(result))
         return result;
 
-    D3D11_BUFFER_DESC desc = {};
-    desc.ByteWidth = sizeof(TextureStageConstants);
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     ComPtr<ID3D11Buffer> nextConstants;
-    result = device.CreateBuffer(&desc, nullptr, nextConstants.GetAddressOf());
+    result = CreateConstants(device, sizeof(TextureStageConstants), nextConstants);
     if (FAILED(result))
         return result;
 
@@ -89,6 +91,76 @@ HRESULT ClipSpace2DProgram::Bind(ID3D11DeviceContext &context) const
         return E_UNEXPECTED;
     if (!MatchesContext(*shader.Get(), context))
         return E_INVALIDARG;
+    context.IASetInputLayout(layout.Get());
+    context.VSSetShader(shader.Get(), nullptr, 0);
+    return S_OK;
+}
+
+HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const RenderBuffers::VertexLayout &vertices,
+                             ComPtr<ID3DBlob> &diagnostics)
+{
+    struct Sources
+    {
+        const char *entry;
+        decltype(&DX11Input::CreatePositionDiffuseLayout) createLayout;
+        bool lit;
+    };
+    constexpr Sources sources[] = {
+        {"TransformPositionDiffuse", DX11Input::CreatePositionDiffuseLayout, false},
+        {"TransformPositionDiffuseSingleUV", DX11Input::CreatePositionDiffuseUVLayout, false},
+        {"TransformPositionDiffuseUV", DX11Input::CreatePositionDiffuseUV2Layout, false},
+        {"TransformLitPositionUV", DX11Input::CreateLitPositionUVLayout, true},
+        {"TransformLitPositionDiffuseUV", DX11Input::CreateLitPositionDiffuseUV2Layout, true}
+    };
+    const auto index = static_cast<unsigned>(kind);
+    if (index >= sizeof(sources) / sizeof(sources[0]))
+        return E_INVALIDARG;
+    const auto &source = sources[index];
+    ComPtr<ID3DBlob> code;
+    HRESULT result = Compile(source.entry, "vs_5_0", code, diagnostics);
+    if (FAILED(result))
+        return result;
+
+    WorldProgram next;
+    result = device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                       next.shader.GetAddressOf());
+    if (SUCCEEDED(result))
+        result = source.createLayout(device, vertices, code->GetBufferPointer(), code->GetBufferSize(), next.layout);
+    if (SUCCEEDED(result))
+        result = CreateConstants(device, sizeof(TransformConstants), next.transforms);
+    if (SUCCEEDED(result))
+        result = CreateConstants(device, sizeof(FogConstants), next.fog);
+    if (SUCCEEDED(result))
+        result = CreateConstants(device, sizeof(TextureCoordinateConstants), next.coordinates);
+    if (SUCCEEDED(result) && source.lit)
+        result = CreateConstants(device, sizeof(LightingConstants), next.lights);
+    if (SUCCEEDED(result))
+        *this = std::move(next);
+    return result;
+}
+
+HRESULT WorldProgram::Bind(ID3D11DeviceContext &context, const WorldConstants &values) const
+{
+    if (!shader || !layout)
+        return E_UNEXPECTED;
+    if (!MatchesContext(*shader.Get(), context))
+        return E_INVALIDARG;
+
+    context.UpdateSubresource(transforms.Get(), 0, nullptr, &values.transforms, 0, 0);
+    context.UpdateSubresource(fog.Get(), 0, nullptr, &values.fog, 0, 0);
+    context.UpdateSubresource(coordinates.Get(), 0, nullptr, &values.coordinates, 0, 0);
+    if (lights)
+        context.UpdateSubresource(lights.Get(), 0, nullptr, &values.lights, 0, 0);
+
+    auto *transformBuffer = transforms.Get();
+    auto *fogBuffer = fog.Get();
+    auto *uvBuffer = coordinates.Get();
+    auto *lightBuffer = lights.Get();
+    context.VSSetConstantBuffers(0, 1, &transformBuffer);
+    context.VSSetConstantBuffers(2, 1, &fogBuffer);
+    context.VSSetConstantBuffers(3, 1, &lightBuffer);
+    context.VSSetConstantBuffers(5, 1, &uvBuffer);
+    context.PSSetConstantBuffers(2, 1, &fogBuffer);
     context.IASetInputLayout(layout.Get());
     context.VSSetShader(shader.Get(), nullptr, 0);
     return S_OK;

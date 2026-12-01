@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11Backend.h"
 #include "WW3D2/Backend/DX11Render2D.h"
+#include "WW3D2/Backend/DX11WorldDraw.h"
 
 #include <new>
 #include <utility>
@@ -92,6 +93,8 @@ void Device::Shutdown()
     if (gpu.context)
         gpu.context->ClearState();
     pass2D.reset();
+    worldPass.reset();
+    world = {};
     stateCache.reset();
     missingTexture.Reset();
     missingDesc = {};

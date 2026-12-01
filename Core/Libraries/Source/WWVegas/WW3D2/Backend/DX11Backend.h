@@ -3,10 +3,13 @@
 
 #include "WW3D2/Backend/DX11RenderTargets.h"
 #include "WW3D2/Backend/DX11SwapChain.h"
+#include "WW3D2/Backend/DX11FixedFunctionVertex.h"
+#include "WW3D2/Backend/DX11StreamingBuffer.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/RenderTexture.h"
 
 namespace DX11Textures { class LoadDevice; }
-namespace DX11Draw { class Render2DPass; }
+namespace DX11Draw { class Render2DPass; class WorldPass; }
 namespace DX11States { class Cache; }
 namespace RenderReadback { struct Image; }
 struct RenderViewport;
@@ -20,6 +23,49 @@ struct DeviceInitResult
 {
     HRESULT code;
     const char *failedOperation;
+};
+
+struct WorldDrawState
+{
+    WorldDrawState()
+    {
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            constants.transforms.world[i][i] = 1;
+            constants.transforms.view[i][i] = 1;
+            constants.transforms.projection[i][i] = 1;
+        }
+        for (unsigned i = 0; i < 3; ++i)
+            constants.lights.normalToView[i][i] = 1;
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            constants.lights.materialDiffuse[i] = 1;
+            constants.lights.materialAmbient[i] = 1;
+            constants.lights.sceneAmbient[i] = 1;
+        }
+    }
+
+    DX11FixedFunction::WorldConstants constants;
+    DX11FixedFunction::TextureStageConstants stages = {DX11FixedFunction::PrimaryColor::Diffuse,
+        DX11FixedFunction::DetailColor::Keep, DX11FixedFunction::DetailAlpha::Keep, DX11FixedFunction::AlphaTest::Disabled};
+    Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
+    RenderBuffers::VertexLayout layout = {};
+    unsigned vertexCount = 0;
+    unsigned indexCount = 0;
+    unsigned vertexOffset = 0;
+    unsigned indexOffset = 0;
+    unsigned indexBase = 0;
+    bool lighting = false;
+    bool fogEnabled = false;
+    DX11FixedFunction::FogMode shaderFog = DX11FixedFunction::FogMode::Disabled;
+    bool alphaEnabled = false;
+    DX11FixedFunction::AlphaTest alphaCompare = DX11FixedFunction::AlphaTest::GreaterEqual;
+    std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices;
+    const void *pendingVertices = nullptr;
+    const void *pendingIndices = nullptr;
+    RenderBuffers::VertexLayout streamedLayout = {};
+    unsigned streamedVertexFirst = 0;
+    unsigned streamedIndexFirst = 0;
 };
 
 // Window, device and default targets for one DX11 renderer. Context operations
@@ -43,6 +89,8 @@ public:
     HRESULT SetViewport(const RenderViewport &viewport) const;
     HRESULT Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
                    const ShaderClass &shader, TextureClass *texture, bool grayscale) const;
+    HRESULT DrawWorld(RenderBuffers::Topology topology, unsigned startIndex, unsigned primitives,
+                      unsigned minVertex, unsigned vertexCount);
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);
     HRESULT Present(UINT syncInterval);
     HRESULT ReadBackBuffer(RenderReadback::Image &image) const;
@@ -59,6 +107,7 @@ public:
     ID3D11Device *NativeDevice() const { return gpu.device.Get(); }
     ID3D11DeviceContext *ImmediateContext() const { return gpu.context.Get(); }
     DX11States::Cache &StateCache() const { return *stateCache; }
+    WorldDrawState &World() { return world; }
 
 private:
     friend class DX11Textures::LoadDevice;
@@ -72,5 +121,7 @@ private:
     mutable RenderTextures::Texture2DDesc missingDesc = {};
     std::unique_ptr<DX11States::Cache> stateCache;
     mutable std::unique_ptr<DX11Draw::Render2DPass> pass2D;
+    WorldDrawState world;
+    std::unique_ptr<DX11Draw::WorldPass> worldPass;
 };
 }

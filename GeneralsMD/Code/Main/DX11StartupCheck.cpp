@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DX11StartupCheck.h"
 #include "WW3D2/Backend/DX11Backend.h"
+#include "WW3D2/Backend/DX11FixedFunctionProgram.h"
+#include "WW3D2/Backend/DX11FixedFunctionStates.h"
+#include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11TextureLoadDevice.h"
@@ -379,6 +382,68 @@ static HRESULT VerifyW3DTargets(DX11Backend::Device &device)
     return S_OK;
 }
 
+static HRESULT VerifyWorldDraw(DX11Backend::Device &device)
+{
+    using namespace RenderBuffers;
+    using DX11FixedFunction::ClipSpace2DLayout;
+    using DX11FixedFunction::ClipSpace2DVertex;
+    constexpr ClipSpace2DVertex vertices[] = {
+        {{0, 0, 0}, 0, {0, 0}},
+        {{-0.8f, -0.8f, 0.25f}, 0xffffffff, {0.25f, 0.5f}},
+        {{0.8f, -0.8f, 0.25f}, 0xffffffff, {0.25f, 0.5f}},
+        {{0, 0.8f, 0.25f}, 0xffffffff, {0.25f, 0.5f}}
+    };
+    constexpr unsigned short indices[] = {99, 0, 1, 2};
+    const BufferDesc vb = {Role::Vertex, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+        4, sizeof(vertices[0]), IndexFormat::Absent, ClipSpace2DLayout};
+    const BufferDesc ib = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
+        4, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    ComPtr<ID3D11Buffer> vertexBuffer, indexBuffer;
+    auto &gpu = *device.NativeDevice();
+    HRESULT result = DX11Buffers::CreateImmutableBuffer(gpu, vb, vertices, sizeof(vertices), vertexBuffer);
+    if (SUCCEEDED(result))
+        result = DX11Buffers::CreateImmutableBuffer(gpu, ib, indices, sizeof(indices), indexBuffer);
+    if (FAILED(result))
+        return result;
+
+    constexpr unsigned char texels[] = {31, 123, 241, 255, 0, 0, 0, 0};
+    const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
+    DX11Textures::SampledTexture2D texture;
+    result = texture.Create(gpu, {2, 1, 1, WW3D_FORMAT_A8R8G8B8}, &source, 1);
+    if (FAILED(result))
+        return result;
+    auto &states = device.StateCache();
+    result = states.SetTexture(0, texture.View());
+    if (FAILED(result))
+        return result;
+    states.RequestedPipeline().rasterizer.cull = Renderer::Cull::None;
+
+    auto &world = device.World();
+    world.vertices = vertexBuffer;
+    world.indices = indexBuffer;
+    world.layout = ClipSpace2DLayout;
+    world.vertexCount = world.indexCount = 4;
+    world.vertexOffset = world.indexOffset = 1;
+    world.constants.transforms.world[0][3] = 0.125f;
+    world.stages.primary = DX11FixedFunction::PrimaryColor::Scale;
+    result = device.DrawWorld(Topology::TriangleList, 0, 1, 0, 3);
+    if (FAILED(result))
+        return result;
+
+    RenderReadback::Image frame;
+    result = device.ReadBackBuffer(frame);
+    if (FAILED(result))
+        return result;
+    const auto *center = frame.bytes.data() + frame.rowPitch * (frame.height / 2) + 4 * (frame.width / 2);
+    if (std::memcmp(center, texels, 4) != 0)
+        return E_FAIL;
+    states.SetTexture(0, nullptr);
+    world = {};
+    std::puts("DX11 indexed world draw passed: transformed textured triangle and nonzero offsets");
+    const float black[] = {0, 0, 0, 1};
+    return device.Clear(black, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
+}
+
 int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *legacyDDS)
 {
     RECT client = {};
@@ -407,6 +472,10 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     result = VerifyW3DTargets(device);
     if (FAILED(result))
         return StartupFailure("verify DX11 targets and W3D surface writes", result);
+
+    result = VerifyWorldDraw(device);
+    if (FAILED(result))
+        return StartupFailure("draw and verify DX11 indexed world geometry", result);
 
     result = CheckW3DTexture(device);
     if (FAILED(result))

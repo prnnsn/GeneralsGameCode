@@ -12,6 +12,7 @@ namespace
 {
 using namespace RenderBuffers;
 using DX11Backend::RendererDevice;
+using DX11Backend::ReportRendererResult;
 
 class RewritableVertices final : public VertexBufferClass
 {
@@ -63,6 +64,31 @@ bool FinishRewrite(RefCountClass *buffer)
 {
     auto *context = RendererDevice().ImmediateContext();
     return context && static_cast<Buffer *>(buffer)->resource.Finish(*context);
+}
+
+bool Upload(std::unique_ptr<DX11Buffers::StreamingBuffer> &stream, const BufferDesc &desc, const void *source,
+            unsigned &first)
+{
+    const auto &device = RendererDevice();
+    std::uint32_t bytes;
+    if (!device.IsRenderThread() || FAILED(device.DeviceStatus()) || !source || !TryBufferSize(desc, bytes))
+        return false;
+    if (!stream || stream->Capacity() < desc.element_count)
+    {
+        auto next = std::make_unique<DX11Buffers::StreamingBuffer>();
+        auto capacity = desc;
+        capacity.element_count = std::max(desc.element_count, 1024u);
+        const HRESULT result = next->Create(*device.NativeDevice(), capacity);
+        if (!ReportRendererResult(result, "allocate DX11 streaming geometry"))
+            return false;
+        stream = std::move(next);
+    }
+
+    auto &context = *device.ImmediateContext();
+    if (desc.element_count <= stream->Capacity() - stream->WrittenElements())
+        return ReportRendererResult(stream->Append(context, desc.element_count, source, bytes, first), "append DX11 geometry");
+    first = 0;
+    return ReportRendererResult(stream->Restart(context, desc.element_count, source, bytes), "restart DX11 geometry stream");
 }
 }
 
@@ -119,4 +145,140 @@ bool Renderer::BufferWrite::Finish()
     owner = nullptr;
     finish = nullptr;
     return result;
+}
+
+void Renderer::Set_Vertex_Buffer(const VertexBufferClass *buffer, unsigned stream)
+{
+    auto &world = RendererDevice().World();
+    if (stream != 0)
+    {
+        ReportRendererResult(E_NOTIMPL, "bind additional DX11 vertex stream");
+        return;
+    }
+    world.vertexOffset = 0;
+    world.vertices.Reset();
+    world.vertexCount = 0;
+    if (!buffer)
+        return;
+    if (buffer->Type() != BUFFER_TYPE_DX11 ||
+        !DX8VertexLayout::TryDecode(buffer->FVF_Info().Get_FVF(), buffer->FVF_Info().Get_FVF_Size(), world.layout))
+    {
+        ReportRendererResult(E_NOTIMPL, "bind legacy vertex buffer on DX11");
+        return;
+    }
+    world.vertices = static_cast<const RewritableVertices *>(buffer)->resource.Get();
+    world.vertexCount = buffer->Get_Vertex_Count();
+}
+
+void Renderer::Set_Index_Buffer(const IndexBufferClass *buffer, unsigned short indexBase)
+{
+    auto &world = RendererDevice().World();
+    world.indexBase = indexBase;
+    world.indexOffset = 0;
+    world.indices.Reset();
+    world.indexCount = 0;
+    if (!buffer)
+        return;
+    if (buffer->Type() != BUFFER_TYPE_DX11)
+    {
+        ReportRendererResult(E_NOTIMPL, "bind legacy index buffer on DX11");
+        return;
+    }
+    world.indices = static_cast<const RewritableIndices *>(buffer)->resource.Get();
+    world.indexCount = buffer->Get_Index_Count();
+}
+
+void Renderer::Set_Index_Buffer_Index_Offset(unsigned offset) { RendererDevice().World().indexOffset = offset; }
+
+bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass &access, const void *source, unsigned stride)
+{
+    auto &world = RendererDevice().World();
+    const unsigned count = access.Get_Vertex_Count();
+    RenderBuffers::VertexLayout layout;
+    if (!DX8VertexLayout::TryDecode(access.FVF_Info().Get_FVF(), stride, layout))
+        return false;
+    const RenderBuffers::BufferDesc desc = {RenderBuffers::Role::Vertex, RenderBuffers::Storage::Gpu,
+        RenderBuffers::Update::Streaming, RenderBuffers::Recreation::Regenerate, count, stride, RenderBuffers::IndexFormat::Absent, layout};
+    world.pendingVertices = nullptr;
+    if (!Upload(world.streamVertices, desc, source, world.streamedVertexFirst))
+        return false;
+    world.streamedLayout = layout;
+    world.pendingVertices = &access;
+    return true;
+}
+
+bool Renderer::Upload_Dynamic_Indices(DynamicIBAccessClass &access, const unsigned short *source)
+{
+    auto &world = RendererDevice().World();
+    const RenderBuffers::BufferDesc desc = {RenderBuffers::Role::Index, RenderBuffers::Storage::Gpu,
+        RenderBuffers::Update::Streaming, RenderBuffers::Recreation::Regenerate, access.Get_Index_Count(),
+        sizeof(unsigned short), RenderBuffers::IndexFormat::UInt16, {}};
+    world.pendingIndices = nullptr;
+    if (!Upload(world.streamIndices, desc, source, world.streamedIndexFirst))
+        return false;
+    world.pendingIndices = &access;
+    return true;
+}
+
+void Renderer::Set_Vertex_Buffer(const DynamicVBAccessClass &access)
+{
+    auto &world = RendererDevice().World();
+    if (world.pendingVertices != &access || !world.streamVertices)
+    {
+        Set_Vertex_Buffer(nullptr);
+        ReportRendererResult(E_INVALIDARG, "bind unpublished DX11 dynamic vertices");
+        return;
+    }
+    world.vertices = world.streamVertices->Get();
+    world.vertexOffset = world.streamedVertexFirst;
+    world.vertexCount = world.streamedVertexFirst + access.Get_Vertex_Count();
+    world.layout = world.streamedLayout;
+    world.pendingVertices = nullptr;
+}
+
+void Renderer::Set_Index_Buffer(const DynamicIBAccessClass &access, unsigned short indexBase)
+{
+    auto &world = RendererDevice().World();
+    if (world.pendingIndices != &access || !world.streamIndices)
+    {
+        Set_Index_Buffer(nullptr, 0);
+        ReportRendererResult(E_INVALIDARG, "bind unpublished DX11 dynamic indices");
+        return;
+    }
+    world.indices = world.streamIndices->Get();
+    world.indexOffset = world.streamedIndexFirst;
+    world.indexCount = world.streamedIndexFirst + access.Get_Index_Count();
+    world.indexBase = indexBase;
+    world.pendingIndices = nullptr;
+}
+
+bool Renderer::Bind_Dynamic_Triangle_List(const DynamicVBAccessClass &vertices, const DynamicIBAccessClass &indices)
+{
+    const auto &world = RendererDevice().World();
+    if (world.pendingVertices != &vertices || world.pendingIndices != &indices || indices.Get_Index_Count() % 3)
+        return false;
+    Set_Vertex_Buffer(vertices);
+    Set_Index_Buffer(indices, 0);
+    return true;
+}
+
+void Renderer::Draw_Triangles(unsigned short start, unsigned short count, unsigned short minVertex, unsigned short vertices)
+{
+    ReportRendererResult(RendererDevice().DrawWorld(RenderBuffers::Topology::TriangleList, start, count, minVertex, vertices),
+                         "draw DX11 triangle list");
+}
+
+void Renderer::Draw_Triangles(DrawRoute route, unsigned short start, unsigned short count,
+                              unsigned short minVertex, unsigned short vertices)
+{
+    if (route == DrawRoute::Gpu || route == DrawRoute::DynamicGpu)
+        Draw_Triangles(start, count, minVertex, vertices);
+    else
+        ReportRendererResult(E_NOTIMPL, "submit DX11 CPU-sorted geometry");
+}
+
+void Renderer::Draw_Strip(unsigned short start, unsigned short count, unsigned short minVertex, unsigned short vertices)
+{
+    ReportRendererResult(RendererDevice().DrawWorld(RenderBuffers::Topology::TriangleStrip, start, count, minVertex, vertices),
+                         "draw DX11 triangle strip");
 }

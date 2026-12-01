@@ -39,6 +39,21 @@ private:
     Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
 };
 
+enum class WorldLayout { Color, ColorUV, ColorUV2, LitUV, LitColorUV2 };
+
+class WorldProgram
+{
+public:
+    HRESULT Create(ID3D11Device &device, WorldLayout kind, const RenderBuffers::VertexLayout &vertices,
+                   Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics);
+    HRESULT Bind(ID3D11DeviceContext &context, const WorldConstants &values) const;
+
+private:
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> shader;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> transforms, fog, coordinates, lights;
+};
+
 // Pixel program for the translated legacy texture stages. Vertex layout,
 // sampler selection and resource binding are supplied by the draw pass.
 class TextureStageProgram

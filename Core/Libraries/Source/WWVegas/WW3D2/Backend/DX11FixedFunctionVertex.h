@@ -113,6 +113,14 @@ struct alignas(16) LightingConstants
 };
 static_assert(sizeof(LightingConstants) == 256);
 
+struct WorldConstants
+{
+    TransformConstants transforms = {};
+    FogConstants fog = {};
+    TextureCoordinateConstants coordinates;
+    LightingConstants lights = {};
+};
+
 inline constexpr char PositionDiffuseUVShader[] = R"(
 cbuffer Transforms : register(b0)
 {
@@ -198,6 +206,14 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
                                        float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)
 {
     return TransformVertex(position, diffuse, uv, detailUV, float3(0, 0, 0), true);
+}
+VertexOutput TransformPositionDiffuseSingleUV(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
+{
+    return TransformVertex(position, diffuse, uv, uv, float3(0, 0, 0), true);
+}
+VertexOutput TransformPositionDiffuse(float3 position : POSITION, float4 diffuse : COLOR0)
+{
+    return TransformVertex(position, diffuse, float2(0, 0), float2(0, 0), float3(0, 0, 0), true);
 }
 VertexOutput TransformClipSpace2D(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
 {

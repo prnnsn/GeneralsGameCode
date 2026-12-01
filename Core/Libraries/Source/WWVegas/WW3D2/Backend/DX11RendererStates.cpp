@@ -153,6 +153,26 @@ void Renderer::Apply_Render_State_Changes()
     const auto &device = RendererDevice();
     HRESULT result = device.IsRenderThread() ? device.DeviceStatus() : E_UNEXPECTED;
     if (SUCCEEDED(result))
-        result = device.StateCache().Apply(*device.ImmediateContext());
+        result = device.StateCache().Apply(*device.ImmediateContext(), device.ActiveTargets().color.Get());
     ReportRendererResult(result, "apply DX11 pipeline states");
+}
+
+bool Renderer::Try_Begin_Terrain_Depth_Bias(unsigned strength)
+{
+    auto *pipeline = RequestedPipeline();
+    if (!pipeline || !strength || strength > 16 || pipeline->rasterizer.depthBias)
+        return false;
+    pipeline->rasterizer.depthBias = -static_cast<int>(strength);
+    return true;
+}
+
+void Renderer::End_Terrain_Depth_Bias()
+{
+    if (auto *pipeline = RequestedPipeline())
+        pipeline->rasterizer.depthBias = 0;
+}
+
+void Renderer::Set_Gamma(float, float, float, bool, bool)
+{
+    ReportRendererResult(E_NOTIMPL, "change desktop gamma for a windowed DX11 device");
 }

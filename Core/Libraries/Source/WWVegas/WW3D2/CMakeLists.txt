@@ -282,6 +282,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11TextureLoadDevice.cpp
         Backend/DX11W3DTexture.cpp
         Backend/DX11W3DSurface.cpp
+        Backend/DX11WorldDraw.cpp
     )
     target_link_libraries(corei_ww3d2_dx11_runtime INTERFACE d3d11 d3dcompiler dxgi)
 
@@ -297,6 +298,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11RendererSurfaces.cpp
         Backend/DX11RendererTargets.cpp
         Backend/DX11RendererTextures.cpp
+        Backend/DX11RendererWorld.cpp
     )
     target_link_libraries(corei_ww3d2_dx11 INTERFACE corei_ww3d2_dx11_runtime)
 endif()
