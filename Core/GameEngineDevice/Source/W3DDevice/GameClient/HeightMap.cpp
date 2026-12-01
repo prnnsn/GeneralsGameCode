@@ -1951,11 +1951,17 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			Renderer::Set_Passthrough_Coordinates(0, pass);
 			drawTiles();
 		}
+		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+		drawScorches();
 		if (rinfo.Additional_Pass_Count())
 		{
 			Matrix4x4 projection;
 			if (auto *texture = getProjectedShroud(projection))
 			{
+				Renderer::Set_Transform(RenderTransform_World, Transform);
+				Renderer::Set_Material(m_vertexMaterialClass);
+				Renderer::Set_Index_Buffer(m_indexBuffer, 0);
 				ShaderClass shader = texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
 					ShaderClass::_PresetAlphaSpriteShader : ShaderClass::_PresetMultiplicativeSpriteShader;
 				shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
