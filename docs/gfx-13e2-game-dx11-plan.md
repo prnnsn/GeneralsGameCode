@@ -457,7 +457,7 @@ Zero Hour Win32 Release code candidate `08e13f783eedc8caf02ccc5ced2d931a2ecce573
 | Experimental DX11, Bombardment Beach | The water-only build shows animated water, a smooth sand transition and darkened water under shroud in a stock 1280×720 windowed skirmish. |
 | Experimental DX11, Winding River | Final candidate launched through option 1, rendered the river during a stock 1280×720 skirmish, reached the results screen and exited normally through the menu. Snowflake appearance and matching DX8 opacity remain open for owner comparison. |
 | Default DX8 | Win32 Release Generals, Zero Hour and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference times with zero CRC mismatches. Installed Contra executable SHA-256 matches the accepted prior build. |
-| Owner test | Pending. Compare both options in the launcher with the same maps, spawn and visual settings. Check the coast at near and far zoom, the river through shrouded and visible areas, visible weather on a snowy map, and loading another map within the same process. |
+| Owner test | PASS. The owner accepted the water, shoreline and weather package after the manual checks for code candidate `08e13f783eedc8caf02ccc5ced2d931a2ecce573`. No additional comparison measurements were provided. |
 
 Both launcher options opened the stock game and returned exit code 0 after exiting through its menu. For source rollback, revert the snow commit and then the water commit, or revert either change independently if only that subsystem needs to be removed.
 
