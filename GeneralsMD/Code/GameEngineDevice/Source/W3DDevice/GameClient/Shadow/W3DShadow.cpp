@@ -114,10 +114,8 @@ W3DShadowManager::W3DShadowManager()
 
 	LightPosWorld[0]=lightRay*SUN_DISTANCE_FROM_GROUND;
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
-
-	TheW3DVolumetricShadowManager = NEW W3DVolumetricShadowManager;
+	if (Renderer::Supports_Legacy_Shader_Programs())
+		TheW3DVolumetricShadowManager = NEW W3DVolumetricShadowManager;
 	TheProjectedShadowManager = TheW3DProjectedShadowManager = NEW W3DProjectedShadowManager;
 }
 

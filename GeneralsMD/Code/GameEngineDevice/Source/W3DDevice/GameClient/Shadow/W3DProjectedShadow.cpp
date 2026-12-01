@@ -39,6 +39,7 @@
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/ScopedTerrainDecalDepthBias.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/dx8fvf.h"
 #include "WW3D2/hlod.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
@@ -212,6 +213,8 @@ W3DProjectedShadowManager::W3DProjectedShadowManager()
 {
 	m_shadowList = nullptr;
 	m_decalList = nullptr;
+	m_dynamicRenderTarget = nullptr;
+	m_renderTargetHasAlpha = FALSE;
 	m_numDecalShadows = 0;
 	m_numProjectionShadows  = 0;
 	m_W3DShadowTextureManager = nullptr;
@@ -252,6 +255,8 @@ void W3DProjectedShadowManager::reset()
 Bool W3DProjectedShadowManager::init()
 {
 	m_W3DShadowTextureManager = NEW W3DShadowTextureManager;
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return TRUE;
 	m_shadowCamera = NEW_REF( CameraClass, () );
 	m_shadowContext= NEW SpecialRenderInfoClass(*m_shadowCamera,SpecialRenderInfoClass::RENDER_SHADOW);
 	m_shadowContext->light_environment = &m_shadowLightEnv;
@@ -262,6 +267,14 @@ Bool W3DProjectedShadowManager::init()
 
 Bool W3DProjectedShadowManager::ReAcquireResources()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		// TheSuperHackers @feature Ground decals use the shared DX11 streaming buffers.
+		decalStageVertices.resize(SHADOW_DECAL_VERTEX_SIZE);
+		decalStageIndices.resize(SHADOW_DECAL_INDEX_SIZE);
+		nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
+		return TRUE;
+	}
 	//grab assets which don't survive a device reset and need
 	//to be present for duration of game.
 
@@ -325,11 +338,15 @@ void W3DProjectedShadowManager::ReleaseResources()
 		shadowDecalVertexBufferD3D->Release();
 	shadowDecalIndexBufferD3D=nullptr;
 	shadowDecalVertexBufferD3D=nullptr;
+	decalStageVertices.clear();
+	decalStageIndices.clear();
+	nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
 }
 
 void W3DProjectedShadowManager::invalidateCachedLightPositions()
 {
-	m_W3DShadowTextureManager->invalidateCachedLightPositions();
+	if (m_W3DShadowTextureManager)
+		m_W3DShadowTextureManager->invalidateCachedLightPositions();
 }
 
 void W3DProjectedShadowManager::updateRenderTargetTextures()
@@ -692,6 +709,57 @@ void TestBlendRender(RenderInfoClass & rinfo)
 }
 #endif
 
+static void DrawGroundDecalBatch(TextureClass *texture, ShadowType type, unsigned short vertices,
+								 unsigned short indices)
+{
+	static_assert(sizeof(SHADOW_DECAL_VERTEX) == sizeof(VertexFormatXYZDUV1));
+	static_assert(offsetof(SHADOW_DECAL_VERTEX, diffuse) == offsetof(VertexFormatXYZDUV1, diffuse));
+	static_assert(offsetof(SHADOW_DECAL_VERTEX, u) == offsetof(VertexFormatXYZDUV1, u1));
+
+	const ShaderClass *shader;
+	switch (type)
+	{
+		case SHADOW_DECAL:
+			shader = &ShaderClass::_PresetMultiplicativeShader;
+			break;
+		case SHADOW_ALPHA_DECAL:
+			shader = &ShaderClass::_PresetAlphaShader;
+			break;
+		case SHADOW_ADDITIVE_DECAL:
+			shader = &ShaderClass::_PresetAdditiveShader;
+			break;
+		default:
+			return;
+	}
+
+	DynamicVBAccessClass vertexAccess(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZDUV1, vertices);
+	DynamicIBAccessClass indexAccess(BUFFER_TYPE_DYNAMIC_DX8, indices);
+	if (!Renderer::Upload_Dynamic_Vertices(vertexAccess, decalStageVertices.data(), sizeof(SHADOW_DECAL_VERTEX)) ||
+		!Renderer::Upload_Dynamic_Indices(indexAccess, decalStageIndices.data()))
+		return;
+
+	auto *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+	Renderer::Set_Material(material);
+	REF_PTR_RELEASE(material);
+	Renderer::Set_World_Identity();
+	Renderer::Set_Shader(*shader);
+	Renderer::Set_Texture(0, texture);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Passthrough_Coordinates(0, 0);
+	Renderer::Set_Vertex_Buffer(vertexAccess);
+	Renderer::Set_Index_Buffer(indexAccess, 0);
+
+	// Shorelines use destination alpha to blend the water along the bank.
+	const auto channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+	Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+	{
+		const ScopedTerrainDecalDepthBias bias;
+		Renderer::Draw_Triangles(0, indices / 3, 0, vertices);
+	}
+	Renderer::Set_Color_Write_Mask(channels);
+	Renderer::Set_Texture(0, nullptr);
+}
+
 void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowType type)
 {
 	static	Matrix4x4 mWorld(true);	//initialize to identity matrix
@@ -699,6 +767,14 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	if (nShadowDecalVertsInBatch == 0 && nShadowDecalPolysInBatch == 0)
 	{
 		//nothing to render
+		return;
+	}
+
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		if (texture && texture->getTexture())
+			DrawGroundDecalBatch(texture->getTexture(), type, nShadowDecalVertsInBatch, nShadowDecalPolysInBatch * 3);
+		nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
 		return;
 	}
 
@@ -887,16 +963,17 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow)
 	RenderObjClass *robj=shadow->m_robj;
 	Real layerHeight=0;
 
-	if (!shadowDecalVertexBufferD3D || !shadowDecalIndexBufferD3D)
+	if (decalStageVertices.empty() || decalStageIndices.empty())
+		return;
+	if (Renderer::Supports_Legacy_Shader_Programs() &&
+		(!DX8Wrapper::_Get_D3D_Device8() || !shadowDecalVertexBufferD3D || !shadowDecalIndexBufferD3D))
 		return;
 
 	if (TheTerrainRenderObject)
 	{
-		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-		if (!m_pDev)	return;	//no D3D Device to render
-
 		WorldHeightMap *hmap=TheTerrainRenderObject->getMap();
+		if (!hmap)
+			return;
 		borderSize=hmap->getBorderSizeInline();
 		if (robj)
 		{
@@ -1742,8 +1819,18 @@ W3DProjectedShadow* W3DProjectedShadowManager::addShadow(RenderObjClass *robj, S
 	Char texture_name[ARRAY_SIZE(shadowInfo->m_ShadowName)];
 
 
-	if (!m_dynamicRenderTarget || !robj || !TheGlobalData->m_useShadowDecals)
-		return nullptr;	//right now we require hardware render-to-texture support
+	if (!robj || !TheGlobalData->m_useShadowDecals)
+		return nullptr;
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		if (!m_dynamicRenderTarget)
+			return nullptr;
+	}
+	else if (!shadowInfo || shadowInfo->m_type != SHADOW_DECAL)
+	{
+		// Model-generated shadows still require a translated render-to-texture pass.
+		return nullptr;
+	}
 
 
 	if (shadowInfo)
@@ -2026,42 +2113,21 @@ W3DProjectedShadow* W3DProjectedShadowManager::createDecalShadow(Shadow::ShadowT
 	return shadow;
 }
 
-void W3DProjectedShadowManager::removeShadow (W3DProjectedShadow *shadow)
+void W3DProjectedShadowManager::removeShadow(W3DProjectedShadow *shadow)
 {
-	W3DProjectedShadow *prev_shadow=nullptr;
-	W3DProjectedShadow *next_shadow=nullptr;
-
-	if (shadow->m_type & (SHADOW_ALPHA_DECAL|SHADOW_ADDITIVE_DECAL))
+	// A generic radius decal may use the multiplicative blend, just like an object shadow.
+	W3DProjectedShadow **lists[] = {&m_decalList, &m_shadowList};
+	for (auto *link : lists)
 	{
-		for( next_shadow = m_decalList; next_shadow; prev_shadow=next_shadow, next_shadow = next_shadow->m_next )
+		for (; *link; link = &(*link)->m_next)
 		{
-			if (next_shadow == shadow)
+			if (*link == shadow)
 			{
-				if (prev_shadow)
-					prev_shadow->m_next=shadow->m_next;
-				else
-					m_decalList=shadow->m_next;
-
+				*link = shadow->m_next;
 				updateShadowNumbers(shadow->m_type, -1);
 				delete shadow;
 				return;
 			}
-		}
-	}
-
-	//search for this shadow
-	for( next_shadow = m_shadowList; next_shadow; prev_shadow=next_shadow, next_shadow = next_shadow->m_next )
-	{
-		if (next_shadow == shadow)
-		{
-			if (prev_shadow)
-				prev_shadow->m_next=shadow->m_next;
-			else
-				m_shadowList=shadow->m_next;
-
-			updateShadowNumbers(shadow->m_type, -1);
-			delete shadow;
-			return;
 		}
 	}
 }
@@ -2123,6 +2189,8 @@ W3DProjectedShadow::W3DProjectedShadow()
 {
 	m_diffuse=0xffffffff;
 	m_shadowProjector=nullptr;
+	m_robj = nullptr;
+	m_next = nullptr;
 	m_lastObjPosition.Set(0,0,0);
 	m_type = SHADOW_NONE;		/// type of projection
 	m_allowWorldAlign = FALSE;	/// wrap shadow around world geometry - else align perpendicular to local z-axis.

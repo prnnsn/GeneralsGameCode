@@ -735,13 +735,13 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 	VertexCount(vertex_count_),
 	VertexBuffer(nullptr)
 {
-	WWASSERT(fvf==dynamic_fvf_type);
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
 	if (!Renderer::Supports_Legacy_Shader_Programs()) {
 		Type = BUFFER_TYPE_DX11;
 		VertexBufferOffset = 0;
 		return;
 	}
+	WWASSERT(fvf==dynamic_fvf_type);
 
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		Allocate_DX8_Dynamic_Buffer();
