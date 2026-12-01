@@ -339,6 +339,28 @@ For B, the exclusive archive and matching standalones were built at both checkpo
 
 Source rollback proceeds from C to B to A. Within this candidate, revert the B buffers commit, B state commit, A diagnostic, A W3D resources and A device attachments in that order. Maintain the accepted DX8 reference for gameplay comparisons. Device API details are documented in [D3D11 output merger binding](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-omsetrendertargets).
 
+## First rendered Zero Hour match
+
+Win32 Release candidate `08fae6f211b29eedf30451631234af3626655db3` on `graphics/gfx-13e2-game-dx11`. The experimental EXE SHA-256 is `60A658BD62F43177A0091FEBE0A2BFB0FDAF28A0CCF0E181CA38898B6787F7D6`.
+
+| Source commit | Scope |
+| --- | --- |
+| `a1ed141bfd6be217c9ea8ad8d1fe474938b11105` | Draw indexed W3D geometry with the DX11 fixed-function programs, material, transforms, texture stages and pipeline state. The startup diagnostic passed a textured-triangle pixel check with nonzero VB and IB offsets on hardware and WARP. |
+| `eab2a80308765801d2fb8bb0695aa3577aceea10` | Link one DX11 Renderer into a separately named Zero Hour game. Run the normal game startup, initialize W3D materials and texture loading, and allocate the UI's offscreen surfaces. |
+| `e40be87ede3e72046dde046997eacd86ea803cbf` | Use the existing W3D terrain atlas and heightmap geometry for two-layer terrain. Submit rigid and CPU-skinned mesh base passes. Upload surface-backed textures, including recolored assets, with CPU-generated mips. |
+| `08fae6f211b29eedf30451631234af3626655db3` | Draw status-circle and screen-fade geometry and route staged particle and trail draws away from the legacy CPU sorting queue. Log the first textured UI and world presentation. |
+
+The opt-in build uses `-DRTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL=ON -DRTS_BUILD_ZEROHOUR_TOOLS=OFF`, targets `z_generals`, and produces `generalszh-dx11.exe`. The default option remains `OFF`. Launch the separate executable from a Zero Hour runtime directory with `-useCwd -win -quickstart -noshellmap`. Add `-jobs -1 -replay "<absolute replay path>"` to replay a match in the standard game. A capture path prefix in `RTS_DX11_CAPTURE_WORLD` saves a BMP before presentation on the 45th frame that submits both textured world geometry and textured UI. Use a short writable prefix.
+
+| Check | Result |
+| --- | --- |
+| DX11 game launch from the stock runtime | Windowed startup at 2560×1440 with `-noshellmap`, menu rendering, and exit code 0 after window close. The requested MSAA mode was unavailable. |
+| Rendered stock Zero Hour replays 3 and 4 | `Present` returned `S_OK` at 800×600 with textured world geometry and UI. In both captures the terrain, 3D models, HUD and minimap are visible. Both ran for 15 seconds without a render error or spontaneous exit. The harness terminated replay mode after the observation window. Full replay completion and CRC equality were outside this check. |
+| DX8 default build on the same source | Both games and both World Builders built. Both CTest suites passed, with 294 GoogleTest cases each. Stock Zero Hour DX8 opened its window and closed with exit code 0. |
+| Manual Zero Hour acceptance | Pending. Start a fresh stock skirmish, inspect the terrain, buildings, units, minimap, button labels and command panel, move the camera, then open a second match and exit. Some notification backgrounds in the replay captures have no visible text. |
+
+The DX11 candidate covers windowed single-sample rendering. The first-match path lacks full support for the DX8 shadow and occlusion passes, fog of war, water and shoreline, tracks, terrain decals, roads, bridges, trees, heat distortion, terrain noise and three-way terrain blends, and per-polygon transparency sorting. UI text and visual parity, fullscreen, production resource lifecycle, performance, mod and LAN testing remain 13e.3 gates. Logs and captured frames are under project backup `Backups/GFX13e2-WorldDraw-20261201-071951Z`. The tested mod EXE retains its previous SHA-256 `A36C81BA2233A5BD77DCFFDC3D686CE9A966898CD22235A88C2B0F7C9B2109AD`. For source rollback, revert the four source commits above in reverse order. To run the local DX8 reference, use the normal `generalszh.exe` with the same stock game data directory.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
