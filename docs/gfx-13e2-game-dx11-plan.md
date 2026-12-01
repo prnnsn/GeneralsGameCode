@@ -613,6 +613,32 @@ For source rollback, revert `807f703c5`, `694e5c4ba`, `199b07282` and `7d81d9cd4
 
 The translated depth-pass volume inherits the legacy camera-inside-volume limitation. Transparent mesh receivers and general per-polygon mesh sorting are still open. The dedicated DX8 shader-water path and experimental DX11 coverage for base Generals and World Builder remain separate. The DX8 default and the separate 13f decision continue to apply.
 
+## DX11 placement preview opacity
+
+Candidate `55d1cd3a46daae2284dd5f64ff82042bb0e7f9f0` on `graphics/gfx-13e2-game-dx11`. The placement UI reads the existing `ObjectPlacementOpacity` value and the scene forwards it in `RenderInfoClass::alphaOverride`. The DX11 mesh renderer now uses that opacity for blending, including the saved value for static-sort meshes. Cutout pixels are tested with the authored texture alpha before the final fade. One-plus-one additive materials keep their blend and scale the emitted color. The two scales apply to each material draw and reset immediately after it. Game data and formats are unchanged.
+
+- Release builds succeeded for experimental DX11 Zero Hour, both default DX8 games and both DX8 World Builders. CTest passed all 588 cases.
+- DX11 indexed-draw smoke reads back the 0.45 output opacity, the unchanged alpha-test boundary and additive color attenuation on hardware and WARP.
+- Both executables reached the reference markers for all three headless replays without CRC mismatches. Separate rendered DX11 replay checks produced the expected volume-shadow pixels in Contra and the expected terrain-projection pixel in the stock fixture.
+- Building placement is a local cursor preview. The recorded matches do not contain this preview. The in-game comparison remains pending.
+
+Run `Compare-Contra-DX11.cmd` from `Backups/GFX13e3-PlacementOpacity-20261201-150003Z`. In the Russian mod localization use `Пляж Нова`, select `США - Военно-Воздушные Силы` and choose `Плазменный реактор` from the `Строительный бульдозер`. Check translucency over open terrain and over an invalid footprint. Check cancellation and the finished building. Compare against option 2 on the same map. The DX11 EXE SHA-256 is `BBCEDF681C81B7CB850B8D3535739B33633D2D19268F235144575A8A30D4AA3C`. The DX8 reference SHA-256 is `09A029E579F6992DFC52BCDDBBD4E046B76984A125DD32EC78D421644BF4E968`. Reverting `55d1cd3a4` rolls back the opacity change and its focused tests.
+
+## Remaining DX11 renderer gaps after the placement fix
+
+The source audit covers the experimental Zero Hour game path and its DX8 reference. Mod asset usage and runtime impact remain to be checked where indicated.
+
+| Area | Source evidence and expected effect |
+| --- | --- |
+| Additional mesh material passes | [DX11 mesh submission](../Core/Libraries/Source/WWVegas/WW3D2/Backend/DX11RendererMesh.cpp) accepts the projected-shadow override. The general additional-pass loop remains in [the legacy mesh path](../Core/Libraries/Source/WWVegas/WW3D2/mesh.cpp). [Zero Hour scene setup](../GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DScene.cpp) uses an additional-only heat-vision material for `STEALTHLOOK_VISIBLE_DETECTED`. A detected stealth model can lack its visible highlight geometry on DX11. The exhaust distortion pass is separate. |
+| Material UV animation | The DX11 mesh path submits the mesh UV arrays and applies a mapper for projected shadows. Model material mappers and the per-object UV override are still in [DX8 textured mesh submission](../Core/Libraries/Source/WWVegas/WW3D2/dx8renderer.cpp). [Tank draw](../Core/GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DTankDraw.cpp) and [truck draw](../Core/GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DTankTruckDraw.cpp) both update that override. Tread textures and other dependent animated materials need in-game comparison. Terrain track marks use their already migrated renderer. |
+| Transparency ordering | [WW3D](../Core/Libraries/Source/WWVegas/WW3D2/ww3d.cpp) gates per-polygon sorting on legacy shader support. Static-sort buckets and ordinary blending exist on DX11. Intersecting alpha meshes and transparent mesh shadow receivers remain incomplete. |
+| Water variants | [Water rendering](../Core/GameEngineDevice/Source/W3DDevice/GameClient/Water/W3DWater.cpp) routes types 0 and 3 through the DX11 surface pass. The separate grid deformation draw, types 1 and 2, and their reflection/shader path stay on DX8. The active Contra GameData specifies `WaterType = 0`. Map-specific water modes require their own fixtures. |
+| Less common render objects and resources | [Ring meshes](../Core/Libraries/Source/WWVegas/WW3D2/ringobj.cpp), [generic dynamic meshes](../Core/Libraries/Source/WWVegas/WW3D2/dynamesh.cpp), and [cube/volume W3D texture ownership](../Core/Libraries/Source/WWVegas/WW3D2/texture.cpp) still have direct DX8 paths. DX11 has standalone resource layout tests. Active use of these render-object and texture paths by Contra assets remains unverified. |
+| Tools and diagnostics | [The game build switch](../GeneralsMD/Code/Main/CMakeLists.txt) selects the experimental renderer for Zero Hour. Generals and World Builder continue to use DX8. [The cursor path](../Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DMouse.cpp) uses the Windows cursor when the DX8 cursor mode is requested. [Profiler frame capture](../Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DProfilerFrameCapture.cpp) still uses DX8 when compiled in, and DX11 device removal requires restarting the game. |
+
+Live LAN, save/load, performance, current-candidate fullscreen and the remaining visual comparisons in Contra are validation gates. The DX11 Debug Layer is unavailable on the test machine. These statuses are separate from implementation coverage.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
