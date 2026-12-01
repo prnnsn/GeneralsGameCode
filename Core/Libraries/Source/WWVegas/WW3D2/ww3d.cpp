@@ -58,6 +58,8 @@
 #include "WWLib/ffactory.h"
 #include "WWLib/INI.h"
 #include "dazzle.h"
+#include "dx8indexbuffer.h"
+#include "dx8vertexbuffer.h"
 #include "meshmdl.h"
 #include "Renderer.h"
 #include "RenderReadback.h"

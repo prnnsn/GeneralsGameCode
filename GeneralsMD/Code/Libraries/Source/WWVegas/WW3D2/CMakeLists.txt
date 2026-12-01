@@ -243,7 +243,7 @@ target_compile_definitions(z_ww3d2 PRIVATE
 
 target_precompile_headers(z_ww3d2 PRIVATE
     [["Precompiled/BasePrecomp.h"]] # Must be first
-    [["dx8wrapper.h"]]
+    "$<$<NOT:$<BOOL:${RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL}>>:\"dx8wrapper.h\">"
     [["WWLib/always.h"]]
     [["Utility/STLUtils.h"]]
     [["WWLib/win.h"]]

@@ -48,6 +48,7 @@
 #include "WWLib/wwstring.h"
 #include "WW3D2/lightenvironment.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/shader.h"
 #include "WWMath/vector4.h"
 #include "WWLib/cpudetect.h"
@@ -74,15 +75,6 @@ const unsigned MAX_VERTEX_STREAMS=2;
 const unsigned MAX_VERTEX_SHADER_CONSTANTS=96;
 const unsigned MAX_PIXEL_SHADER_CONSTANTS=8;
 const unsigned MAX_SHADOW_MAPS=1;
-
-enum {
-	BUFFER_TYPE_DX8,
-	BUFFER_TYPE_SORTING,
-	BUFFER_TYPE_DYNAMIC_DX8,
-	BUFFER_TYPE_DYNAMIC_SORTING,
-	BUFFER_TYPE_INVALID,
-	BUFFER_TYPE_DX11
-};
 
 class VertexMaterialClass;
 class CameraClass;

@@ -38,6 +38,7 @@
 #include "WWDebug/wwprofile.h"
 #include "WWDebug/wwmemlog.h"
 #include "Renderer.h"
+#include "ww3d.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////////

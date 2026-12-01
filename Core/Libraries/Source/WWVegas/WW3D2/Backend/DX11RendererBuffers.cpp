@@ -2,6 +2,7 @@
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Backend/DX11RewritableBuffer.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/dx8indexbuffer.h"
 #include "WW3D2/dx8vertexbuffer.h"
