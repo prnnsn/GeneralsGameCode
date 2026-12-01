@@ -539,7 +539,7 @@ Win32 Release code candidate `aa4330d19b0109bbbd6fb7b8dbc96cb4137e4ce6` on `grap
 | Stock replay CRC observation | Interactive replay 1 reaches the same first mismatch in the accepted DX11 baseline and in the tested vegetation build, at tick 110 with game CRC `58718A12` and recorded CRC `10739A1E`. The stock captures are visual checks. Multiplayer playback forces vegetation on through the existing map loader, so its replay option comparison cannot validate the offline trees toggle. |
 | Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. Three strict DX8 replays finish at the reference markers with zero CRC mismatches. Launcher options 1 and 2 start the expected builds and exit with code 0. The installed Contra EXE hash matches the previous package. |
 | Debug Layer | BLOCKED on this machine. Both DX11 builds log that the layer is unavailable. |
-| Owner test | Pending. Inspect foliage and sway on Alpine Assault or Twilight Flame, then use a base China Battlemaster to drive through trees on Alpine Assault. Check scenery near the buildings on Tournament B, including the fog edge and a second map load. Compare the same camera view in DX8. |
+| Owner test | PASS for code candidate aa4330d19. The owner accepted the combined tree and static scenery test. |
 
 The trees' projected ground shadows belong to the projected-shadow package. The live test covers tree movement after impact, props at the fog boundary and map reload. Run option 1 in `Compare-VegetationProps.cmd` for the experimental build and option 2 for the DX8 reference. Revert `aa4330d19` to remove the prop pass. For full rollback also revert `189165a61` and rebuild.
 
