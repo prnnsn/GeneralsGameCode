@@ -41,7 +41,7 @@
 #include "WWDebug/wwdebug.h"
 #include "dx8fvf.h"
 
-const unsigned dynamic_fvf_type=D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX2|D3DFVF_DIFFUSE;
+const unsigned dynamic_fvf_type=DX8_FVF_XYZNDUV2;
 
 class DX8Wrapper;
 class SortingRendererClass;

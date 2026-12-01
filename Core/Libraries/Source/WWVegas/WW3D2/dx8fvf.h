@@ -40,26 +40,64 @@
 #pragma once
 
 #include "WWLib/always.h"
-#include <d3d8.h>
 #include "WWDebug/wwdebug.h"
 #include "VertexFormats.h"
 
 class StringClass;
 
+namespace W3DFVF
+{
+// Values from the legacy FVF encoding used by W3D vertex producers.
+enum
+{
+    PositionMask = 0x00e,
+    Position = 0x002,
+    TransformedPosition = 0x004,
+    Blend1 = 0x006,
+    Blend2 = 0x008,
+    Blend3 = 0x00a,
+    Blend4 = 0x00c,
+    Blend5 = 0x00e,
+    Normal = 0x010,
+    PointSize = 0x020,
+    Diffuse = 0x040,
+    Specular = 0x080,
+    TexCountShift = 8,
+    TexCountMask = 0xf00,
+    Tex1 = 1 << TexCountShift,
+    Tex2 = 2 << TexCountShift,
+    Tex3 = 3 << TexCountShift,
+    Tex4 = 4 << TexCountShift,
+    LastBetaUByte4 = 0x1000,
+    MaxTexCoords = 8,
+    Coord1 = 3,
+    Coord2 = 0,
+    Coord3 = 1,
+    Coord4 = 2
+};
+
+inline unsigned TexCoordBits(unsigned widthCode, unsigned index)
+{
+    return widthCode << (16 + 2 * index);
+}
+} // namespace W3DFVF
+
 enum {
-	DX8_FVF_XYZ				= D3DFVF_XYZ,
-	DX8_FVF_XYZN			= D3DFVF_XYZ|D3DFVF_NORMAL,
-	DX8_FVF_XYZNUV1		= D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1,
-	DX8_FVF_XYZNUV2		= D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX2,
-	DX8_FVF_XYZNDUV1		= D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1|D3DFVF_DIFFUSE,
-	DX8_FVF_XYZNDUV2		= D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX2|D3DFVF_DIFFUSE,
-	DX8_FVF_XYZDUV1		= D3DFVF_XYZ|D3DFVF_TEX1|D3DFVF_DIFFUSE,
-	DX8_FVF_XYZDUV2		= D3DFVF_XYZ|D3DFVF_TEX2|D3DFVF_DIFFUSE,
-	DX8_FVF_XYZUV1			= D3DFVF_XYZ|D3DFVF_TEX1,
-	DX8_FVF_XYZUV2			= D3DFVF_XYZ|D3DFVF_TEX2,
- 	DX8_FVF_XYZNDUV1TG3	= (D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX4|D3DFVF_TEXCOORDSIZE2(0)|D3DFVF_TEXCOORDSIZE3(1)|D3DFVF_TEXCOORDSIZE3(2)|D3DFVF_TEXCOORDSIZE3(3)),
- 	DX8_FVF_XYZNUV2DMAP	= (D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX3 | D3DFVF_TEXCOORDSIZE1(0) | D3DFVF_TEXCOORDSIZE4(1) | D3DFVF_TEXCOORDSIZE2(2) ),
-	DX8_FVF_XYZNDCUBEMAP	= D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE //|D3DFVF_TEX1|D3DFVF_TEXCOORDSIZE3(0)
+	DX8_FVF_XYZ				= W3DFVF::Position,
+	DX8_FVF_XYZN			= W3DFVF::Position|W3DFVF::Normal,
+	DX8_FVF_XYZNUV1		= W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex1,
+	DX8_FVF_XYZNUV2		= W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex2,
+	DX8_FVF_XYZNDUV1		= W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex1|W3DFVF::Diffuse,
+	DX8_FVF_XYZNDUV2		= W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex2|W3DFVF::Diffuse,
+	DX8_FVF_XYZDUV1		= W3DFVF::Position|W3DFVF::Tex1|W3DFVF::Diffuse,
+	DX8_FVF_XYZDUV2		= W3DFVF::Position|W3DFVF::Tex2|W3DFVF::Diffuse,
+	DX8_FVF_XYZUV1			= W3DFVF::Position|W3DFVF::Tex1,
+	DX8_FVF_XYZUV2			= W3DFVF::Position|W3DFVF::Tex2,
+	DX8_FVF_XYZNDUV1TG3	= W3DFVF::Position | W3DFVF::Normal | W3DFVF::Diffuse | W3DFVF::Tex4 |
+                          (W3DFVF::Coord3 << 18) | (W3DFVF::Coord3 << 20) | (W3DFVF::Coord3 << 22),
+	DX8_FVF_XYZNUV2DMAP	= W3DFVF::Position | W3DFVF::Normal | W3DFVF::Tex3 |
+                          (W3DFVF::Coord1 << 16) | (W3DFVF::Coord4 << 18),
+	DX8_FVF_XYZNDCUBEMAP	= W3DFVF::Position|W3DFVF::Normal|W3DFVF::Diffuse
 };
 
 // FVF info class can be created for any legal FVF. It constructs information
@@ -75,7 +113,7 @@ class FVFInfoClass
 	unsigned							location_offset;
 	unsigned							normal_offset;
 	unsigned							blend_offset;
-	unsigned							texcoord_offset[D3DDP_MAXTEXCOORD];
+	unsigned							texcoord_offset[W3DFVF::MaxTexCoords];
 	unsigned							diffuse_offset;
 	unsigned							specular_offset;
 public:
@@ -85,7 +123,7 @@ public:
 
 	unsigned Get_Location_Offset() const { return location_offset; }
 	unsigned Get_Normal_Offset() const { return normal_offset; }
-	unsigned Get_Tex_Offset(unsigned int n) const { WWASSERT(n<D3DDP_MAXTEXCOORD); return texcoord_offset[n]; }
+	unsigned Get_Tex_Offset(unsigned int n) const { WWASSERT(n<W3DFVF::MaxTexCoords); return texcoord_offset[n]; }
 
 	unsigned Get_Diffuse_Offset() const { return diffuse_offset; }
 	unsigned Get_Specular_Offset() const { return specular_offset; }

@@ -37,6 +37,9 @@
 #include "Common/GameType.h"
 #include "Common/Snapshot.h"
 
+struct IDirect3DDevice8;
+struct IDirect3DTexture8;
+
 #define INVALID_WATER_HEIGHT 0.0f	///water height guaranteed to be below all terrain.
 
 #define NUM_BUMP_FRAMES 32	///number of animation frames in bump map
@@ -154,16 +157,16 @@ protected:
 		float tu, tv;
 	};
 
-	LPDIRECT3DDEVICE8 m_pDev;						///<pointer to D3D Device
-	LPDIRECT3DVERTEXBUFFER8 m_vertexBufferD3D;		///<D3D vertex buffer
-	LPDIRECT3DINDEXBUFFER8	m_indexBufferD3D;	///<D3D index buffer
+	IDirect3DDevice8 *m_pDev;						///<pointer to D3D Device
+	IDirect3DVertexBuffer8 *m_vertexBufferD3D;		///<D3D vertex buffer
+	IDirect3DIndexBuffer8 *m_indexBufferD3D;	///<D3D index buffer
 	Int						m_vertexBufferD3DOffset;	///<location to start writing vertices
 	DWORD					m_dwWavePixelShader;	///<handle to D3D pixel shader
 	DWORD					m_dwWaveVertexShader;	///<handle to D3D vertex shader
 	Int	m_numVertices;				///<number of vertices in D3D vertex buffer
 	Int m_numIndices;				///<number of indices in D3D index buffer
-	LPDIRECT3DTEXTURE8 m_pBumpTexture[NUM_BUMP_FRAMES]; ///<animation frames
-	LPDIRECT3DTEXTURE8 m_pBumpTexture2[NUM_BUMP_FRAMES]; ///<animation frames
+	IDirect3DTexture8 *m_pBumpTexture[NUM_BUMP_FRAMES]; ///<animation frames
+	IDirect3DTexture8 *m_pBumpTexture2[NUM_BUMP_FRAMES]; ///<animation frames
 	Real				m_fBumpFrame;	///<current animation frame
 	TextureClass *m_nativeSeaBumps[NUM_BUMP_FRAMES] = {};
 	UnsignedInt m_nativeSeaBumpsAttempted = 0;
@@ -248,7 +251,7 @@ protected:
 	void renderWaterMesh();			///<draw the water surface mesh (deformed 3d mesh).
 	TextureClass *getNativeSeaBump(unsigned frame);
 	void drawNativeSea(RenderInfoClass &rinfo);
-	HRESULT initBumpMap(LPDIRECT3DTEXTURE8 *pTex, TextureClass *pBumpSource);	///<copies data into bump-map format.
+	HRESULT initBumpMap(IDirect3DTexture8 **pTex, TextureClass *pBumpSource);	///<copies data into bump-map format.
 	void renderMirror(CameraClass *cam);	///< Draw reflected scene into texture
 	void drawSea(RenderInfoClass & rinfo);	///< Draw the surface of the water
 	///bounding box of frustum clipped polygon plane

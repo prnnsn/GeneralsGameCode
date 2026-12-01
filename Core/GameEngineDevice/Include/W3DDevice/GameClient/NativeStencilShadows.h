@@ -27,7 +27,7 @@ inline void DrawNativeStencilQuad(unsigned color)
 		{left, bottom, 0.0f, 1.0f, color}, {right, bottom, 0.0f, 1.0f, color}
 	};
 	const unsigned short triangles[] = {0, 1, 2, 2, 1, 3};
-	DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, D3DFVF_XYZRHW | D3DFVF_DIFFUSE, 4);
+	DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, W3DFVF::TransformedPosition | W3DFVF::Diffuse, 4);
 	DynamicIBAccessClass indices(BUFFER_TYPE_DYNAMIC_DX8, 6);
 	if (!Renderer::Upload_Dynamic_Vertices(vertices, quad, sizeof(Vertex)) ||
 		!Renderer::Upload_Dynamic_Indices(indices, triangles))
