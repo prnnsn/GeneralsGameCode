@@ -556,7 +556,7 @@ Win32 Release code candidate `ddd019eb332eceef40f4ac2c15aa21e27e7f3210` on `grap
 | --- | --- |
 | DX11 stock skirmish | On Tournament B at 1280×720 and MSAA 2×, small ground shadows appear below trees near the curved road. Selecting Spy Satellite from the base USA Command Center shows its white radius across snow and asphalt when the camera is zoomed out. Right-click removes the radius. The live test uses the final candidate. |
 | Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. All three strict DX8 replays finish at the reference markers with zero CRC mismatches. Launcher options 1 and 2 start the expected builds and exit with code 0. The installed Contra EXE hash matches the previous package. |
-| Owner test | Pending. Compare tree shadows with 2D Shadows enabled and disabled on Tournament B. Use base USA Command Center's Spy Satellite to check radius placement at the snow, road and shore, zoom, cancel and repeat after another map load. |
+| Owner test | PASS for code candidate ddd019eb3. The owner accepted the combined ground shadow and radius decal test. |
 
 Run option 1 in `Compare-GroundDecals.cmd` for the experimental build and option 2 for the DX8 reference. Model-generated projection, volumetric shadows and stencil occlusion stay in the shadow work queue. For source rollback revert `ddd019eb3` and `d23d4cd63` in that order and rebuild.
 
