@@ -20,6 +20,8 @@ namespace
 constexpr const char *deviceNames[] = {"Direct3D 11", "Direct3D 11 WARP"};
 constexpr int deviceCount = sizeof(deviceNames) / sizeof(deviceNames[0]);
 
+enum class DeviceLossTest { Disabled, Menu, World };
+
 struct RendererState
 {
     DX11Backend::Device device;
@@ -29,6 +31,8 @@ struct RendererState
     int interval = 0;
     unsigned requestedSamples = 0;
     HRESULT lastResult = E_UNEXPECTED;
+    HRESULT deviceLoss = S_OK;
+    DeviceLossTest lossTest = DeviceLossTest::Disabled;
     bool windowed = true;
     DWORD windowedStyle = 0;
     RECT windowedBounds = {};
@@ -39,13 +43,37 @@ struct RendererState
 };
 
 RendererState state;
+void (*deviceLossHandler)(HRESULT) = nullptr;
+
+bool EnvEnabled(const char *variable)
+{
+    const char *value = std::getenv(variable);
+    return value && std::strcmp(value, "1") == 0;
+}
 
 bool Report(HRESULT result, const char *operation)
 {
+    if (FAILED(state.deviceLoss))
+        return false;
     state.lastResult = result;
-    if (FAILED(result))
+    if (SUCCEEDED(result))
+        return true;
+
+    auto *device = state.device.NativeDevice();
+    const HRESULT reason = device && state.device.IsRenderThread() ? device->GetDeviceRemovedReason() : S_OK;
+    if (FAILED(reason) || result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
+        result == DXGI_ERROR_DEVICE_HUNG || result == DXGI_ERROR_DRIVER_INTERNAL_ERROR)
+    {
+        state.deviceLoss = FAILED(reason) ? reason : result;
+        state.lastResult = state.deviceLoss;
+        std::fprintf(stderr, "DX11 Renderer: device lost during %s (operation 0x%08lx, removal reason 0x%08lx)\n",
+                     operation, static_cast<unsigned long>(result), static_cast<unsigned long>(reason));
+        if (deviceLossHandler)
+            deviceLossHandler(state.deviceLoss);
+    }
+    else
         std::fprintf(stderr, "DX11 Renderer: %s failed (0x%08lx)\n", operation, static_cast<unsigned long>(result));
-    return SUCCEEDED(result);
+    return false;
 }
 
 bool SetWindowBounds(HWND window, const RECT &rect, UINT flags)
@@ -88,6 +116,11 @@ bool DX11Backend::ReportRendererResult(HRESULT result, const char *operation)
     return Report(result, operation);
 }
 
+void DX11Backend::SetDeviceLossHandler(void (*handler)(HRESULT reason))
+{
+    deviceLossHandler = handler;
+}
+
 bool Renderer::Init(void *window, bool lite)
 {
     if (state.window || !IsWindow(static_cast<HWND>(window)))
@@ -122,6 +155,11 @@ bool Renderer::Init(void *window, bool lite)
     }
     state.window = hwnd;
     state.thread = GetCurrentThreadId();
+    const char *test = std::getenv("RTS_DX11_TEST_DEVICE_REMOVAL");
+    if (test && std::strcmp(test, "1") == 0)
+        state.lossTest = DeviceLossTest::Menu;
+    else if (test && std::strcmp(test, "world") == 0)
+        state.lossTest = DeviceLossTest::World;
     return Report(S_OK, nullptr);
 }
 
@@ -145,6 +183,8 @@ void Renderer::Shutdown()
     state.windowedStyle = 0;
     state.windowedBounds = {};
     state.lastResult = E_UNEXPECTED;
+    state.deviceLoss = S_OK;
+    state.lossTest = DeviceLossTest::Disabled;
     state.reportedUI = state.reportedWorldAndUI = false;
     state.worldAndUIFrames = 0;
     for (auto &description : state.descriptions)
@@ -188,6 +228,8 @@ bool Renderer::Set_Render_Device(const char *name, int width, int height, int bi
 bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, int windowed,
                                  bool resizeWindow, bool resetDevice, bool)
 {
+    if (FAILED(state.deviceLoss))
+        return false;
     if (!Is_Render_Thread())
         return Report(E_UNEXPECTED, "set DX11 mode on the render thread");
     if (adapter == -1)
@@ -250,8 +292,9 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
         SetWindowFrame(state.window, window.dwStyle, window.rcWindow);
         return Report(E_FAIL, "apply DX11 window geometry");
     }
+    const bool debug = firstSelection && EnvEnabled("RTS_DX11_DEBUG_LAYER");
     const auto result = firstSelection ?
-        state.device.Initialize(state.window, width, height, adapter == 1, false, state.requestedSamples) :
+        state.device.Initialize(state.window, width, height, adapter == 1, debug, state.requestedSamples) :
         state.device.Resize(width, height);
     if (FAILED(result.code))
     {
@@ -277,6 +320,9 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
     Render2DClass::Set_Screen_Resolution(RectClass(0, 0, static_cast<float>(width), static_cast<float>(height)));
     if (firstSelection)
     {
+        if (debug)
+            std::fprintf(stderr, "DX11 Renderer: Debug Layer %s\n",
+                         state.device.DebugLayerUnavailable() ? "unavailable" : "enabled");
         std::fprintf(stderr, "DX11 Renderer: MSAA request %ux, active %ux (1x means disabled)\n",
                      state.requestedSamples, state.device.SampleCount());
         BoxRenderObjClass::Init();
@@ -319,8 +365,15 @@ void Renderer::Get_Device_Resolution(int &width, int &height, int &bits, bool &w
 int Renderer::Get_Device_Resolution_Width() { return static_cast<int>(state.device.Width()); }
 int Renderer::Get_Device_Resolution_Height() { return static_cast<int>(state.device.Height()); }
 bool Renderer::Is_Windowed() { return state.windowed; }
-bool Renderer::Is_Device_Ready() { return state.device.DeviceStatus() == S_OK; }
-bool Renderer::Prepare_Frame() { return Is_Render_Thread() && !IsIconic(state.window) && Is_Device_Ready(); }
+bool Renderer::Is_Device_Ready() { return SUCCEEDED(state.deviceLoss) && state.device.DeviceStatus() == S_OK; }
+
+bool Renderer::Prepare_Frame()
+{
+    if (!Is_Render_Thread() || state.adapter < 0 || FAILED(state.deviceLoss) || IsIconic(state.window))
+        return false;
+    const HRESULT status = state.device.DeviceStatus();
+    return SUCCEEDED(status) || Report(status, "prepare DX11 frame");
+}
 int Renderer::Get_Swap_Interval() { return state.interval; }
 
 void Renderer::Set_MSAA_Samples(unsigned samples)
@@ -360,6 +413,8 @@ void Renderer::Clear(bool clearColor, bool clearDepthStencil, const Vector3 &col
 
 void Renderer::Flip_To_Primary()
 {
+    if (FAILED(state.deviceLoss))
+        return;
     const auto frame = state.device.TakeDrawnTextures();
     const bool firstUI = frame.ui && !state.reportedUI;
     const bool firstWorldAndUI = frame.world && frame.ui && !state.reportedWorldAndUI;
@@ -374,7 +429,11 @@ void Renderer::Flip_To_Primary()
     if (capture && *capture)
         WW3D::Make_Screen_Shot(capture, 1.0f, WW3D::BMP);
 
-    const HRESULT result = state.device.Present(static_cast<UINT>(state.interval));
+    const bool inject = (state.lossTest == DeviceLossTest::Menu && state.reportedUI) ||
+                        (state.lossTest == DeviceLossTest::World && state.reportedWorldAndUI);
+    const HRESULT result = inject ? DXGI_ERROR_DEVICE_RESET : state.device.Present(static_cast<UINT>(state.interval));
+    if (inject)
+        std::fputs("DX11 Renderer: injecting a device reset for the shutdown check\n", stderr);
     Report(result, "present DX11 frame");
     if (result == S_OK && (firstUI || firstWorldAndUI))
     {

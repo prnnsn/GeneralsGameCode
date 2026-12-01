@@ -9,4 +9,7 @@ namespace DX11Backend
 Device &RendererDevice();
 HRESULT LastRendererResult();
 bool ReportRendererResult(HRESULT result, const char *operation);
+// Invoked on the render thread after latching the first device loss. The
+// handler must let the current render operation unwind before shutting down.
+void SetDeviceLossHandler(void (*handler)(HRESULT reason));
 }

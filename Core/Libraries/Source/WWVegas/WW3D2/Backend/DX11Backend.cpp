@@ -3,6 +3,8 @@
 #include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11WorldDraw.h"
 
+#include <d3d11sdklayers.h>
+#include <cstdio>
 #include <new>
 #include <utility>
 
@@ -122,6 +124,9 @@ DeviceInitResult Device::Resize(UINT width, UINT height)
 
 void Device::Shutdown()
 {
+    ComPtr<ID3D11Debug> debug;
+    if (gpu.device && (gpu.device->GetCreationFlags() & D3D11_CREATE_DEVICE_DEBUG))
+        gpu.device.As(&debug);
     if (gpu.context)
         gpu.context->ClearState();
     pass2D.reset();
@@ -138,6 +143,14 @@ void Device::Shutdown()
     gpu.swap_chain.Reset();
     if (gpu.context)
         gpu.context->Flush();
+    gpu.context.Reset();
+    if (debug)
+    {
+        const auto flags = static_cast<D3D11_RLDO_FLAGS>(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+        const HRESULT result = debug->ReportLiveDeviceObjects(flags);
+        std::fprintf(stderr, "DX11: shutdown live object report returned 0x%08lx (see debugger output)\n",
+                     static_cast<unsigned long>(result));
+    }
     gpu = {};
     renderThread = 0;
     samples = 1;

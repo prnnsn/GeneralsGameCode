@@ -68,6 +68,9 @@
 #ifdef RTS_ZEROHOUR_DX11_GAME
 #include "GameClient/Display.h"
 #include "GameClient/View.h"
+#include "Common/ReplaySimulation.h"
+#include "WW3D2/Backend/DX11RendererLifecycle.h"
+#include <cstdio>
 #endif
 
 #ifdef RTS_DX11_STARTUP_CHECK
@@ -96,6 +99,18 @@ static Bool gDoPaint = true;
 static Bool isWinMainActive = false;
 
 static HBITMAP gLoadScreenBitmap = nullptr;
+
+#ifdef RTS_ZEROHOUR_DX11_GAME
+static HRESULT gDX11DeviceLoss = S_OK;
+
+static void OnDX11DeviceLoss(HRESULT reason)
+{
+	gDX11DeviceLoss = reason;
+	ReplaySimulation::stop();
+	if (TheGameEngine)
+		TheGameEngine->setQuitting(TRUE);
+}
+#endif
 
 //#define DEBUG_WINDOWS_MESSAGES
 
@@ -987,7 +1002,21 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		DEBUG_LOG(("CRC message is %d", GameMessage::MSG_LOGIC_CRC));
 
 		// run the game main loop
+		#ifdef RTS_ZEROHOUR_DX11_GAME
+		DX11Backend::SetDeviceLossHandler(OnDX11DeviceLoss);
+		#endif
 		exitcode = GameMain();
+		#ifdef RTS_ZEROHOUR_DX11_GAME
+		DX11Backend::SetDeviceLossHandler(nullptr);
+		if (FAILED(gDX11DeviceLoss))
+		{
+			WCHAR message[240];
+			swprintf_s(message, L"The Direct3D 11 device was lost (0x%08lX). The game has stopped. Restart Zero Hour to continue.",
+			           static_cast<unsigned long>(gDX11DeviceLoss));
+			MessageBoxW(ApplicationHWnd, message, L"Zero Hour - Direct3D 11", MB_OK | MB_ICONERROR);
+			exitcode = 1;
+		}
+		#endif
 
 		delete TheVersion;
 		TheVersion = nullptr;
