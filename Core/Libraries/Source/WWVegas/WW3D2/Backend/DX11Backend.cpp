@@ -71,6 +71,8 @@ DeviceInitResult Device::Resize(UINT width, UINT height)
         return {status, "resize a removed DX11 device"};
     if (Width() == width && Height() == height)
         return {S_OK, nullptr};
+    if (offscreen.rtv)
+        return {DXGI_ERROR_INVALID_CALL, "resize while rendering to a texture"};
 
     gpu.context->ClearState();
     targets = {};
@@ -93,6 +95,8 @@ void Device::Shutdown()
     stateCache.reset();
     missingTexture.Reset();
     missingDesc = {};
+    offscreen = {};
+    implicitDepth.Reset();
     targets = {};
     gpu.swap_chain.Reset();
     if (gpu.context)
@@ -113,13 +117,94 @@ HRESULT Device::DeviceStatus() const
 
 HRESULT Device::BeginFrame()
 {
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
     const HRESULT result = DeviceStatus();
     if (FAILED(result))
         return result;
-    auto *color = targets.rtv.Get();
-    gpu.context->OMSetRenderTargets(1, &color, targets.dsv.Get());
-    gpu.context->RSSetViewports(1, &targets.viewport);
+    const auto &active = ActiveTargets();
+    auto *color = active.rtv.Get();
+    gpu.context->OMSetRenderTargets(1, &color, active.dsv.Get());
+    gpu.context->RSSetViewports(1, &active.viewport);
     return S_OK;
+}
+
+HRESULT Device::SetTarget(ID3D11Texture2D &color, ID3D11Texture2D *depth)
+{
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
+    const HRESULT status = DeviceStatus();
+    if (FAILED(status))
+        return status;
+
+    D3D11_TEXTURE2D_DESC desc = {};
+    color.GetDesc(&desc);
+    if (&color == targets.color.Get() || !(desc.BindFlags & D3D11_BIND_RENDER_TARGET))
+        return E_INVALIDARG;
+
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> nextDepth;
+    if (!depth)
+    {
+        if (desc.Width == Width() && desc.Height == Height())
+            depth = targets.depth.Get();
+        else
+        {
+            D3D11_TEXTURE2D_DESC scratch = {};
+            if (implicitDepth)
+                implicitDepth->GetDesc(&scratch);
+            if (desc.Width == scratch.Width && desc.Height == scratch.Height)
+                depth = implicitDepth.Get();
+            else
+            {
+                const HRESULT result = DX11Targets::CreateDepth(*NativeDevice(),
+                    {desc.Width, desc.Height, WW3D_ZFORMAT_D24S8, 1}, nextDepth);
+                if (FAILED(result))
+                    return result;
+                depth = nextDepth.Get();
+            }
+        }
+    }
+
+    if (offscreen.color.Get() != &color || offscreen.depth.Get() != depth)
+    {
+        DX11Targets::TargetSet next;
+        const HRESULT result = DX11Targets::Attach(*NativeDevice(), color, *depth, next);
+        if (FAILED(result))
+            return result;
+        if (nextDepth)
+            implicitDepth = std::move(nextDepth);
+        offscreen = std::move(next);
+    }
+
+    // Drop aliases before binding the color resource for writing. Other
+    // shader resources remain bound and do not have to be reapplied.
+    ID3D11ShaderResourceView *bound[Renderer::TextureStageCount] = {};
+    gpu.context->PSGetShaderResources(0, Renderer::TextureStageCount, bound);
+    for (unsigned slot = 0; slot < Renderer::TextureStageCount; ++slot)
+    {
+        if (!bound[slot])
+            continue;
+        Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+        bound[slot]->GetResource(resource.GetAddressOf());
+        bound[slot]->Release();
+        if (resource.Get() == &color)
+        {
+            ID3D11ShaderResourceView *empty = nullptr;
+            gpu.context->PSSetShaderResources(slot, 1, &empty);
+        }
+    }
+    return BeginFrame();
+}
+
+HRESULT Device::RestoreDefaultTarget()
+{
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
+    const HRESULT status = DeviceStatus();
+    if (FAILED(status))
+        return status;
+    offscreen = {};
+    return BeginFrame();
 }
 
 HRESULT Device::Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil)
@@ -127,10 +212,11 @@ HRESULT Device::Clear(const float *color, UINT depthStencilFlags, float depth, U
     const HRESULT status = DeviceStatus();
     if (FAILED(status))
         return status;
+    const auto &active = ActiveTargets();
     if (color)
-        gpu.context->ClearRenderTargetView(targets.rtv.Get(), color);
+        gpu.context->ClearRenderTargetView(active.rtv.Get(), color);
     if (depthStencilFlags)
-        gpu.context->ClearDepthStencilView(targets.dsv.Get(), depthStencilFlags, depth, stencil);
+        gpu.context->ClearDepthStencilView(active.dsv.Get(), depthStencilFlags, depth, stencil);
     return S_OK;
 }
 

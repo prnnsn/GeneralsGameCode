@@ -38,6 +38,8 @@ public:
 
     HRESULT DeviceStatus() const;
     HRESULT BeginFrame();
+    HRESULT SetTarget(ID3D11Texture2D &color, ID3D11Texture2D *depth = nullptr);
+    HRESULT RestoreDefaultTarget();
     HRESULT SetViewport(const RenderViewport &viewport) const;
     HRESULT Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
                    const ShaderClass &shader, TextureClass *texture, bool grayscale) const;
@@ -50,6 +52,8 @@ public:
     bool IsRenderThread() const { return renderThread == GetCurrentThreadId(); }
     UINT Width() const { return static_cast<UINT>(targets.viewport.Width); }
     UINT Height() const { return static_cast<UINT>(targets.viewport.Height); }
+    const DX11Targets::TargetSet &ActiveTargets() const { return offscreen.rtv ? offscreen : targets; }
+    ID3D11Texture2D *BackBuffer() const { return targets.color.Get(); }
     // Native access stays inside the DX11 implementation. Both pointers are
     // borrowed until Shutdown.
     ID3D11Device *NativeDevice() const { return gpu.device.Get(); }
@@ -61,6 +65,8 @@ private:
 
     DX11Presentation::DeviceSwapChain gpu;
     DX11Targets::TargetSet targets;
+    DX11Targets::TargetSet offscreen;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> implicitDepth;
     DWORD renderThread = 0;
     mutable RenderTextures::ResidentTexture missingTexture;
     mutable RenderTextures::Texture2DDesc missingDesc = {};

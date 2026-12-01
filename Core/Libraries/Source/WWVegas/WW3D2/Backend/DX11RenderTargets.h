@@ -16,6 +16,15 @@ struct TargetSet
     D3D11_VIEWPORT viewport = {};
 };
 
+HRESULT CreateColor(ID3D11Device &device, const RenderTargets::ColorDesc &color,
+                    Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+HRESULT CreateDepth(ID3D11Device &device, const RenderTargets::DepthDesc &depth,
+                    Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+
+// Borrow compatible resources until both views have been created, then retain
+// them in output. The previous pair remains valid if creation fails.
+HRESULT Attach(ID3D11Device &device, ID3D11Texture2D &color, ID3D11Texture2D &depth, TargetSet &output);
+
 // Initial DX11 profile: matching single-sample BGRA and D24S8 allocations.
 HRESULT Create(ID3D11Device &device, const RenderTargets::ColorDesc &color,
                const RenderTargets::DepthDesc &depth, const RenderTargets::Viewport &viewport,
