@@ -1954,6 +1954,16 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		Renderer::Set_Passthrough_Coordinates(0, 0);
 		if ((!m_disableTextures && TheGlobalData->m_use3WayTerrainBlends) || TheGlobalData->m_use3WayTerrainBlends == 2)
 			renderExtraBlendTiles();
+#ifdef DO_ROADS
+		if (m_roadBuffer && !ShaderClass::Is_Backface_Culling_Inverted())
+		{
+			const Int x = m_map->getDrawOrgX() - m_map->getBorderSizeInline();
+			const Int y = m_map->getDrawOrgY() - m_map->getBorderSizeInline();
+			Renderer::Set_Material(m_vertexMaterialClass);
+			m_roadBuffer->drawRoads(&rinfo.Camera, nullptr, nullptr, m_disableTextures,
+				x, x + m_x - 1, y, y + m_y - 1, nullptr);
+		}
+#endif
 		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		drawScorches();
 		if (TheTerrainTracksRenderObjClassSystem)

@@ -153,8 +153,8 @@ public:
 	~RoadType();
 protected:
 	TextureClass *m_roadTexture;	///<Roads texture
-	DX8VertexBufferClass	*m_vertexRoad;	///<Road vertex buffer.
-	DX8IndexBufferClass			*m_indexRoad;	///<indices defining a triangles for the road drawing.
+	VertexBufferClass		*m_vertexRoad;	///<Road vertex buffer.
+	IndexBufferClass			*m_indexRoad;	///<indices defining a triangles for the road drawing.
 	Int			m_numRoadVertices; ///<Number of vertices used in m_vertexRoad.
 	Int			m_numRoadIndices;	///<Number of indices used in b_indexRoad;
 	Int					  m_uniqueID;     ///< ID of the road type in INI.
@@ -167,11 +167,12 @@ protected:
 public:
 	void loadTexture(AsciiString path, Int id);
 	void applyTexture();
+	bool allocateBuffers();
 	Int getStacking() {return m_stackingOrder;}
 	void setStacking(Int order) {m_stackingOrder = order;}
 	Int getUniqueID() {return m_uniqueID;};
-	DX8VertexBufferClass	*getVB() {return m_vertexRoad;};
-	DX8IndexBufferClass		*getIB() {return m_indexRoad;}
+	VertexBufferClass	*getVB() {return m_vertexRoad;};
+	IndexBufferClass	*getIB() {return m_indexRoad;}
 	Int getNumVertices() {return m_numRoadVertices;}
 	void setNumIndices(Int num) {m_numRoadIndices=num;}
 	void setNumVertices(Int num) {m_numRoadVertices=num;}
@@ -231,7 +232,8 @@ protected:
 	Int			m_curNumRoadVertices; ///<Number of vertices used in current road type.
 	Int			m_curNumRoadIndices;	///<Number of indices used in current road type;
 
-	Bool m_updateBuffers; ///< If true, update the vertex buffers.
+	Bool m_updateBuffers; ///< If true, recompute segment visibility.
+	bool m_rebuildBuffers = false; ///< DX11 refresh after a map or lighting change.
 
 	void addMapObjects();
 	void addMapObject(RoadSegment *pRoad, Bool updateTheCounts);
