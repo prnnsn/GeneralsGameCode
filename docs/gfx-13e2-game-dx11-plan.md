@@ -461,6 +461,21 @@ Zero Hour Win32 Release code candidate `08e13f783eedc8caf02ccc5ced2d931a2ecce573
 
 Both launcher options opened the stock game and returned exit code 0 after exiting through its menu. For source rollback, revert the snow commit and then the water commit, or revert either change independently if only that subsystem needs to be removed.
 
+## Terrain tracks and scorch marks
+
+Win32 Release candidate `f18d1aa3b2243e30569126caa915f0041db4b4f2` on `graphics/gfx-13e2-game-dx11`. The two independent code commits are `9d43f1ec5` for scorches and `f18d1aa3b` for tracks. The DX11 executable SHA-256 is `03FC949CDF2B4E432F4DC56FDFABFDB40EBBC0E2682F36A7463A7798A4FFD876`. The DX8 reference SHA-256 is `50D47604A5F3D45BEC6FA6D2661E8BAACE039F11B8E5E331AF94C9C9BDFDB3BB`. Both binaries, launcher, captures and logs are in `Backups/GFX13e3-TerrainMarks-20261201-103210Z`.
+
+- `HeightMap.cpp` uses the existing persistent and dynamic scorch renderer, then flushes vehicle tracks before the terrain shroud pass. It binds the terrain's mesh state again for the shroud. The terrain pass limits these marks to RGB writes, leaving framebuffer alpha available for the water shoreline.
+- `W3DTerrainTracks.cpp` retains the existing strip tessellation, blend, culling and fading. Tracks share a single index pattern and reuse the per-track base vertex. DX11 uploads the visible range through `Renderer`. DX8 retains the dynamic vertex buffer allocation and full-span lock. No game data, file formats, or simulation changes are required.
+
+| Check | Result |
+| --- | --- |
+| Standard DX8 | Win32 Release games and both editors link. CTest passes both suites, 588 GoogleTest cases total. All three strict DX8 replays end at their reference markers with zero CRC mismatches. Installed Contra EXE SHA-256 matches its previous value. |
+| Experimental DX11 | Both comparison CMD options open the appropriate executable and return exit code 0 after closing the game window. Both stock replay scenes present terrain and HUD at 800×600. Captures are from game time 00:01.15 and do not establish track/scorch visibility or complete rendered replay CRC. |
+| Owner test | Pending. Compare stock Zero Hour on both launcher options. Drive a standard China BattleMaster (War Factory) over flat terrain and turn. Check the marks while zooming and after moving away. Use a standard China MiG (Airfield) against exposed ground to generate a persistent scorch. Reload a second map and check that marks from the first have cleared. |
+
+Both changes are confined to terrain marks. For source rollback, revert the corresponding code commit and rebuild the experimental executable.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
