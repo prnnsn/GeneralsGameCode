@@ -83,6 +83,8 @@
 #include "WWLib/bound.h"
 #include "DbgHelpGuard.h"
 #include <Utility/bit_adapter.h>
+#include <cstddef>
+#include <cstring>
 
 #include "shdlib.h"
 
@@ -2172,6 +2174,74 @@ void DX8Wrapper::Draw_Strip(
 //
 //
 // ----------------------------------------------------------------------------
+
+void VertexMaterialClass::Apply() const
+{
+	int i;
+
+	static_assert(sizeof(MaterialData) == sizeof(D3DMATERIAL8), "The DX8 material layout or color source has changed.");
+	static_assert(sizeof(MaterialData::Color) == sizeof(D3DCOLORVALUE), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, r) == offsetof(D3DCOLORVALUE, r), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, g) == offsetof(D3DCOLORVALUE, g), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, b) == offsetof(D3DCOLORVALUE, b), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, a) == offsetof(D3DCOLORVALUE, a), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Diffuse) == offsetof(D3DMATERIAL8, Diffuse), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Ambient) == offsetof(D3DMATERIAL8, Ambient), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Specular) == offsetof(D3DMATERIAL8, Specular), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Emissive) == offsetof(D3DMATERIAL8, Emissive), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Power) == offsetof(D3DMATERIAL8, Power), "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(MATERIAL) == D3DMCS_MATERIAL, "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(COLOR1) == D3DMCS_COLOR1, "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(COLOR2) == D3DMCS_COLOR2, "The DX8 material layout or color source has changed.");
+
+	D3DMATERIAL8 material;
+	std::memcpy(&material, &MaterialDyn->Mat, sizeof(material));
+	DX8Wrapper::Set_DX8_Material(&material);
+
+	if (WW3D::Is_Coloring_Enabled())
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,FALSE);
+	else
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,UseLighting);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE,AmbientColorSource);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE,DiffuseColorSource);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_EMISSIVEMATERIALSOURCE,EmissiveColorSource);
+
+	// set to default values if no mappers
+	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
+		if (Mapper[i]) {
+			Mapper[i]->Apply(UVSource[i]);
+		} else {
+			DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_PASSTHRU | UVSource[i]);
+			DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_DISABLE);
+		}
+	}
+}
+
+void VertexMaterialClass::Apply_Null()
+{
+	int i;
+	static D3DMATERIAL8 default_settings =
+	{
+		{ 1.0f, 1.0f, 1.0f, 1.0f },	// diffuse
+		{ 1.0f, 1.0f, 1.0f, 1.0f },	// ambient
+		{ 0.0f, 0.0f, 0.0f, 0.0f },	// specular
+		{ 0.0f, 0.0f, 0.0f, 0.0f },	// emissive
+		1.0f									// power
+	};
+
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,FALSE);
+	DX8Wrapper::Set_DX8_Material(&default_settings);
+
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE,D3DMCS_MATERIAL);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE,D3DMCS_MATERIAL);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_EMISSIVEMATERIALSOURCE,D3DMCS_MATERIAL);
+
+	// set to default values if no mappers
+	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
+		DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_PASSTHRU | i);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_DISABLE);
+	}
+}
 
 void DX8Wrapper::Apply_Render_State_Changes()
 {
