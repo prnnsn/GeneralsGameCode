@@ -310,8 +310,7 @@ void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCo
 
 void Renderer::Set_Passthrough_Coordinates(unsigned stage, unsigned index)
 {
-    if (auto *uv = Coordinates(stage))
-        uv->source = index == 0 ? UVSource::UV0 : UVSource::UV1;
+    StoreCoordinates(stage, index == 0 ? UVSource::UV0 : UVSource::UV1, UVTransformMode::Disabled, nullptr);
 }
 
 void Renderer::Set_Untracked_Passthrough_Coordinates(unsigned stage, unsigned index)

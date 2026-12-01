@@ -86,6 +86,7 @@
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
+#include "WWMath/matrix4.h"
 #include "W3DDevice/GameClient/W3DPoly.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 
@@ -1925,6 +1926,16 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		Renderer::Set_Index_Buffer(m_indexBuffer, 0);
 		const auto oldMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
 		Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+		const auto drawTiles = [this]() {
+			for (Int tile = 0; tile < m_numVertexBufferTiles; ++tile)
+			{
+				if (m_vertexBufferTiles[tile])
+				{
+					Renderer::Set_Vertex_Buffer(m_vertexBufferTiles[tile]);
+					Renderer::Draw_Triangles(0, HEIGHTMAP_POLYGON_NUM, 0, HEIGHTMAP_VERTEX_NUM);
+				}
+			}
+		};
 		const unsigned passes = m_disableTextures ? 1 : 2;
 		for (unsigned pass = 0; pass < passes; ++pass)
 		{
@@ -1937,13 +1948,31 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			}
 			Renderer::Set_Shader(shader);
 			Renderer::Set_Passthrough_Coordinates(0, pass);
-			for (Int tile = 0; tile < m_numVertexBufferTiles; ++tile)
+			drawTiles();
+		}
+		if (m_shroud && rinfo.Additional_Pass_Count())
+		{
+			auto *texture = m_shroud->getShroudTexture();
+			const float cellWidth = m_shroud->getCellWidth(), cellHeight = m_shroud->getCellHeight();
+			const float worldWidth = cellWidth * m_shroud->getTextureWidth();
+			const float worldHeight = cellHeight * m_shroud->getTextureHeight();
+			Matrix4x4 view, inverseView;
+			Renderer::Get_Transform(RenderTransform_View, view);
+			if (texture && worldWidth > 0 && worldHeight > 0 && Matrix4x4::Inverse(&inverseView, nullptr, &view))
 			{
-				if (m_vertexBufferTiles[tile])
-				{
-					Renderer::Set_Vertex_Buffer(m_vertexBufferTiles[tile]);
-					Renderer::Draw_Triangles(0, HEIGHTMAP_POLYGON_NUM, 0, HEIGHTMAP_VERTEX_NUM);
-				}
+				// The shroud texture reserves its first row and column for the border.
+				Matrix4x4 projection(true);
+				projection[0].Set(1.0f / worldWidth, 0, 0, (cellWidth - m_shroud->getDrawOriginX()) / worldWidth);
+				projection[1].Set(0, 1.0f / worldHeight, 0, (cellHeight - m_shroud->getDrawOriginY()) / worldHeight);
+				ShaderClass shader = texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+					ShaderClass::_PresetAlphaSpriteShader : ShaderClass::_PresetMultiplicativeSpriteShader;
+				shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
+				shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+				Renderer::Set_Shader(shader);
+				Renderer::Set_Texture(0, texture);
+				Renderer::Set_Affine_Texture_Coordinates(0, 0, projection * inverseView);
+				Renderer::Set_Camera_Space_Texture_Coordinates(0);
+				drawTiles();
 			}
 		}
 		Renderer::Set_Color_Write_Mask(oldMask);
