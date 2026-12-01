@@ -359,7 +359,7 @@ void Renderer::Set_Mesh_Camera(CameraClass &)
 
 void Renderer::Flush_Meshes()
 {
-    // The DX11 indexed path submits immediately and owns no deferred mesh list.
+    // Opaque draws are immediate. Deferred translucent draws use the sorting flush.
 }
 
 void Renderer::Clear_Pending_Mesh_Deletes()

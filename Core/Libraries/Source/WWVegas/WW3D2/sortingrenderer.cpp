@@ -1049,6 +1049,11 @@ void SortingRendererClass::Flush()
 {
 	WWPROFILE("SortingRenderer::Flush");
 	PROFILER_SECTION_NAME("SortingRenderer::Flush");
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		Renderer::Flush_Deferred_Meshes();
+		return;
+	}
 	Matrix4x4 old_view;
 	Matrix4x4 old_world;
 	Renderer::Get_Transform(RenderTransform_View,old_view);

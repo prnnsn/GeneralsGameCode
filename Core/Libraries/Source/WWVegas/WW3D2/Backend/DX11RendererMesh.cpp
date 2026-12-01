@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Backend/DX11FixedFunctionStates.h"
+#include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/dx8fvf.h"
@@ -16,6 +17,7 @@
 #include "WW3D2/vertmaterial.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -109,11 +111,198 @@ struct MaterialBatch
     }
 };
 
+constexpr unsigned MaxBatchTriangles = (std::numeric_limits<unsigned short>::max)() / 3;
+
+struct MeshDrawState
+{
+    explicit MeshDrawState(DX11Backend::Device &device)
+        : parameters(device.World()), pipeline(device.StateCache().RequestedPipeline())
+    {
+        auto &cache = device.StateCache();
+        for (unsigned slot = 0; slot < DX11States::ShaderTextureSlots; ++slot)
+        {
+            samplers[slot] = cache.RequestedSampler(slot);
+            textures[slot] = cache.GetTexture(slot);
+        }
+    }
+
+    void Apply(DX11Backend::Device &device) const
+    {
+        static_cast<DX11Backend::WorldDrawParameters &>(device.World()) = parameters;
+        auto &cache = device.StateCache();
+        cache.RequestedPipeline() = pipeline;
+        for (unsigned slot = 0; slot < DX11States::ShaderTextureSlots; ++slot)
+        {
+            cache.RequestedSampler(slot) = samplers[slot];
+            DX11Backend::ReportRendererResult(cache.SetTexture(slot, textures[slot].Get()), "restore DX11 mesh texture");
+        }
+    }
+
+    DX11Backend::WorldDrawParameters parameters;
+    DX11States::Pipeline pipeline;
+    std::array<DX11States::Sampler, DX11States::ShaderTextureSlots> samplers;
+    std::array<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>, DX11States::ShaderTextureSlots> textures;
+};
+
+struct DeferredBatch
+{
+    MeshDrawState state;
+    unsigned firstVertex;
+    unsigned vertexCount;
+};
+
+struct DeferredTriangle
+{
+    unsigned batch;
+    std::array<unsigned short, 3> indices;
+    float depth;
+};
+
+struct DeferredMeshes
+{
+    std::vector<VertexFormatXYZNDUV2> vertices;
+    std::vector<DeferredBatch> batches;
+    std::vector<DeferredTriangle> triangles;
+};
+
+DeferredMeshes deferred;
+
+struct DeferredGeometry
+{
+    unsigned firstVertex = 0;
+    std::vector<float> depths;
+};
+
+bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
+                   const std::vector<VertexFormatXYZNDUV2> &vertices, const unsigned short *indices,
+                   unsigned triangles, bool sortByDepth)
+{
+    if (geometry.depths.empty())
+    {
+        if (vertices.size() + deferred.vertices.size() > D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_A_TERM *
+                (1024u * 1024u / sizeof(VertexFormatXYZNDUV2)))
+            return false;
+        geometry.firstVertex = static_cast<unsigned>(deferred.vertices.size());
+        deferred.vertices.insert(deferred.vertices.end(), vertices.begin(), vertices.end());
+        geometry.depths.resize(vertices.size(), 0.0f);
+
+        Matrix4x4 view, world;
+        Renderer::Get_Transform(RenderTransform_View, view);
+        Renderer::Get_Transform(RenderTransform_World, world);
+        const auto row = (view * world)[2];
+        for (unsigned i = 0; i < vertices.size(); ++i)
+        {
+            const auto &v = vertices[i];
+            geometry.depths[i] = row[0] * v.x + row[1] * v.y + row[2] * v.z + row[3];
+        }
+    }
+    const auto batch = static_cast<unsigned>(deferred.batches.size());
+    deferred.batches.push_back({MeshDrawState(device), geometry.firstVertex, static_cast<unsigned>(vertices.size())});
+    for (unsigned i = 0; i < triangles; ++i, indices += 3)
+    {
+        // Additional-only draws run after depth writers and before the blended meshes.
+        const float depth = sortByDepth ?
+            (geometry.depths[indices[0]] + geometry.depths[indices[1]] + geometry.depths[indices[2]]) / 3.0f :
+            -(std::numeric_limits<float>::max)();
+        deferred.triangles.push_back({batch, {indices[0], indices[1], indices[2]}, std::isfinite(depth) ? depth : 0.0f});
+    }
+    return true;
+}
+
 MaterialBatch GetMaterialBatch(const MeshModelClass &model, unsigned polygon, unsigned short vertex, int pass)
 {
     return {model.Peek_Material(vertex, pass), model.Peek_Texture(polygon, pass, 0),
             model.Peek_Texture(polygon, pass, 1), model.Get_Shader(polygon, pass)};
 }
+}
+
+void DX11Backend::DiscardDeferredMeshes()
+{
+    deferred.vertices.clear();
+    deferred.batches.clear();
+    deferred.triangles.clear();
+}
+
+void Renderer::Flush_Deferred_Meshes()
+{
+    if (deferred.triangles.empty())
+        return;
+
+    auto &device = DX11Backend::RendererDevice();
+    if (!device.IsRenderThread() || FAILED(device.DeviceStatus()))
+    {
+        DX11Backend::DiscardDeferredMeshes();
+        return;
+    }
+    auto &world = device.World();
+    // Upload the retained vertices together. They must survive dynamic buffer DISCARDs
+    // caused by any immediate draws submitted before this flush.
+    D3D11_BUFFER_DESC desc{};
+    desc.ByteWidth = static_cast<UINT>(deferred.vertices.size() * sizeof(VertexFormatXYZNDUV2));
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    const D3D11_SUBRESOURCE_DATA data{deferred.vertices.data()};
+    Microsoft::WRL::ComPtr<ID3D11Buffer> vertices;
+    RenderBuffers::VertexLayout layout;
+    if (!DX11Backend::ReportRendererResult(
+        device.NativeDevice()->CreateBuffer(&desc, &data, vertices.GetAddressOf()), "upload deferred DX11 mesh vertices") ||
+        !DX8VertexLayout::TryDecode(DX8_FVF_XYZNDUV2, sizeof(VertexFormatXYZNDUV2), layout))
+    {
+        DX11Backend::DiscardDeferredMeshes();
+        return;
+    }
+
+    std::stable_sort(deferred.triangles.begin(), deferred.triangles.end(),
+                     [](const DeferredTriangle &a, const DeferredTriangle &b) { return a.depth < b.depth; });
+
+    const MeshDrawState previous(device);
+    const auto oldVertices = world.vertices;
+    const auto oldIndices = world.indices;
+    const auto oldLayout = world.layout;
+    const auto oldVertexCount = world.vertexCount;
+    const auto oldIndexCount = world.indexCount;
+    const auto oldVertexOffset = world.vertexOffset;
+    const auto oldIndexOffset = world.indexOffset;
+    const auto oldIndexBase = world.indexBase;
+    world.vertices = vertices;
+    world.layout = layout;
+    world.vertexCount = static_cast<unsigned>(deferred.vertices.size());
+
+    std::vector<unsigned short> indices;
+    indices.reserve(std::min<size_t>(MaxBatchTriangles, deferred.triangles.size()) * 3);
+    for (size_t first = 0; first < deferred.triangles.size();)
+    {
+        const auto batchIndex = deferred.triangles[first].batch;
+        const auto &batch = deferred.batches[batchIndex];
+        indices.clear();
+        size_t next = first;
+        while (next < deferred.triangles.size() && deferred.triangles[next].batch == batchIndex &&
+               next - first < MaxBatchTriangles)
+        {
+            const auto &triangle = deferred.triangles[next++].indices;
+            indices.insert(indices.end(), triangle.begin(), triangle.end());
+        }
+        DynamicIBAccessClass indexAccess(static_cast<unsigned short>(indices.size()));
+        if (Upload_Dynamic_Indices(indexAccess, indices.data()))
+        {
+            batch.state.Apply(device);
+            Set_Index_Buffer(indexAccess, 0);
+            world.vertexOffset = batch.firstVertex;
+            Draw_Triangles(0, static_cast<unsigned short>(next - first), 0, static_cast<unsigned short>(batch.vertexCount));
+        }
+        first = next;
+    }
+
+    previous.Apply(device);
+    world.vertices = oldVertices;
+    world.indices = oldIndices;
+    world.layout = oldLayout;
+    world.vertexCount = oldVertexCount;
+    world.indexCount = oldIndexCount;
+    world.vertexOffset = oldVertexOffset;
+    world.indexOffset = oldIndexOffset;
+    world.indexBase = oldIndexBase;
+    DX11Backend::DiscardDeferredMeshes();
 }
 
 bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
@@ -195,9 +384,11 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         Set_Passthrough_Coordinates(1, 0);
     }
 
-    constexpr unsigned maxBatchTriangles = (std::numeric_limits<unsigned short>::max)() / 3;
+    auto &device = DX11Backend::RendererDevice();
+    const bool sortPolygons = !castShadow && !receiveShadow &&
+        (model.Get_Flag(MeshGeometryClass::SORT) || (flags & RenderInfoClass::RINFO_OVERRIDE_FORCE_SORTING));
     std::vector<VertexFormatXYZNDUV2> vertices(vertexCount);
-    std::vector<unsigned short> indices(std::min(maxBatchTriangles, polygonCount) * 3);
+    std::vector<unsigned short> indices(std::min(MaxBatchTriangles, polygonCount) * 3);
     const int passCount = (castShadow || receiveShadow) ? std::min(1, model.Get_Pass_Count()) : model.Get_Pass_Count();
     for (int pass = 0; pass < passCount; ++pass)
     {
@@ -214,6 +405,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
             vertices[i] = {p.X, p.Y, p.Z, n.X, n.Y, n.Z, color,
                            uv.X, uv.Y, detail.X, detail.Y};
         }
+        DeferredGeometry deferredGeometry;
         DynamicVBAccessClass vertexAccess(static_cast<unsigned short>(vertexCount));
         if (!Upload_Dynamic_Vertices(vertexAccess, vertices.data(), sizeof(VertexFormatXYZNDUV2)))
             return true;
@@ -221,7 +413,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
 
         for (unsigned first = 0; first < polygonCount;)
         {
-            const unsigned count = std::min(polygonCount - first, maxBatchTriangles);
+            const unsigned count = std::min(polygonCount - first, MaxBatchTriangles);
             for (unsigned i = 0; i < count; ++i)
             {
                 const auto &polygon = polygons[first + i];
@@ -298,8 +490,14 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                     Set_Texture(0, batch.primary);
                     Set_Texture(1, batch.detail);
                 }
-                Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
-                               0, static_cast<unsigned short>(vertexCount));
+                const auto &pipeline = device.StateCache().RequestedPipeline();
+                if (!sortPolygons || !pipeline.blend.enabled || pipeline.depthStencil.stencilTest ||
+                    !device.IsRenderingToBackBuffer() ||
+                    !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle, true))
+                {
+                    Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
+                                   0, static_cast<unsigned short>(vertexCount));
+                }
                 stages.outputAlphaScale = 1.0f;
                 stages.outputColorScale = 1.0f;
                 triangle = end;

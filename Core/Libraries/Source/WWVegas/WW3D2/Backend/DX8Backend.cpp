@@ -344,6 +344,8 @@ void Renderer::Flush_Meshes()
     TheDX8MeshRenderer.Flush();
 }
 
+void Renderer::Flush_Deferred_Meshes() {}
+
 bool Renderer::Try_Draw_Mesh(MeshClass &, RenderInfoClass &)
 {
     // DX8 queues the mesh in its FVF category after this call.

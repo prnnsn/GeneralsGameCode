@@ -90,6 +90,7 @@ public:
     HRESULT Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result);
     Sampler &RequestedSampler(unsigned stage) { return requestedSamplers_[stage]; }
     Pipeline &RequestedPipeline() { return requestedPipeline_; }
+    ID3D11ShaderResourceView *GetTexture(unsigned stage) const { return textures_[stage].Get(); }
     HRESULT SetTexture(unsigned stage, ID3D11ShaderResourceView *view);
     bool HasTexture(unsigned stage, const ID3D11Resource *output) const
     {

@@ -170,6 +170,7 @@ public:
     // The camera is borrowed for the mesh submissions in the current pass.
     static void Set_Mesh_Camera(CameraClass & camera);
     static void Flush_Meshes();
+    static void Flush_Deferred_Meshes();
     static bool Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo);
     static void Clear_Pending_Mesh_Deletes();
     static void Invalidate_Mesh_Cache();

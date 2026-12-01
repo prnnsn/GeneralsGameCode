@@ -173,6 +173,7 @@ void Renderer::Shutdown()
         VertexMaterialClass::Shutdown();
         BoxRenderObjClass::Shutdown();
     }
+    DX11Backend::DiscardDeferredMeshes();
     state.device.Shutdown();
     state.window = nullptr;
     state.thread = 0;

@@ -25,9 +25,11 @@ struct DeviceInitResult
     const char *failedOperation;
 };
 
-struct WorldDrawState
+void DiscardDeferredMeshes();
+
+struct WorldDrawParameters
 {
-    WorldDrawState()
+    WorldDrawParameters()
     {
         for (unsigned i = 0; i < 4; ++i)
         {
@@ -48,6 +50,16 @@ struct WorldDrawState
     DX11FixedFunction::WorldConstants constants;
     DX11FixedFunction::TextureStageConstants stages = {DX11FixedFunction::PrimaryColor::Diffuse,
         DX11FixedFunction::DetailColor::Keep, DX11FixedFunction::DetailAlpha::Keep, DX11FixedFunction::AlphaTest::Disabled};
+    bool lighting = false;
+    bool treeVertices = false;
+    bool fogEnabled = false;
+    DX11FixedFunction::FogMode shaderFog = DX11FixedFunction::FogMode::Disabled;
+    bool alphaEnabled = false;
+    DX11FixedFunction::AlphaTest alphaCompare = DX11FixedFunction::AlphaTest::GreaterEqual;
+};
+
+struct WorldDrawState : WorldDrawParameters
+{
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     RenderBuffers::VertexLayout layout = {};
     unsigned vertexCount = 0;
@@ -55,12 +67,6 @@ struct WorldDrawState
     unsigned vertexOffset = 0;
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
-    bool lighting = false;
-    bool treeVertices = false;
-    bool fogEnabled = false;
-    DX11FixedFunction::FogMode shaderFog = DX11FixedFunction::FogMode::Disabled;
-    bool alphaEnabled = false;
-    DX11FixedFunction::AlphaTest alphaCompare = DX11FixedFunction::AlphaTest::GreaterEqual;
     std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices;
     const void *pendingVertices = nullptr;
     const void *pendingIndices = nullptr;
