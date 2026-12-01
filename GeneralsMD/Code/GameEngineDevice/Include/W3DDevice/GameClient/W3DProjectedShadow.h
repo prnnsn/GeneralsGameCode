@@ -34,6 +34,8 @@
 #pragma once
 
 #include "GameClient/Shadow.h"
+#include "WWMath/aabox.h"
+#include "WWMath/matrix3.h"
 
 class W3DShadowTexture;	//forward reference
 class W3DShadowTextureManager;	//forward reference
@@ -75,6 +77,7 @@ class W3DProjectedShadowManager	: public ProjectedShadowManager
 		void flushDecals(W3DShadowTexture *texture, ShadowType type);	///<empty queue by rendering all decals with given texture
 
 	private:
+		Int renderNativeProjectedTerrainShadow(W3DProjectedShadow &shadow);
 		Int renderProjectedTerrainShadow(W3DProjectedShadow *shadow, AABoxClass &box);	///<render shadow on map terrain.
 		void updateShadowNumbers(ShadowType shadowType, Int addNum);
 
@@ -126,6 +129,14 @@ class W3DProjectedShadow	: public Shadow
 		W3DShadowTexture *m_shadowTexture[MAX_SHADOW_LIGHTS];		///<cached shadow data
 		TexProjectClass	 *m_shadowProjector;										///<object used to generate texture and projection matrix.
 		RenderObjClass	*m_robj;						///<render object used to cast the shadow.
+		void updateNativeProjection(Vector3 &lightPos);
+		AABoxClass m_nativeProjectionBounds;
+		Matrix3D m_nativeProjectionTransform{true};
+		Vector3 m_nativeProjectionLight{0.0f, 0.0f, 0.0f};
+		bool m_nativeProjectionReady = false;
+		TextureClass *m_instanceProjectionMask = nullptr;
+		Matrix3x3 m_instanceMaskOrientation{true};
+		Vector3 m_instanceMaskLight{0.0f, 0.0f, 0.0f};
 		Vector3		m_lastObjPosition;	///<position of  object at time of projection matrix update.
 		W3DProjectedShadow *m_next;	/// for the shadow manager list
 		Bool	m_allowWorldAlign;	/// wrap shadow around world geometry - else align perpendicular to local z-axis.

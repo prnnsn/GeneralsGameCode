@@ -43,6 +43,7 @@
 #include "WW3D2/hlod.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+#include "WW3D2/matrixmapper.h"
 #include "WW3D2/assetmgr.h"
 #include "WW3D2/texproject.h"
 #include "Lib/BaseType.h"
@@ -59,6 +60,8 @@
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -176,7 +179,7 @@ class W3DShadowTexture : public RefCountClass, public	HashableClass
 		void					 setTexture(TextureClass *texture)	{m_texture = texture;}
 		void					 setLightPosHistory(Vector3 &pos) {m_lastLightPosition=pos;}	///<updates the last position of light
 		Vector3&			 getLightPosHistory() {return m_lastLightPosition;}
-		void					 setObjectOrientationHistory(Matrix3x3 &mat) {m_lastObjectOrientation=mat;}	///<updates the last position of light
+		void					 setObjectOrientationHistory(const Matrix3x3 &mat) {m_lastObjectOrientation=mat;}	///<updates the last position of light
 		Matrix3x3&			 getObjectOrientationHistory() {return m_lastObjectOrientation;}
 		SphereClass&	 getBoundingSphere()	{return m_areaEffectSphere;}
 		AABoxClass&		 getBoundingBox()		{return m_areaEffectBox;}
@@ -190,7 +193,7 @@ class W3DShadowTexture : public RefCountClass, public	HashableClass
 
 		char m_namebuf[2*W3D_NAME_LEN];	///<name of model hierarchy
 
-		TextureClass *m_texture; ///<texture holding the shadow for this renderobject
+		TextureClass *m_texture = nullptr; ///<texture holding the shadow for this renderobject
 		Vector3		m_lastLightPosition;		///<position of light source at time of last texture update.
 		Matrix3x3	m_lastObjectOrientation;	///<orientation of shadow casting object when texture was generated.
 		AABoxClass	m_areaEffectBox;			///<boundary defining object-space volume affected by shadow.
@@ -255,8 +258,6 @@ void W3DProjectedShadowManager::reset()
 Bool W3DProjectedShadowManager::init()
 {
 	m_W3DShadowTextureManager = NEW W3DShadowTextureManager;
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return TRUE;
 	m_shadowCamera = NEW_REF( CameraClass, () );
 	m_shadowContext= NEW SpecialRenderInfoClass(*m_shadowCamera,SpecialRenderInfoClass::RENDER_SHADOW);
 	m_shadowContext->light_environment = &m_shadowLightEnv;
@@ -710,7 +711,7 @@ void TestBlendRender(RenderInfoClass & rinfo)
 #endif
 
 static void DrawGroundDecalBatch(TextureClass *texture, ShadowType type, unsigned short vertices,
-								 unsigned short indices)
+								 unsigned short indices, MatrixMapperClass *projection = nullptr)
 {
 	static_assert(sizeof(SHADOW_DECAL_VERTEX) == sizeof(VertexFormatXYZDUV1));
 	static_assert(offsetof(SHADOW_DECAL_VERTEX, diffuse) == offsetof(VertexFormatXYZDUV1, diffuse));
@@ -745,7 +746,10 @@ static void DrawGroundDecalBatch(TextureClass *texture, ShadowType type, unsigne
 	Renderer::Set_Shader(*shader);
 	Renderer::Set_Texture(0, texture);
 	Renderer::Set_Texture(1, nullptr);
-	Renderer::Set_Passthrough_Coordinates(0, 0);
+	if (projection)
+		projection->Apply(0);
+	else
+		Renderer::Set_Passthrough_Coordinates(0, 0);
 	Renderer::Set_Vertex_Buffer(vertexAccess);
 	Renderer::Set_Index_Buffer(indexAccess, 0);
 
@@ -758,6 +762,84 @@ static void DrawGroundDecalBatch(TextureClass *texture, ShadowType type, unsigne
 	}
 	Renderer::Set_Color_Write_Mask(channels);
 	Renderer::Set_Texture(0, nullptr);
+	if (projection)
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+}
+
+static void WriteShadowTerrainCellIndices(UnsignedShort *indices, Int first, Int verticesPerRow, Bool flipped)
+{
+	const Int nextRow = first + verticesPerRow;
+	if (flipped)
+	{
+		indices[0] = first + 1;
+		indices[1] = nextRow;
+		indices[2] = first;
+		indices[3] = first + 1;
+		indices[4] = nextRow + 1;
+		indices[5] = nextRow;
+	}
+	else
+	{
+		indices[0] = first;
+		indices[1] = nextRow + 1;
+		indices[2] = nextRow;
+		indices[3] = first;
+		indices[4] = first + 1;
+		indices[5] = nextRow + 1;
+	}
+}
+
+Int W3DProjectedShadowManager::renderNativeProjectedTerrainShadow(W3DProjectedShadow &shadow)
+{
+	auto *map = TheTerrainRenderObject->getMap();
+	if (!map || m_drawStartX >= m_drawEdgeX || m_drawStartY >= m_drawEdgeY)
+		return 0;
+
+	const auto &bounds = shadow.m_nativeProjectionBounds;
+	const auto low = bounds.Center - bounds.Extent;
+	const auto high = bounds.Center + bounds.Extent;
+	const Int border = map->getBorderSizeInline();
+	const auto cell = [border](float world, Int first, Int last)
+	{
+		return std::clamp(world / MAP_XY_FACTOR + border, static_cast<float>(first), static_cast<float>(last));
+	};
+	const Int firstX = static_cast<Int>(std::floor(cell(low.X, m_drawStartX, m_drawEdgeX)));
+	const Int firstY = static_cast<Int>(std::floor(cell(low.Y, m_drawStartY, m_drawEdgeY)));
+	const Int lastX = static_cast<Int>(std::ceil(cell(high.X, m_drawStartX, m_drawEdgeX)));
+	const Int lastY = static_cast<Int>(std::ceil(cell(high.Y, m_drawStartY, m_drawEdgeY)));
+
+	// Split large patches so each draw fits the existing 16-bit streams.
+	constexpr Int tileSize = 64;
+	for (Int startY = firstY; startY < lastY; startY += tileSize)
+	{
+		const Int endY = std::min(startY + tileSize, lastY);
+		for (Int startX = firstX; startX < lastX; startX += tileSize)
+		{
+			const Int endX = std::min(startX + tileSize, lastX);
+			const Int stride = endX - startX + 1;
+			auto *vertex = decalStageVertices.data();
+			auto *indices = decalStageIndices.data();
+			for (Int y = startY; y <= endY; ++y)
+			{
+				for (Int x = startX; x <= endX; ++x)
+				{
+					*vertex++ = { (x - border) * MAP_XY_FACTOR, (y - border) * MAP_XY_FACTOR,
+						map->getHeight(x, y) * MAP_HEIGHT_SCALE, 0xffffffffu, 0.0f, 0.0f };
+					if (x < endX && y < endY)
+					{
+						WriteShadowTerrainCellIndices(indices, (y - startY) * stride + x - startX,
+							stride, map->getFlipState(x, y));
+						indices += 6;
+					}
+				}
+			}
+			DrawGroundDecalBatch(shadow.m_shadowProjector->Peek_Texture(), SHADOW_DECAL,
+				static_cast<unsigned short>(vertex - decalStageVertices.data()),
+				static_cast<unsigned short>(indices - decalStageIndices.data()),
+				shadow.m_shadowProjector->Peek_Mapper());
+		}
+	}
+	return firstX < lastX && firstY < lastY;
 }
 
 void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowType type)
@@ -1227,22 +1309,8 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow)
 				for (i=rowStart,k=startX; k<endX; i++,k++)
 				{
 					///@todo: fix the winding order in heightmap to be in strip order like above!
-					if (hmap->getFlipState(k,j))
-					{	pvIndices[0]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[1]=i+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[2]=i+nShadowDecalVertsInBatch;
-						pvIndices[3]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[4]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[5]=i+vertsPerRow+nShadowDecalVertsInBatch;
-					}
-					else
-					{	pvIndices[0]=i+nShadowDecalVertsInBatch;
-						pvIndices[1]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[2]=i+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[3]=i+nShadowDecalVertsInBatch;
-						pvIndices[4]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[5]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-					}
+					WriteShadowTerrainCellIndices(pvIndices, i + nShadowDecalVertsInBatch,
+						vertsPerRow, hmap->getFlipState(k, j));
 					pvIndices += 6;
 				}
 			}
@@ -1435,9 +1503,9 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 				if (shadow->m_type & SHADOW_DECAL)
 				{
 					if (lastShadowDecalTexture == nullptr)
-						lastShadowDecalTexture=m_shadowList->m_shadowTexture[0];
+						lastShadowDecalTexture=shadow->m_shadowTexture[0];
 					if (lastShadowType == SHADOW_NONE)
-						lastShadowType = m_shadowList->m_type;
+						lastShadowType = shadow->m_type;
 
 					if (shadow->m_shadowTexture[0] != lastShadowDecalTexture ||
 						shadow->m_type != lastShadowType)
@@ -1451,6 +1519,18 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 						//queueSimpleDecal(shadow);
 						queueDecal(shadow);	//only draw shadow if casting object is visible
 						projectionCount++;
+					}
+					continue;
+				}
+
+				if (!Renderer::Supports_Legacy_Shader_Programs())
+				{
+					if (shadow->m_nativeProjectionReady &&
+						CollisionMath::Overlap_Test(*shadowCameraFrustum, shadow->m_nativeProjectionBounds) != CollisionMath::OUTSIDE)
+					{
+						flushDecals(lastShadowDecalTexture, lastShadowType);
+						shadow->updateProjectionParameters(rinfo.Camera.Get_Transform());
+						projectionCount += renderNativeProjectedTerrainShadow(*shadow);
 					}
 					continue;
 				}
@@ -1826,11 +1906,6 @@ W3DProjectedShadow* W3DProjectedShadowManager::addShadow(RenderObjClass *robj, S
 		if (!m_dynamicRenderTarget)
 			return nullptr;
 	}
-	else if (!shadowInfo || shadowInfo->m_type != SHADOW_DECAL)
-	{
-		// Model-generated shadows still require a translated render-to-texture pass.
-		return nullptr;
-	}
 
 
 	if (shadowInfo)
@@ -2203,6 +2278,7 @@ W3DProjectedShadow::W3DProjectedShadow()
 W3DProjectedShadow::~W3DProjectedShadow()
 {
 	REF_PTR_RELEASE(m_shadowProjector);
+	REF_PTR_RELEASE(m_instanceProjectionMask);
 	for (Int i=0; i<MAX_SHADOW_LIGHTS; i++)
 		REF_PTR_RELEASE(m_shadowTexture[i]);
 }
@@ -2318,6 +2394,13 @@ void W3DProjectedShadow::updateProjectionParameters(const Matrix3D &cameraXform)
 
 void W3DProjectedShadow::update()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs() && m_type == SHADOW_PROJECTION)
+	{
+		if (m_isEnabled && !m_isInvisibleEnabled)
+			updateNativeProjection(TheW3DShadowManager->getLightPosWorld(0));
+		return;
+	}
+
 	if (m_shadowTexture[0]->getLightPosHistory() != TheW3DShadowManager->getLightPosWorld(0))
 	{
 		//light has moved since last time this shadow was calculated. Need update
@@ -2343,6 +2426,9 @@ void W3DProjectedShadow::update()
 
 Int W3DShadowTexture::init(RenderObjClass *robj)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return TRUE; // Allocate the target once the caster has a world transform.
+
 	///@todo: implement this function
 	SurfaceClass::SurfaceDescription surface_desc;
 
@@ -2355,9 +2441,8 @@ Int W3DShadowTexture::init(RenderObjClass *robj)
 	return TRUE;
 }
 
-void W3DShadowTexture::updateBounds(Vector3 &lightPos, RenderObjClass *robj)
+static void CalculateProjectedShadowBounds(const Vector3 &lightPos, RenderObjClass *robj, AABoxClass &box)
 {
-		AABoxClass	&box=m_areaEffectBox;	///@todo: fix for multiple lights
 		Vector3			objPos;
 		Vector3 Corners[8];
 		Vector3 lightRay;
@@ -2418,10 +2503,89 @@ void W3DShadowTexture::updateBounds(Vector3 &lightPos, RenderObjClass *robj)
 			vectorScaleMax=vectorScaleTemp;	//keep track of maximum required extrusion length.
 
 		box.Init(Corners, 8);	//generate a new bounding box to fit the shadow projection
+}
+
+void W3DShadowTexture::updateBounds(Vector3 &lightPos, RenderObjClass *robj)
+{
+		CalculateProjectedShadowBounds(lightPos, robj, m_areaEffectBox);
+		const auto &objPos = robj->Get_Position();
+		auto &box = m_areaEffectBox;
 		m_areaEffectSphere.Init(box.Center,box.Extent.Length());
 
 		m_areaEffectSphere.Center -= objPos;	//translate sphere to object space.
 		box.Translate(-objPos);	//translate box to object space.
+}
+
+void W3DProjectedShadow::updateNativeProjection(Vector3 &lightPos)
+{
+	auto &cached = *m_shadowTexture[0];
+	const auto &transform = m_robj->Get_Transform();
+	const auto position = transform.Get_Translation();
+	const Matrix3x3 orientation(transform);
+	// Share the project's default model mask among equally oriented instances.
+	// A rotated caster needs its own silhouette from the fixed world light.
+	const bool shared = !cached.getTexture() || orientation == cached.getObjectOrientationHistory();
+	auto *target = shared ? cached.getTexture() : m_instanceProjectionMask;
+	const bool needsMask = !target || (shared ? cached.getLightPosHistory() != lightPos :
+		!(orientation == m_instanceMaskOrientation) || m_instanceMaskLight != lightPos);
+	if (!needsMask && m_nativeProjectionReady && transform == m_nativeProjectionTransform &&
+		lightPos == m_nativeProjectionLight)
+		return;
+
+	m_nativeProjectionReady = false;
+	if (position == Vector3(0, 0, 0) || lightPos == position)
+		return;
+
+	Vector3 toLight = lightPos - position;
+	toLight.Normalize();
+	const auto projectorPosition = position + toLight * 2000.0f;
+	if (!m_shadowProjector->Compute_Perspective_Projection(m_robj, projectorPosition))
+		return;
+
+	CalculateProjectedShadowBounds(projectorPosition, m_robj, m_nativeProjectionBounds);
+	const auto &box = m_nativeProjectionBounds;
+	if (!std::isfinite(box.Center.X) || !std::isfinite(box.Center.Y) || !std::isfinite(box.Center.Z) ||
+		!std::isfinite(box.Extent.X) || !std::isfinite(box.Extent.Y) || !std::isfinite(box.Extent.Z))
+		return;
+
+	if (needsMask && !m_robj->Is_Not_Hidden_At_All())
+		return;
+	if (!target)
+	{
+		target = Renderer::Create_Render_Target_Texture(DEFAULT_RENDER_TARGET_WIDTH,
+			DEFAULT_RENDER_TARGET_HEIGHT, WW3D_FORMAT_A8R8G8B8);
+		if (!target)
+			return;
+		target->Get_Filter().Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
+		if (shared)
+		{
+			cached.setTexture(target);
+			cached.setObjectOrientationHistory(orientation);
+		}
+		else
+			m_instanceProjectionMask = target;
+	}
+	if (m_shadowProjector->Peek_Render_Target() != target)
+	{
+		m_shadowProjector->Set_Texture_Size(target->Get_Width());
+		m_shadowProjector->Set_Render_Target(target);
+	}
+	if (needsMask)
+	{
+		if (!m_shadowProjector->Compute_Texture(m_robj, TheW3DProjectedShadowManager->getRenderContext()))
+			return;
+		if (shared)
+			cached.setLightPosHistory(lightPos);
+		else
+		{
+			m_instanceMaskOrientation = orientation;
+			m_instanceMaskLight = lightPos;
+		}
+	}
+
+	m_nativeProjectionTransform = transform;
+	m_nativeProjectionLight = lightPos;
+	m_nativeProjectionReady = true;
 }
 
 W3DShadowTextureManager::W3DShadowTextureManager()
