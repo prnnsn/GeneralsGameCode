@@ -46,6 +46,7 @@
 #include "W3DDevice/GameClient/W3DVolumetricShadow.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
+#include "WW3D2/Renderer.h"
 #include "WW3D2/statistics.h"
 #include "Common/Debug.h"
 #include "Common/PerfTimer.h"
@@ -112,6 +113,9 @@ W3DShadowManager::W3DShadowManager()
 	lightRay.Normalize();
 
 	LightPosWorld[0]=lightRay*SUN_DISTANCE_FROM_GROUND;
+
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 
 	TheW3DVolumetricShadowManager = NEW W3DVolumetricShadowManager;
 	TheProjectedShadowManager = TheW3DProjectedShadowManager = NEW W3DProjectedShadowManager;

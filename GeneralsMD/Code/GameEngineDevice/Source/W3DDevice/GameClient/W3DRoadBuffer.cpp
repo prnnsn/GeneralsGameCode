@@ -3124,6 +3124,8 @@ void W3DRoadBuffer::allocateRoadBuffers()
 	m_curNumRoadIndices=0;
 	m_roads = MSGNEW("RoadBuffer") RoadSegment[m_maxRoadSegments];
 	m_roadTypes = MSGNEW("RoadBuffer") RoadType[m_maxRoadTypes];
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 
 	// load roads from INI
 	TerrainRoadType *road;
@@ -3273,6 +3275,8 @@ void W3DRoadBuffer::updateCenter()
 void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, TextureClass *noiseTexture, Bool wireframe,
 															Int minX, Int maxX, Int minY, Int maxY, RefRenderObjListIterator *pDynamicLightsIterator)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	IRegion2D bounds;
 	bounds.lo.x = minX*MAP_XY_FACTOR;
 	bounds.hi.x = maxX*MAP_XY_FACTOR;

@@ -46,6 +46,7 @@
 #include "WWMath/matrix4.h"
 #include "dx8wrapper.h"
 #include "Renderer.h"
+#include "RenderBuffer.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
 #include "rinfo.h"
@@ -95,7 +96,7 @@ VectorClass<Vector2>			VertexUV;		// vertex texture coords
 #define MAX_QUAD_POINTS		MAX_VB_SIZE/4
 #define MAX_QUAD_IB_SIZE	6*MAX_QUAD_POINTS
 
-DX8IndexBufferClass			*Tris, *Quads;						// Index buffers.
+IndexBufferClass			*Tris, *Quads;						// Index buffers.
 SortingIndexBufferClass		*SortingTris, *SortingQuads;	// Sorting index buffers.
 
 PointGroupClass::PointGroupClass() :
@@ -1139,24 +1140,28 @@ void PointGroupClass::_Init()
 	}
 
 	// Create the IBs
-	Tris=NEW_REF(DX8IndexBufferClass,(MAX_TRI_IB_SIZE));
-	Quads=NEW_REF(DX8IndexBufferClass,(MAX_QUAD_IB_SIZE));
+	const RenderBuffers::BufferDesc triangleIndices = {RenderBuffers::Role::Index, RenderBuffers::Storage::Gpu,
+		RenderBuffers::Update::Rewritable, RenderBuffers::Recreation::Regenerate,
+		MAX_TRI_IB_SIZE, sizeof(unsigned short), RenderBuffers::IndexFormat::UInt16, {}};
+	auto quadIndices = triangleIndices;
+	quadIndices.element_count = MAX_QUAD_IB_SIZE;
+	Tris = Renderer::Create_Rewritable_Index_Buffer(triangleIndices);
+	Quads = Renderer::Create_Rewritable_Index_Buffer(quadIndices);
 	SortingTris=NEW_REF(SortingIndexBufferClass,(MAX_TRI_IB_SIZE));
 	SortingQuads=NEW_REF(SortingIndexBufferClass,(MAX_QUAD_IB_SIZE));
 
 	// Fill up the IBs
 	{
-		DX8IndexBufferClass::WriteLockClass locktris(Tris);
-		unsigned short *ib=locktris.Get_Index_Array();
-		for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
+		Renderer::BufferWrite locktris(Tris, 0, MAX_TRI_IB_SIZE);
+		if (auto *ib = static_cast<unsigned short *>(locktris.Data()))
+			for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
 	}
 
 	{
 		unsigned short vert=0;
-		DX8IndexBufferClass::WriteLockClass lockquads(Quads);
-		unsigned short *ib=lockquads.Get_Index_Array();
-		vert=0;
-		for (i=0; i<MAX_QUAD_IB_SIZE; i+=6)
+		Renderer::BufferWrite lockquads(Quads, 0, MAX_QUAD_IB_SIZE);
+		auto *ib = static_cast<unsigned short *>(lockquads.Data());
+		for (i=0; ib && i<MAX_QUAD_IB_SIZE; i+=6)
 		{
 /// @todo lorenzen sez: pointer arithmetic like "++ib=vert+1"
 

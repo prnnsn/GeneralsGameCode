@@ -40,9 +40,12 @@
 #include "WWMath/vector2i.h"
 #include "colorspace.h"
 #include "WWLib/bound.h"
+#include "Renderer.h"
 #include <algorithm>
 #include <d3dx8.h>
+#include <limits>
 #include <utility>
+#include <vector>
 
 void Convert_Pixel(Vector3 &rgb, const SurfaceClass::SurfaceDescription &sd, const unsigned char * pixel)
 {
@@ -155,7 +158,53 @@ SurfaceClass::SurfaceClass(unsigned width, unsigned height, WW3DFormat format):
 {
 	WWASSERT(width);
 	WWASSERT(height);
-	D3DSurface = DX8Wrapper::_Create_DX8_Surface(width, height, format);
+	Renderer::Allocate_Offscreen_Surface(*this, width, height, format);
+}
+
+namespace
+{
+class CPUSurfaceStorage final : public SurfaceClass::Storage
+{
+public:
+	CPUSurfaceStorage(unsigned width, unsigned height, unsigned bytesPerPixel)
+		: width(width), height(height), bytesPerPixel(bytesPerPixel),
+		  stride(width * bytesPerPixel), pixels(std::size_t(stride) * height) {}
+
+	void *Lock(int &pitch, const Vector2i *min, const Vector2i *max, bool) override
+	{
+		if (locked || (min == nullptr) != (max == nullptr))
+			return nullptr;
+		std::size_t offset = 0;
+		if (min)
+		{
+			if (min->I < 0 || min->J < 0 || max->I <= min->I || max->J <= min->J ||
+				static_cast<unsigned>(max->I) > width || static_cast<unsigned>(max->J) > height)
+				return nullptr;
+			offset = std::size_t(min->J) * stride + std::size_t(min->I) * bytesPerPixel;
+		}
+		locked = true;
+		pitch = static_cast<int>(stride);
+		return pixels.data() + offset;
+	}
+
+	bool Unlock() override { return std::exchange(locked, false); }
+
+private:
+	const unsigned width, height, bytesPerPixel, stride;
+	std::vector<unsigned char> pixels;
+	bool locked = false;
+};
+}
+
+bool SurfaceClass::Allocate_CPU_Surface(unsigned width, unsigned height, WW3DFormat format)
+{
+	const unsigned bytesPerPixel = ::Get_Bytes_Per_Pixel(format);
+	if (!width || !height || !bytesPerPixel || width > INT_MAX / bytesPerPixel || height > INT_MAX ||
+		height > (std::numeric_limits<std::size_t>::max)() / (width * bytesPerPixel))
+		return false;
+	storage = std::make_unique<CPUSurfaceStorage>(width, height, bytesPerPixel);
+	storageDesc = {format, width, height};
+	return true;
 }
 
 SurfaceClass::SurfaceClass(const char *filename):

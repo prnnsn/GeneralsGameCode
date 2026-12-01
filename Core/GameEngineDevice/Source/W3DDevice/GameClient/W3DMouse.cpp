@@ -30,6 +30,7 @@
 
 #include "Common/GameMemory.h"
 #include "WW3D2/dx8wrapper.h"
+#include "WW3D2/Renderer.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/hanim.h"
 #include "WW3D2/camera.h"
@@ -334,6 +335,8 @@ void W3DMouse::init()
 
 	//check if system already initialized and texture assets loaded.
 	Win32Mouse::init();
+	if (m_currentRedrawMode == RM_DX8 && !Renderer::Supports_Legacy_Shader_Programs())
+		m_currentRedrawMode = RM_WINDOWS;
 	setCursor(ARROW);	//set default starting cursor image
 
 	WWASSERT(!thread.Is_Running());
@@ -596,6 +599,8 @@ void W3DMouse::draw()
 
 void W3DMouse::setRedrawMode(RedrawMode mode)
 {
+	if (mode == RM_DX8 && !Renderer::Supports_Legacy_Shader_Programs())
+		mode = RM_WINDOWS;
 	MouseCursor cursor = getMouseCursor();
 
 	//Turn off the previous cursor mode

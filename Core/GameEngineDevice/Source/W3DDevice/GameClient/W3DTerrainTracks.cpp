@@ -596,6 +596,8 @@ TerrainTracksRenderObjClassSystem::~TerrainTracksRenderObjClassSystem()
 //=============================================================================
 void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	Int i;
 	const Int numModules=TheGlobalData->m_maxTerrainTracks;
 
@@ -800,6 +802,10 @@ void TerrainTracksRenderObjClassSystem::update()
 //=============================================================================
 void TerrainTracksRenderObjClassSystem::flush()
 {
+	if (!m_vertexBuffer || !m_indexBuffer) {
+		m_edgesToFlush = 0;
+		return;
+	}
 /** @todo: Optimize system by drawing tracks as triangle strips and use dynamic vertex buffer access.
 May also try rendering all tracks with one call to W3D/D3D by grouping them by texture.
 Try improving the fit to vertical surfaces like cliffs.

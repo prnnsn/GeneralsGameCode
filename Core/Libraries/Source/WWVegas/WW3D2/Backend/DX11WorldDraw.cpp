@@ -89,8 +89,11 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
     stages.alphaTest = world.alphaEnabled ? world.alphaCompare : DX11FixedFunction::AlphaTest::Disabled;
     auto constants = world.constants;
     constants.fog.mode = world.fogEnabled ? world.shaderFog : DX11FixedFunction::FogMode::Disabled;
-    return worldPass->Submit(*ImmediateContext(), geometry, world.layout, kind, offsets, topology, primitives,
-                             minVertex, vertexCount, constants, stages);
+    const HRESULT submitted = worldPass->Submit(*ImmediateContext(), geometry, world.layout, kind, offsets, topology,
+                                                primitives, minVertex, vertexCount, constants, stages);
+    if (submitted == S_OK && stages.primary != DX11FixedFunction::PrimaryColor::Diffuse && active.color.Get() == BackBuffer())
+        drawnTextures.world = true;
+    return submitted;
 }
 
 namespace DX11Draw

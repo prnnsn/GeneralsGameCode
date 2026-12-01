@@ -317,3 +317,69 @@ void Renderer::Set_Untracked_Passthrough_Coordinates(unsigned stage, unsigned in
 {
     Set_Passthrough_Coordinates(stage, index);
 }
+
+void Renderer::Invalidate_Cached_Render_States()
+{
+    auto &device = RendererDevice();
+    if (!device.IsRenderThread() || FAILED(device.DeviceStatus()))
+        return;
+    for (unsigned stage = 0; stage < TextureStageCount; ++stage)
+        ReportRendererResult(device.StateCache().SetTexture(stage, nullptr), "invalidate DX11 texture stage");
+    Clear_Pending_Mesh_Deletes();
+}
+
+void Renderer::Set_Mesh_Camera(CameraClass &)
+{
+    // WW3D applies the camera matrices before submitting the scene.
+}
+
+void Renderer::Flush_Meshes()
+{
+    // The DX11 indexed path submits immediately and owns no deferred mesh list.
+}
+
+void Renderer::Clear_Pending_Mesh_Deletes()
+{
+    auto &world = RendererDevice().World();
+    Set_Vertex_Buffer(nullptr);
+    Set_Index_Buffer(nullptr, 0);
+    world.pendingVertices = nullptr;
+    world.pendingIndices = nullptr;
+}
+
+void Renderer::Invalidate_Mesh_Cache()
+{
+    Clear_Pending_Mesh_Deletes();
+}
+
+// The standalone DX8 fixed-function and smudge paths are gated at their entry
+// points. The DX11 draw path takes the shader descriptor through Set_Shader.
+void Renderer::Set_Color_Operation(unsigned, TextureOperation, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 color-stage operation");
+}
+
+void Renderer::Set_Alpha_Operation(unsigned, TextureOperation, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 alpha-stage operation");
+}
+
+void Renderer::Set_Color_Argument1(unsigned, TextureArgument, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 color-stage argument");
+}
+
+void Renderer::Set_Color_Argument2(unsigned, TextureArgument, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 color-stage argument");
+}
+
+void Renderer::Set_Alpha_Argument1(unsigned, TextureArgument, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 alpha-stage argument");
+}
+
+void Renderer::Set_Alpha_Argument2(unsigned, TextureArgument, TextureStageWrite)
+{
+    ReportRendererResult(E_NOTIMPL, "set legacy DX11 alpha-stage argument");
+}

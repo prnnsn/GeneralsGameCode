@@ -531,6 +531,11 @@ static bool Try_Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
     return SUCCEEDED(result);
 }
 
+void Renderer::Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format)
+{
+    surface.D3DSurface = DX8Wrapper::_Create_DX8_Surface(width, height, format);
+}
+
 void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
 {
     Try_Copy_Surface(source, destination);

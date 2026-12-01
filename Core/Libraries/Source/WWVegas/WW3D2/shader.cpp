@@ -319,6 +319,12 @@ void ShaderClass::Report_Unable_To_Fog (const char *source)
 
 void ShaderClass::Apply()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		Renderer::Set_Shader(*this);
+		return;
+	}
+
 	unsigned long diff;
 
 	unsigned int TextureOpCaps=DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().TextureOpCaps;

@@ -212,6 +212,7 @@ public:
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
     // One reference to the current back buffer. Release it before a device reset.
     static SurfaceClass * Get_Back_Buffer_Surface();
+    static void Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format);
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
     // Copies the current back buffer to CPU memory on the render thread.

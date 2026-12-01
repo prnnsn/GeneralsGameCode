@@ -647,6 +647,8 @@ WaterTracksRenderSystem::~WaterTracksRenderSystem()
 //=============================================================================
 void WaterTracksRenderSystem::ReAcquireResources()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	Int i,j,k;
 //	const Int numModules=16;	///@todo: Get a value out of gdf
 
@@ -864,6 +866,8 @@ void setFPMode();
 //=============================================================================
 void WaterTracksRenderSystem::flush(RenderInfoClass & rinfo)
 {
+	if (!m_vertexBuffer || !m_indexBuffer)
+		return;
 /** @todo: Optimize system by drawing tracks as triangle strips and use dynamic vertex buffer access.
 May also try rendering all tracks with one call to W3D/D3D by grouping them by texture.
 Try improving the fit to vertical surfaces like cliffs.

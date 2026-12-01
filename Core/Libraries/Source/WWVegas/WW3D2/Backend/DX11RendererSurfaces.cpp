@@ -8,6 +8,12 @@
 
 #include <climits>
 
+void Renderer::Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format)
+{
+    DX11Backend::ReportRendererResult(surface.Allocate_CPU_Surface(width, height, format) ? S_OK : E_INVALIDARG,
+                                      "allocate DX11 offscreen surface");
+}
+
 SurfaceClass *Renderer::Get_Back_Buffer_Surface()
 {
     const auto &device = DX11Backend::RendererDevice();

@@ -850,6 +850,8 @@ void WaterRenderObjClass::ReleaseResources()
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::ReAcquireResources()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	HRESULT hr;
 
 	m_indexBuffer=NEW_REF(DX8IndexBufferClass,(6));
@@ -1432,6 +1434,8 @@ void WaterRenderObjClass::loadSetting( Setting *setting, TimeOfDay timeOfDay )
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	if (m_waterType == WATER_TYPE_2_PVSHADER && getClippedWaterPlane(cam, nullptr) &&
 		TheTerrainRenderObject && TheTerrainRenderObject->getMap())
 		renderMirror(cam);	//generate texture containing reflected scene
@@ -1465,6 +1469,8 @@ static Matrix3D reflectCameraTransform(const Matrix3D& transform, Real waterLeve
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::renderMirror(CameraClass *cam)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 #ifdef EXTENDED_STATS
 	if (DX8Wrapper::stats.m_disableWater) {
 		return;
@@ -1530,6 +1536,8 @@ void WaterRenderObjClass::renderMirror(CameraClass *cam)
 //DECLARE_PERF_TIMER(Water)
 void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	//USE_PERF_TIMER(Water)
 	if (TheTerrainRenderObject && !TheTerrainRenderObject->getMap())
 		return;	//no map has been loaded yet.

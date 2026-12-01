@@ -73,6 +73,7 @@ struct WorldDrawState
 class Device
 {
 public:
+    struct DrawnTextures { bool ui = false; bool world = false; };
     Device();
     ~Device();
     Device(const Device &) = delete;
@@ -94,6 +95,7 @@ public:
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);
     HRESULT Present(UINT syncInterval);
     HRESULT ReadBackBuffer(RenderReadback::Image &image) const;
+    DrawnTextures TakeDrawnTextures() { const auto frame = drawnTextures; drawnTextures = {}; return frame; }
 
     D3D_FEATURE_LEVEL FeatureLevel() const { return gpu.feature_level; }
     bool DebugLayerUnavailable() const { return gpu.debug_layer_unavailable; }
@@ -121,6 +123,7 @@ private:
     mutable RenderTextures::Texture2DDesc missingDesc = {};
     std::unique_ptr<DX11States::Cache> stateCache;
     mutable std::unique_ptr<DX11Draw::Render2DPass> pass2D;
+    mutable DrawnTextures drawnTextures;
     WorldDrawState world;
     std::unique_ptr<DX11Draw::WorldPass> worldPass;
 };

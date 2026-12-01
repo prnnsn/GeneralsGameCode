@@ -158,6 +158,7 @@ class SurfaceClass : public RefCountClass
 		LockedSurfacePtr Lock_Region(int *pitch, const Vector2i *min, const Vector2i *max, bool readOnly);
 		bool Copy_Storage_Region(unsigned dstx, unsigned dsty, unsigned srcx, unsigned srcy,
 			unsigned width, unsigned height, SurfaceClass &source);
+		bool Allocate_CPU_Surface(unsigned width, unsigned height, WW3DFormat format);
 		std::unique_ptr<Storage> storage;
 		SurfaceDescription storageDesc = {};
 

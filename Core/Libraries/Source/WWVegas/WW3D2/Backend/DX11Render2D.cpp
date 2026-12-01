@@ -232,5 +232,10 @@ HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const Render
     }
 
     const auto cull = ShaderClass::Is_Backface_Culling_Inverted() ? Renderer::Cull::CounterClockwise : Renderer::Cull::Clockwise;
-    return pass2D->Submit(*ImmediateContext(), batch, shader, texture, sampler, cull, grayscale && texture);
+    const HRESULT result = pass2D->Submit(*ImmediateContext(), batch, shader, texture, sampler, cull, grayscale && texture);
+    if (result == S_OK && texture && (shader.Uses_Texture() || grayscale) &&
+        texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) &&
+        ActiveTargets().color.Get() == BackBuffer())
+        drawnTextures.ui = true;
+    return result;
 }

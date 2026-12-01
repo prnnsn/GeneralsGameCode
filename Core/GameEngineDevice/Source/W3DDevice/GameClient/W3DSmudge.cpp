@@ -81,6 +81,8 @@ static_assert(SMUDGE_DRAW_SIZE * 5 < 0x10000, "Vertex index exceeds 16-bit limit
 void W3DSmudgeManager::ReAcquireResources()
 {
 	ReleaseResources();
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 
 	SurfaceClass *surface=Renderer::Get_Back_Buffer_Surface();
 	if (!surface)

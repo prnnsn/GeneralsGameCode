@@ -70,6 +70,7 @@
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/scene.h"
+#include "WW3D2/Renderer.h"
 
 
 //-----------------------------------------------------------------------------
@@ -772,7 +773,7 @@ void W3DBridgeBuffer::freeBridgeBuffers()
 //=============================================================================
 void W3DBridgeBuffer::allocateBridgeBuffers()
 {
-	if (TheGlobalData->m_headless)
+	if (TheGlobalData->m_headless || !Renderer::Supports_Legacy_Shader_Programs())
 		return;
 	m_vertexBridge=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_BRIDGE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
 	m_indexBridge=NEW_REF(DX8IndexBufferClass,(MAX_BRIDGE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));

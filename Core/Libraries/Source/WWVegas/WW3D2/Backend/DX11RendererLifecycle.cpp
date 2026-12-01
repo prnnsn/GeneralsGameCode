@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/boxrobj.h"
+#include "WW3D2/pointgr.h"
 #include "WW3D2/rddesc.h"
+#include "WW3D2/shattersystem.h"
+#include "WW3D2/textureloader.h"
+#include "WW3D2/vertmaterial.h"
+#include "WW3D2/ww3d.h"
 #include "WWMath/vector3.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace
@@ -20,6 +27,8 @@ struct RendererState
     int adapter = -1;
     int interval = 0;
     HRESULT lastResult = E_UNEXPECTED;
+    bool reportedUI = false;
+    bool reportedWorldAndUI = false;
     RenderDeviceDescClass descriptions[deviceCount];
 };
 
@@ -102,12 +111,21 @@ bool Renderer::Init(void *window, bool lite)
 
 void Renderer::Shutdown()
 {
+    if (state.adapter >= 0)
+    {
+        TextureLoader::Deinit();
+        ShatterSystem::Shutdown();
+        PointGroupClass::_Shutdown();
+        VertexMaterialClass::Shutdown();
+        BoxRenderObjClass::Shutdown();
+    }
     state.device.Shutdown();
     state.window = nullptr;
     state.thread = 0;
     state.adapter = -1;
     state.interval = 0;
     state.lastResult = E_UNEXPECTED;
+    state.reportedUI = state.reportedWorldAndUI = false;
     for (auto &description : state.descriptions)
         description = {};
 }
@@ -176,7 +194,8 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
     if (changeWindow && !Report(ResizeClientWindow(state.window, width, height, oldRect), "resize DX11 client window"))
         return false;
 
-    const auto result = state.device.NativeDevice() ? state.device.Resize(width, height) :
+    const bool firstSelection = state.adapter < 0;
+    const auto result = !firstSelection ? state.device.Resize(width, height) :
         state.device.Initialize(state.window, width, height, adapter == 1);
     if (FAILED(result.code))
     {
@@ -186,6 +205,14 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
         return Report(result.code, result.failedOperation);
     }
     state.adapter = adapter;
+    if (firstSelection)
+    {
+        BoxRenderObjClass::Init();
+        VertexMaterialClass::Init();
+        PointGroupClass::_Init();
+        ShatterSystem::Init();
+        TextureLoader::Init();
+    }
     return Report(result.code, nullptr);
 }
 
@@ -248,7 +275,23 @@ void Renderer::Clear(bool clearColor, bool clearDepthStencil, const Vector3 &col
 
 void Renderer::Flip_To_Primary()
 {
-    Report(state.device.Present(static_cast<UINT>(state.interval)), "present DX11 frame");
+    const auto frame = state.device.TakeDrawnTextures();
+    const bool firstUI = frame.ui && !state.reportedUI;
+    const bool firstWorldAndUI = frame.world && frame.ui && !state.reportedWorldAndUI;
+    const char *capture = firstWorldAndUI ? std::getenv("RTS_DX11_CAPTURE_WORLD") :
+        firstUI ? std::getenv("RTS_DX11_CAPTURE_UI") : nullptr;
+    if (capture && *capture)
+        WW3D::Make_Screen_Shot(capture, 1.0f, WW3D::BMP);
+
+    const HRESULT result = state.device.Present(static_cast<UINT>(state.interval));
+    Report(result, "present DX11 frame");
+    if (result == S_OK && (firstUI || firstWorldAndUI))
+    {
+        std::fprintf(stderr, "DX11 Renderer: presented at %ux%u (textured UI=%d, textured world=%d)\n",
+                     state.device.Width(), state.device.Height(), frame.ui, frame.world);
+        state.reportedUI = true;
+        state.reportedWorldAndUI |= firstWorldAndUI;
+    }
 }
 
 void Renderer::End_Scene(bool flipFrame)

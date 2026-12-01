@@ -188,7 +188,7 @@ void Renderer::Set_Index_Buffer(const IndexBufferClass *buffer, unsigned short i
     world.indexCount = buffer->Get_Index_Count();
 }
 
-void Renderer::Set_Index_Buffer_Index_Offset(unsigned offset) { RendererDevice().World().indexOffset = offset; }
+void Renderer::Set_Index_Buffer_Index_Offset(unsigned offset) { RendererDevice().World().indexBase = offset; }
 
 bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass &access, const void *source, unsigned stride)
 {

@@ -1150,6 +1150,8 @@ void W3DTreeBuffer::unitMoved(Object *unit)
 //=============================================================================
 void W3DTreeBuffer::allocateTreeBuffers()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return;
 	Int i;
 	for	(i=0; i<MAX_BUFFERS; i++) {
 	#ifdef USE_STATIC
@@ -1462,7 +1464,7 @@ DECLARE_PERF_TIMER(Tree_Render)
 void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pDynamicLightsIterator)
 {
 	USE_PERF_TIMER(Tree_Render)
-	if (!m_isTerrainPass) {
+	if (!m_isTerrainPass || !m_vertexTree[0]) {
 		return;
 	}
 
