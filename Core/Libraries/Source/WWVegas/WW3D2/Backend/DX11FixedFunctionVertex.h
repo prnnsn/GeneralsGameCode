@@ -127,6 +127,7 @@ struct WorldConstants
     TransformConstants transforms = {};
     FogConstants fog = {};
     TextureCoordinateConstants coordinates;
+    ScreenSpaceConstants screen;
     LightingConstants lights = {};
     TreeConstants trees = {};
 };
@@ -214,6 +215,10 @@ VertexOutput TransformVertex(float3 position, float4 diffuse, float2 uv, float2 
     result.fog = FogFactor(viewPosition.xyz);
     result.meshShroudUV = mul(meshShroudCoordinates, viewPosition);
     return result;
+}
+VertexOutput TransformPosition(float3 position : POSITION)
+{
+    return TransformVertex(position, float4(1, 1, 1, 1), float2(0, 0), float2(0, 0), float3(0, 0, 0), true);
 }
 VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
                                        float2 uv : TEXCOORD0, float2 detailUV : TEXCOORD1)

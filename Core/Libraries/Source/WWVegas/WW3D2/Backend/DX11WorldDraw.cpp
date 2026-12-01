@@ -34,18 +34,23 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
     if (!world.vertices || !world.indices || !RenderBuffers::ValidLayout(world.layout))
         return E_INVALIDARG;
 
-    bool diffuse = false, normal = false;
+    bool diffuse = false, normal = false, transformed = false;
     unsigned uvCount = 0;
     for (unsigned i = 0; i < world.layout.count; ++i)
     {
         const auto semantic = world.layout.attributes[i].semantic;
         diffuse |= semantic == Semantic::Diffuse;
         normal |= semantic == Semantic::Normal;
+        transformed |= semantic == Semantic::TransformedPosition;
         if (semantic == Semantic::TexCoord)
             ++uvCount;
     }
     WorldLayout kind;
-    if (diffuse && normal && uvCount == 1 && world.treeVertices)
+    if (transformed && diffuse && world.layout.count == 2)
+        kind = WorldLayout::ScreenColor;
+    else if (!transformed && world.layout.count == 1)
+        kind = WorldLayout::Position;
+    else if (diffuse && normal && uvCount == 1 && world.treeVertices)
         kind = WorldLayout::Tree;
     else if (diffuse && normal && uvCount == 2 && world.lighting)
         kind = WorldLayout::LitColorUV2;
@@ -92,6 +97,17 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         stages.shroud = DX11FixedFunction::MeshShroudMode::Disabled;
     stages.alphaTest = world.alphaEnabled ? world.alphaCompare : DX11FixedFunction::AlphaTest::Disabled;
     auto constants = world.constants;
+    if (kind == WorldLayout::ScreenColor)
+    {
+        UINT count = 1;
+        D3D11_VIEWPORT viewport{};
+        ImmediateContext()->RSGetViewports(&count, &viewport);
+        if (!count || viewport.Width <= 0 || viewport.Height <= 0 || viewport.MaxDepth <= viewport.MinDepth)
+            return E_UNEXPECTED;
+        constants.screen = {{viewport.TopLeftX, viewport.TopLeftY},
+                            {1.0f / viewport.Width, 1.0f / viewport.Height},
+                            viewport.MinDepth, 1.0f / (viewport.MaxDepth - viewport.MinDepth)};
+    }
     constants.fog.mode = world.fogEnabled ? world.shaderFog : DX11FixedFunction::FogMode::Disabled;
     const HRESULT submitted = worldPass->Submit(*ImmediateContext(), geometry, world.layout, kind, offsets, topology,
                                                 primitives, minVertex, vertexCount, constants, stages);

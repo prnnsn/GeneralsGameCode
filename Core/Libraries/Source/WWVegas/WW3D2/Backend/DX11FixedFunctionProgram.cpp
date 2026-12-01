@@ -111,7 +111,9 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
         {"TransformPositionDiffuseUV", DX11Input::CreatePositionDiffuseUV2Layout, false},
         {"TransformLitPositionUV", DX11Input::CreateLitPositionUVLayout, true},
         {"TransformLitPositionDiffuseUV", DX11Input::CreateLitPositionDiffuseUV2Layout, true},
-        {"TransformTree", DX11Input::CreateTreePositionDiffuseUVLayout, true}
+        {"TransformTree", DX11Input::CreateTreePositionDiffuseUVLayout, true},
+        {"TransformPosition", DX11Input::CreatePositionLayout, false},
+        {"TransformScreenDiffuse", DX11Input::CreateTransformedPositionDiffuseLayout, false}
     };
     const auto index = static_cast<unsigned>(kind);
     if (index >= sizeof(sources) / sizeof(sources[0]))
@@ -149,6 +151,8 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
         result = CreateConstants(device, sizeof(LightingConstants), next.lights);
     if (SUCCEEDED(result) && kind == WorldLayout::Tree)
         result = CreateConstants(device, sizeof(TreeConstants), next.trees);
+    if (SUCCEEDED(result) && kind == WorldLayout::ScreenColor)
+        result = CreateConstants(device, sizeof(ScreenSpaceConstants), next.screen);
     if (SUCCEEDED(result))
         *this = std::move(next);
     return result;
@@ -166,6 +170,13 @@ HRESULT WorldProgram::Bind(ID3D11DeviceContext &context, const WorldConstants &v
     context.UpdateSubresource(coordinates.Get(), 0, nullptr, &values.coordinates, 0, 0);
     if (lights)
         context.UpdateSubresource(lights.Get(), 0, nullptr, &values.lights, 0, 0);
+
+    if (screen)
+    {
+        context.UpdateSubresource(screen.Get(), 0, nullptr, &values.screen, 0, 0);
+        auto *screenBuffer = screen.Get();
+        context.VSSetConstantBuffers(4, 1, &screenBuffer);
+    }
 
     if (trees)
     {

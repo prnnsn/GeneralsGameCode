@@ -47,6 +47,7 @@
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/dx8fvf.h"
 #include "WW3D2/statistics.h"
 #include "Common/Debug.h"
 #include "Common/PerfTimer.h"
@@ -62,6 +63,39 @@ Vector3 LightPosWorld[ MAX_SHADOW_LIGHTS ] =
 
 	Vector3( 94.0161f, 50.499f, 200.0f)
 };
+
+void DrawNativeStencilQuad(unsigned color)
+{
+	// TheSuperHackers @feature Draw the stencil composite in tactical-view pixels.
+	struct Vertex
+	{
+		float x, y, z, rhw;
+		unsigned diffuse;
+	};
+
+	Int x, y;
+	TheTacticalView->getOrigin(&x, &y);
+	const float left = static_cast<float>(x) - 0.5f;
+	const float top = static_cast<float>(y) - 0.5f;
+	const float right = left + TheTacticalView->getWidth();
+	const float bottom = top + TheTacticalView->getHeight();
+	const Vertex quad[] = {
+		{left, top, 0.0f, 1.0f, color}, {right, top, 0.0f, 1.0f, color},
+		{left, bottom, 0.0f, 1.0f, color}, {right, bottom, 0.0f, 1.0f, color}
+	};
+	const unsigned short triangles[] = {0, 1, 2, 2, 1, 3};
+	DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, D3DFVF_XYZRHW | D3DFVF_DIFFUSE, 4);
+	DynamicIBAccessClass indices(BUFFER_TYPE_DYNAMIC_DX8, 6);
+	if (!Renderer::Upload_Dynamic_Vertices(vertices, quad, sizeof(Vertex)) ||
+		!Renderer::Upload_Dynamic_Indices(indices, triangles))
+		return;
+
+	Renderer::Set_Texture(0, nullptr);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Vertex_Buffer(vertices);
+	Renderer::Set_Index_Buffer(indices, 0);
+	Renderer::Draw_Triangles(0, 2, 0, 4);
+}
 
 void PrepareShadows()
 {
@@ -114,8 +148,7 @@ W3DShadowManager::W3DShadowManager()
 
 	LightPosWorld[0]=lightRay*SUN_DISTANCE_FROM_GROUND;
 
-	if (Renderer::Supports_Legacy_Shader_Programs())
-		TheW3DVolumetricShadowManager = NEW W3DVolumetricShadowManager;
+	TheW3DVolumetricShadowManager = NEW W3DVolumetricShadowManager;
 	TheProjectedShadowManager = TheW3DProjectedShadowManager = NEW W3DProjectedShadowManager;
 }
 

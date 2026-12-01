@@ -70,6 +70,13 @@ HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &la
 }
 }
 
+HRESULT CreatePositionLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                             const void *shader, std::size_t shaderBytes,
+                             Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 0, false, false, shader, shaderBytes, output, false);
+}
+
 HRESULT CreatePositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                     const void *shader, std::size_t shaderBytes,
                                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)

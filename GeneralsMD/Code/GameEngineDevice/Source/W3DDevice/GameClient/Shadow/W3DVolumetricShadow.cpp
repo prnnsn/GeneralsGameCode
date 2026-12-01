@@ -1396,6 +1396,27 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 
 void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		auto *volume = m_shadowVolume[lightIndex][meshIndex];
+		const Int vertices = volume->GetNumActiveVertex();
+		const Int polygons = volume->GetNumActivePolygon();
+		if (vertices <= 0 || polygons <= 0 || vertices > SHADOW_VERTEX_SIZE || polygons > SHADOW_INDEX_SIZE / 3)
+			return;
+
+		short firstPolygon[3];
+		DynamicVBAccessClass vertexAccess(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZ, vertices);
+		DynamicIBAccessClass indexAccess(BUFFER_TYPE_DYNAMIC_DX8, polygons * 3);
+		if (!Renderer::Upload_Dynamic_Vertices(vertexAccess, volume->GetVertex(0), sizeof(Vector3)) ||
+			!Renderer::Upload_Dynamic_Indices(indexAccess, volume->GetPolygonIndex(0, firstPolygon)))
+			return;
+		Renderer::Set_Transform(RenderTransform_World, *meshXform);
+		Renderer::Set_Vertex_Buffer(vertexAccess);
+		Renderer::Set_Index_Buffer(indexAccess, 0);
+		Renderer::Draw_Triangles(0, polygons, 0, vertices);
+		return;
+	}
+
 	Geometry *geometry;
 	Int numVerts, numPolys, numIndex;
 	SHADOW_DYNAMIC_VOLUME_VERTEX* pvVertices;
@@ -2185,8 +2206,8 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 			// in a multiple shadow situation we would be allocating a volume
 			// for this current shadow light, not the 0 index volume all the time
 			//
-			if (!m_shadowVolume[ lightIndex ][meshIndex])
-				allocateShadowVolume( lightIndex,meshIndex );
+			if (!m_shadowVolume[lightIndex][meshIndex] && !allocateShadowVolume(lightIndex, meshIndex))
+				return;
 			if( m_shadowVolumeVB[ lightIndex ][meshIndex] )
 			{
 				//Updating an existing vertex buffer shadow volume.  This means we're
@@ -2202,7 +2223,8 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 					//release memory used to store vertices/polygons
 					resetShadowVolume( lightIndex,meshIndex );	//free vertex buffers since not used for dynamic.
 					//Resize the shadow volume since we'll need room to store the vertices in memory instead of VB.
-					allocateShadowVolume( lightIndex,meshIndex );
+					if (!allocateShadowVolume(lightIndex, meshIndex))
+						return;
 				}
 			}
 
@@ -3131,6 +3153,8 @@ Bool W3DVolumetricShadow::allocateShadowVolume( Int volumeIndex, Int meshIndex )
 
 	// assign to list
 	m_shadowVolume[ volumeIndex ][meshIndex] = shadowVolume;
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		shadowVolume->SetFlags(shadowVolume->GetFlags() | SHADOW_DYNAMIC);
 
 	//
 	// polygons are determined from the edges extruded from the light.
@@ -3168,6 +3192,8 @@ Bool W3DVolumetricShadow::allocateShadowVolume( Int volumeIndex, Int meshIndex )
 	//		DBGPRINTF(( "Unable to create shadow volume\n" ));
 			assert( 0 );
 			delete shadowVolume;
+			m_shadowVolume[volumeIndex][meshIndex] = nullptr;
+			--m_shadowVolumeCount[meshIndex];
 			return FALSE;
 
 		}
@@ -3377,6 +3403,71 @@ void W3DVolumetricShadowManager::renderStencilShadows()
 
 }
 
+void W3DVolumetricShadowManager::renderNativeShadows()
+{
+	if (!m_shadowList || !TheGlobalData->m_useShadowVolumes || !Renderer::Has_Stencil())
+		return;
+
+	m_dynamicShadowVolumesToRender = nullptr;
+	for (auto *shadow = m_shadowList; shadow; shadow = shadow->m_next)
+		if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled)
+			shadow->Update();
+
+	if (!m_dynamicShadowVolumesToRender)
+		return;
+
+	// TheSuperHackers @feature Reuse the legacy silhouette and depth-pass volume
+	// geometry with DX11 streaming buffers. Preserve the player occlusion bits.
+	Matrix4x4 world;
+	Renderer::Get_Transform(RenderTransform_World, world);
+	const unsigned channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+	const unsigned occlusionMask = TheW3DShadowManager->getStencilShadowMask();
+	Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
+	Renderer::Set_Texture(0, nullptr);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Color_Write_Mask(0);
+	Renderer::Set_Depth_Test(true);
+	Renderer::Set_Depth_Write(false);
+	Renderer::Set_Stencil_Enable(true);
+	Renderer::Set_Stencil_Compare(occlusionMask == 0x80808080 ? Renderer::Compare::NotEqual : Renderer::Compare::GreaterEqual);
+	Renderer::Set_Stencil_Reference(0x80);
+	Renderer::Set_Stencil_Read_Mask(occlusionMask & 0xff);
+	Renderer::Set_Stencil_Write_Mask(0xff);
+	Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep);
+	Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep);
+
+	const auto drawVolumes = [this](Renderer::Cull cull, Renderer::StencilOp op)
+	{
+		Renderer::Set_Cull(cull);
+		Renderer::Set_Stencil_Pass(op);
+		for (auto *task = m_dynamicShadowVolumesToRender; task;
+			task = static_cast<W3DVolumetricShadowRenderTask *>(task->m_nextTask))
+			task->m_parentShadow->RenderVolume(task->m_meshIndex, task->m_lightIndex);
+	};
+
+	drawVolumes(Renderer::Cull::Clockwise, Renderer::StencilOp::IncrementWrap);
+	drawVolumes(Renderer::Cull::CounterClockwise, Renderer::StencilOp::DecrementSaturate);
+	m_dynamicShadowVolumesToRender = nullptr;
+
+	Renderer::Set_Depth_Compare(Renderer::Compare::Always);
+	Renderer::Set_Cull(Renderer::Cull::None);
+	Renderer::Set_Color_Write_Mask(channels & Renderer::ColorWriteRGB);
+	Renderer::Set_Blend_Enable(true);
+	Renderer::Set_Source_Blend(Renderer::BlendFactor::DestColor);
+	Renderer::Set_Destination_Blend(Renderer::BlendFactor::Zero);
+	Renderer::Set_Stencil_Compare(Renderer::Compare::LessEqual);
+	Renderer::Set_Stencil_Reference(1);
+	Renderer::Set_Stencil_Read_Mask(~occlusionMask & 0xff);
+	Renderer::Set_Stencil_Pass(Renderer::StencilOp::Keep);
+	DrawNativeStencilQuad(TheW3DShadowManager->getShadowColor());
+
+	Renderer::Set_Stencil_Enable(false);
+	Renderer::Set_Blend_Enable(false);
+	Renderer::Set_Color_Write_Mask(channels);
+	Renderer::Set_Transform(RenderTransform_World, world);
+	Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
+}
+
 void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 {
 	PROFILER_SECTION_NAME("W3DVolumetricShadowManager::RenderShadows");
@@ -3398,6 +3489,12 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
  	beX = bbox.Extent.X;
  	beY = bbox.Extent.Y;
  	beZ = bbox.Extent.Z;
+
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		renderNativeShadows();
+		return;
+	}
 
 	if (m_shadowList && TheGlobalData->m_useShadowVolumes)
 	{
@@ -3686,7 +3783,8 @@ W3DVolumetricShadowManager::W3DVolumetricShadowManager()
 
 	m_W3DShadowGeometryManager = NEW W3DShadowGeometryManager;
 
-	TheW3DBufferManager = NEW W3DBufferManager;
+	if (Renderer::Supports_Legacy_Shader_Programs())
+		TheW3DBufferManager = NEW W3DBufferManager;
 
 }
 
@@ -3724,6 +3822,8 @@ void W3DVolumetricShadowManager::ReleaseResources()
 Bool W3DVolumetricShadowManager::ReAcquireResources()
 {
 	ReleaseResources();
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return TRUE;
 
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
@@ -3777,7 +3877,8 @@ void W3DVolumetricShadowManager::reset()
 
 	assert (m_shadowList == nullptr);
 	m_W3DShadowGeometryManager->Free_All_Geoms();
-	TheW3DBufferManager->freeAllBuffers();
+	if (TheW3DBufferManager)
+		TheW3DBufferManager->freeAllBuffers();
 
 }
 
@@ -3824,7 +3925,7 @@ W3DVolumetricShadow* W3DVolumetricShadowManager::addShadow(RenderObjClass *robj,
  	shadow->setRenderObjExtent(sphere.Radius*MAX_SHADOW_LENGTH_SCALE_FACTOR);
 
 	Real sunElevationAngleTan = 0;
-	if (shadowInfo->m_sizeX)
+	if (shadowInfo && shadowInfo->m_sizeX)
 	{
 		//need to adjust sun elevation for this model in order to limit shadow length
 		sunElevationAngleTan=tan(shadowInfo->m_sizeX/180.0f*PI);
