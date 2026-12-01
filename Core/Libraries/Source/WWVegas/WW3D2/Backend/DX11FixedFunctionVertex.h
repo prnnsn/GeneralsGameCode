@@ -34,6 +34,7 @@ enum class DetailColor : std::uint32_t
 enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
 enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5 };
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
+enum class MeshShroudMode : std::uint32_t { Disabled = 0, Modulate = 1, Blend = 2 };
 
 // These values are consumed by the constant buffer in the shader below.
 struct alignas(16) TextureStageConstants
@@ -43,7 +44,8 @@ struct alignas(16) TextureStageConstants
     DetailAlpha alpha;
     AlphaTest alphaTest;
     std::uint32_t alphaReference = 0; // Legacy 8-bit alpha reference.
-    std::uint32_t padding[3] = {};
+    MeshShroudMode shroud = MeshShroudMode::Disabled;
+    std::uint32_t padding[2] = {};
 };
 static_assert(sizeof(TextureStageConstants) == 32);
 
@@ -69,8 +71,9 @@ struct alignas(16) TextureCoordinateConstants
 {
     TextureCoordinateTransform primary;
     TextureCoordinateTransform detail;
+    float meshShroud[2][4] = {};
 };
-static_assert(sizeof(TextureCoordinateConstants) == 128);
+static_assert(sizeof(TextureCoordinateConstants) == 160);
 
 // Affine camera-to-texture maps for shroud and terrain noise.
 struct alignas(16) TerrainTextureCoordinates
@@ -155,6 +158,7 @@ cbuffer TextureCoordinates : register(b5)
 {
     TextureCoordinateTransform primaryCoordinates;
     TextureCoordinateTransform detailCoordinates;
+    row_major float2x4 meshShroudCoordinates;
 };
 struct VertexOutput
 {
@@ -163,6 +167,7 @@ struct VertexOutput
     float3 uv : TEXCOORD0;
     float3 detailUV : TEXCOORD1;
     float fog : TEXCOORD2;
+    float2 meshShroudUV : TEXCOORD3;
 };
 float FogFactor(float3 viewPosition)
 {
@@ -207,6 +212,7 @@ VertexOutput TransformVertex(float3 position, float4 diffuse, float2 uv, float2 
     result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV, viewPosition.xyz, viewNormal,
                                            localViewer);
     result.fog = FogFactor(viewPosition.xyz);
+    result.meshShroudUV = mul(meshShroudCoordinates, viewPosition);
     return result;
 }
 VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffuse : COLOR0,
@@ -245,6 +251,7 @@ VertexOutput TransformClipSpace2D(float3 position : POSITION, float4 diffuse : C
     result.uv = float3(uv, 1.0);
     result.detailUV = float3(0.0, 0.0, 1.0);
     result.fog = 1.0;
+    result.meshShroudUV = 0.0;
     return result;
 }
 cbuffer ScreenSpace : register(b4)
@@ -267,6 +274,7 @@ VertexOutput TransformScreenDiffuse(float4 xyzrhw : POSITION, float4 diffuse : C
     result.uv = float3(0.0, 0.0, 1.0);
     result.detailUV = float3(0.0, 0.0, 1.0);
     result.fog = 1.0;
+    result.meshShroudUV = 0.0;
     return result;
 }
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
@@ -324,6 +332,8 @@ Texture2D<float4> stageZeroTexture : register(t0);
 SamplerState stageZeroSampler : register(s0);
 Texture2D<float4> detailTexture : register(t1);
 SamplerState detailSampler : register(s1);
+Texture2D<float4> meshShroudTexture : register(t8);
+SamplerState meshShroudSampler : register(s8);
 cbuffer TextureStages : register(b1)
 {
     uint primaryMode;
@@ -331,6 +341,7 @@ cbuffer TextureStages : register(b1)
     uint detailAlphaMode;
     uint alphaTestMode;
     uint alphaReference;
+    uint meshShroudMode;
 };
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
@@ -397,6 +408,11 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     precise float difference = current.a * 255.0 - reference;
     if (alphaTestMode == 1) clip(difference);
     if (alphaTestMode == 2) clip(-difference);
+    if (meshShroudMode)
+    {
+        const float4 shroud = meshShroudTexture.Sample(meshShroudSampler, input.meshShroudUV);
+        current.rgb = meshShroudMode == 1 ? current.rgb * shroud.rgb : lerp(current.rgb, shroud.rgb, shroud.a);
+    }
     return ApplyFog(current, input.fog);
 }
 

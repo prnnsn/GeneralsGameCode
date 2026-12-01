@@ -51,6 +51,7 @@ class MaterialPassClass;
 class LightEnvironmentClass;
 class VisRasterizerClass;
 class TexProjectClass;
+class TextureClass;
 
 const unsigned MAX_ADDITIONAL_MATERIAL_PASSES=32;
 const unsigned MAX_OVERRIDE_FLAG_LEVEL=32;
@@ -99,6 +100,13 @@ public:
 	LightEnvironmentClass*		light_environment;
 
 	TexProjectClass*				Texture_Projector;
+
+	struct ShroudProjection
+	{
+		TextureClass *texture;
+		Matrix4x4 viewToTexture;
+	};
+	const ShroudProjection *shroud_projection = nullptr;
 
 protected:
 	MaterialPassClass*			AdditionalMaterialPassArray[MAX_ADDITIONAL_MATERIAL_PASSES];

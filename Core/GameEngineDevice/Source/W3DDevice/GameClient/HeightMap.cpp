@@ -2009,6 +2009,9 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		}
 		if (whiteBlendTiles)
 			renderExtraBlendTiles();
+		if (m_propBuffer)
+			m_propBuffer->drawProps(rinfo);
+		Renderer::Set_Transform(RenderTransform_World, Transform);
 		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		drawScorches();
 		if (TheTerrainTracksRenderObjClassSystem)

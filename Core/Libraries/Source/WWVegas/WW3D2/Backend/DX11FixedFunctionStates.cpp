@@ -200,7 +200,7 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
 
 HRESULT Cache::SetTexture(unsigned stage, ID3D11ShaderResourceView *view)
 {
-    if (stage >= Renderer::TextureStageCount)
+    if (stage >= ShaderTextureSlots)
         return E_INVALIDARG;
     Microsoft::WRL::ComPtr<ID3D11Resource> resource;
     if (view)
@@ -239,17 +239,17 @@ HRESULT Cache::Apply(ID3D11DeviceContext &context, const ID3D11Resource *output)
     context.OMSetDepthStencilState(depth.Get(), requestedPipeline_.stencilReference);
     context.OMSetBlendState(blend.Get(), nullptr, D3D11_DEFAULT_SAMPLE_MASK);
     context.RSSetState(rasterizer.Get());
-    ID3D11ShaderResourceView *views[Renderer::TextureStageCount];
-    for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
+    ID3D11ShaderResourceView *views[ShaderTextureSlots];
+    for (unsigned stage = 0; stage < ShaderTextureSlots; ++stage)
         views[stage] = sampledResources_[stage].Get() == output ? nullptr : textures_[stage].Get();
-    context.PSSetShaderResources(0, Renderer::TextureStageCount, views);
+    context.PSSetShaderResources(0, ShaderTextureSlots, views);
     return S_OK;
 }
 
 HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
 {
-    ID3D11SamplerState *states[Renderer::TextureStageCount];
-    for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
+    ID3D11SamplerState *states[ShaderTextureSlots];
+    for (unsigned stage = 0; stage < ShaderTextureSlots; ++stage)
     {
         Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
         const HRESULT result = Get(ResolveLegacySampler(requestedSamplers_[stage]), sampler);
@@ -258,7 +258,7 @@ HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
         // The cache keeps every resolved state alive until after binding.
         states[stage] = sampler.Get();
     }
-    context.PSSetSamplers(0, Renderer::TextureStageCount, states);
+    context.PSSetSamplers(0, ShaderTextureSlots, states);
     return S_OK;
 }
 }

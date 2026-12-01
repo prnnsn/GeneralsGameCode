@@ -362,7 +362,7 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 	// of rendering it.
 	unsigned int sort_level = (unsigned int)Model->Get_Sort_Level();
 
-	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE) {
+	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection) {
 
 		Set_Lighting_Environment(rinfo.light_environment);
 		//Add custom alpha

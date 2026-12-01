@@ -11,6 +11,9 @@
 
 namespace DX11States
 {
+constexpr unsigned MeshShroudSlot = Renderer::TextureStageCount;
+constexpr unsigned ShaderTextureSlots = MeshShroudSlot + 1;
+
 struct DepthStencil
 {
     bool depthTest = true;
@@ -110,9 +113,9 @@ private:
     std::map<Rasterizer, Microsoft::WRL::ComPtr<ID3D11RasterizerState>> rasterizer_;
     std::map<Blend, Microsoft::WRL::ComPtr<ID3D11BlendState>> blend_;
     std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>, SamplerLess> sampler_;
-    Sampler requestedSamplers_[Renderer::TextureStageCount];
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> textures_[Renderer::TextureStageCount];
-    Microsoft::WRL::ComPtr<ID3D11Resource> sampledResources_[Renderer::TextureStageCount];
+    Sampler requestedSamplers_[ShaderTextureSlots];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> textures_[ShaderTextureSlots];
+    Microsoft::WRL::ComPtr<ID3D11Resource> sampledResources_[ShaderTextureSlots];
     Pipeline requestedPipeline_;
 };
 }

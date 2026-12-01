@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11Backend.h"
+#include "WW3D2/Backend/DX11FixedFunctionStates.h"
 #include "WW3D2/Backend/DX11Render2D.h"
 #include "WW3D2/Backend/DX11WorldDraw.h"
 
@@ -230,9 +231,9 @@ HRESULT Device::SetTarget(ID3D11Texture2D &color, ID3D11Texture2D *depth)
 
     // Drop aliases before binding the color resource for writing. Other
     // shader resources remain bound and do not have to be reapplied.
-    ID3D11ShaderResourceView *bound[Renderer::TextureStageCount] = {};
-    gpu.context->PSGetShaderResources(0, Renderer::TextureStageCount, bound);
-    for (unsigned slot = 0; slot < Renderer::TextureStageCount; ++slot)
+    ID3D11ShaderResourceView *bound[DX11States::ShaderTextureSlots] = {};
+    gpu.context->PSGetShaderResources(0, DX11States::ShaderTextureSlots, bound);
+    for (unsigned slot = 0; slot < DX11States::ShaderTextureSlots; ++slot)
     {
         if (!bound[slot])
             continue;

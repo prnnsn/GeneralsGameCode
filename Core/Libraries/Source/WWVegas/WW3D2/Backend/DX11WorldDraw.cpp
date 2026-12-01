@@ -88,6 +88,8 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         stages.detail = DX11FixedFunction::DetailColor::Keep;
         stages.alpha = DX11FixedFunction::DetailAlpha::Keep;
     }
+    if (!StateCache().HasTexture(DX11States::MeshShroudSlot, active.color.Get()))
+        stages.shroud = DX11FixedFunction::MeshShroudMode::Disabled;
     stages.alphaTest = world.alphaEnabled ? world.alphaCompare : DX11FixedFunction::AlphaTest::Disabled;
     auto constants = world.constants;
     constants.fog.mode = world.fogEnabled ? world.shaderFog : DX11FixedFunction::FogMode::Disabled;

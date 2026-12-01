@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
+#include "WW3D2/Backend/DX11FixedFunctionStates.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/dx8fvf.h"
@@ -8,6 +9,7 @@
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/rinfo.h"
+#include "WW3D2/texture.h"
 
 #include <algorithm>
 #include <limits>
@@ -15,6 +17,53 @@
 
 namespace
 {
+class ScopedMeshShroud
+{
+public:
+    explicit ScopedMeshShroud(const RenderInfoClass::ShroudProjection *projection)
+    {
+        if (!projection || !projection->texture || !WW3D::Is_Texturing_Enabled())
+            return;
+        auto *texture = projection->texture;
+        if (!texture->Is_Initialized())
+            texture->Init();
+        auto *view = static_cast<ID3D11ShaderResourceView *>(texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11));
+        auto &device = DX11Backend::RendererDevice();
+        auto &cache = device.StateCache();
+        if (!view || !DX11Backend::ReportRendererResult(cache.SetTexture(DX11States::MeshShroudSlot, view), "bind DX11 mesh shroud"))
+            return;
+
+        auto &world = device.World();
+        auto &rows = world.constants.coordinates.meshShroud;
+        for (unsigned row = 0; row < 2; ++row)
+            for (unsigned col = 0; col < 4; ++col)
+                rows[row][col] = projection->viewToTexture[row][col];
+
+        const auto filtering = texture->Get_Filter().Get_Resolved_Sampler(1);
+        auto &sampler = cache.RequestedSampler(DX11States::MeshShroudSlot);
+        sampler.min = filtering.min;
+        sampler.mag = filtering.mag;
+        sampler.mip = filtering.mip;
+        sampler.u = filtering.u;
+        sampler.v = filtering.v;
+        world.stages.shroud = texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+            DX11FixedFunction::MeshShroudMode::Blend : DX11FixedFunction::MeshShroudMode::Modulate;
+        bound = true;
+    }
+
+    ~ScopedMeshShroud()
+    {
+        if (!bound)
+            return;
+        auto &device = DX11Backend::RendererDevice();
+        device.StateCache().SetTexture(DX11States::MeshShroudSlot, nullptr);
+        device.World().stages.shroud = DX11FixedFunction::MeshShroudMode::Disabled;
+    }
+
+private:
+    bool bound = false;
+};
+
 struct MaterialBatch
 {
     const VertexMaterialClass *material;
@@ -74,7 +123,9 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         }
         Set_Transform(RenderTransform_World, transform);
     }
-    Set_Light_Environment(model.Get_Sort_Level() == SORT_LEVEL_NONE ? renderInfo.light_environment : mesh.Get_Lighting_Environment());
+    const bool sorted = model.Get_Sort_Level() != SORT_LEVEL_NONE && !renderInfo.shroud_projection;
+    Set_Light_Environment(sorted ? mesh.Get_Lighting_Environment() : renderInfo.light_environment);
+    const ScopedMeshShroud shroud(renderInfo.shroud_projection);
     Set_Passthrough_Coordinates(0, 0);
     Set_Passthrough_Coordinates(1, 1);
 

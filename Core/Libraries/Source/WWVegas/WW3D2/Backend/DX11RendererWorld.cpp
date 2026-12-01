@@ -340,7 +340,7 @@ void Renderer::Invalidate_Cached_Render_States()
     auto &device = RendererDevice();
     if (!device.IsRenderThread() || FAILED(device.DeviceStatus()))
         return;
-    for (unsigned stage = 0; stage < TextureStageCount; ++stage)
+    for (unsigned stage = 0; stage < DX11States::ShaderTextureSlots; ++stage)
         ReportRendererResult(device.StateCache().SetTexture(stage, nullptr), "invalidate DX11 texture stage");
     Clear_Pending_Mesh_Deletes();
 }
