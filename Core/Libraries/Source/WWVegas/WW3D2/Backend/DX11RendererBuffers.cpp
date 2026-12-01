@@ -94,7 +94,8 @@ bool Upload(std::unique_ptr<DX11Buffers::StreamingBuffer> &stream, const BufferD
 
 VertexBufferClass *Renderer::Create_Rewritable_Vertex_Buffer(const RenderBuffers::BufferDesc &desc)
 {
-    constexpr unsigned supported[] = {DX8_FVF_XYZDUV1, DX8_FVF_XYZDUV2, DX8_FVF_XYZNUV2, DX8_FVF_XYZNDUV2};
+    constexpr unsigned supported[] = {DX8_FVF_XYZDUV1, DX8_FVF_XYZDUV2, DX8_FVF_XYZNUV2,
+                                      DX8_FVF_XYZNDUV1, DX8_FVF_XYZNDUV2};
     for (unsigned fvf : supported)
     {
         RenderBuffers::VertexLayout expected;

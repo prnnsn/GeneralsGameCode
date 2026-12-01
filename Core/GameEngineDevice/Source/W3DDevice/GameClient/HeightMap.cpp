@@ -1956,6 +1956,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		drawScorches();
 		if (TheTerrainTracksRenderObjClassSystem)
 			TheTerrainTracksRenderObjClassSystem->flush();
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		m_bridgeBuffer->drawBridges(&rinfo.Camera, m_disableTextures, nullptr);
 		if (rinfo.Additional_Pass_Count())
 		{
 			Matrix4x4 projection;

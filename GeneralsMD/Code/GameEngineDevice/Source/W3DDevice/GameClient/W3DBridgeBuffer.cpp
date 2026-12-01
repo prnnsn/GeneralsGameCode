@@ -70,7 +70,10 @@
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/scene.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
+
+#include <cstddef>
 
 
 //-----------------------------------------------------------------------------
@@ -132,9 +135,8 @@ are already set.  */
 void W3DBridge::renderBridge(Bool wireframe)
 {
 	if (m_visible && m_numPolygons && m_numVertex) {
-		if (!wireframe) DX8Wrapper::Set_Texture(0,m_bridgeTexture);
-		// Draw all the bridges.
-		DX8Wrapper::Draw_Triangles(	m_firstIndex, m_numPolygons, m_firstVertex,	m_numVertex);
+		if (!wireframe) Renderer::Set_Texture(0, m_bridgeTexture);
+		Renderer::Draw_Triangles(m_firstIndex, m_numPolygons, m_firstVertex, m_numVertex);
 	}
 }
 
@@ -699,23 +701,30 @@ void W3DBridgeBuffer::loadBridgesInVertexAndIndexBuffers(RefRenderObjListIterato
 	}
 	m_curNumBridgeVertices = 0;
 	m_curNumBridgeIndices = 0;
-	VertexFormatXYZNDUV1 *vb;
-	UnsignedShort *ib;
-	// Lock the buffers.
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBridge, D3DLOCK_DISCARD);
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBridge, D3DLOCK_DISCARD);
-	vb=(VertexFormatXYZNDUV1*)lockVtxBuffer.Get_Vertex_Array();
-	ib = lockIdxBuffer.Get_Index_Array();
+	const auto fill = [this, pLightsIterator](UnsignedShort *indices, VertexFormatXYZNDUV1 *vertices) {
+		for (Int bridge = 0; bridge < m_numBridges; ++bridge)
+			m_bridges[bridge].getIndicesNVertices(indices, vertices, &m_curNumBridgeIndices,
+				&m_curNumBridgeVertices, pLightsIterator);
+	};
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		IndexBufferClass::WriteLockClass indices(m_indexBridge, D3DLOCK_DISCARD);
+		VertexBufferClass::WriteLockClass vertices(m_vertexBridge, D3DLOCK_DISCARD);
+		fill(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZNDUV1 *>(vertices.Get_Vertex_Array()));
+		return;
+	}
 
-//	UnsignedShort *curIb = ib;
-
-//	VertexFormatXYZNDUV1 *curVb = vb;
-
-	Int curBridge;
-
-	for (curBridge=0; curBridge<m_numBridges; curBridge++) {
-		m_bridges[curBridge].getIndicesNVertices(ib, vb, &m_curNumBridgeIndices,
-			&m_curNumBridgeVertices, pLightsIterator);
+	Renderer::BufferWrite indices(m_indexBridge, 0, m_indexBridge->Get_Index_Count());
+	Renderer::BufferWrite vertices(m_vertexBridge, 0, m_vertexBridge->Get_Vertex_Count());
+	if (!indices.Data() || !vertices.Data())
+		return;
+	fill(static_cast<UnsignedShort *>(indices.Data()), static_cast<VertexFormatXYZNDUV1 *>(vertices.Data()));
+	const bool indicesReady = indices.Finish();
+	const bool verticesReady = vertices.Finish();
+	if (!indicesReady || !verticesReady)
+	{
+		m_curNumBridgeIndices = 0;
+		m_curNumBridgeVertices = 0;
 	}
 }
 
@@ -773,10 +782,34 @@ void W3DBridgeBuffer::freeBridgeBuffers()
 //=============================================================================
 void W3DBridgeBuffer::allocateBridgeBuffers()
 {
-	if (TheGlobalData->m_headless || !Renderer::Supports_Legacy_Shader_Programs())
+	if (TheGlobalData->m_headless)
 		return;
-	m_vertexBridge=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_BRIDGE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_indexBridge=NEW_REF(DX8IndexBufferClass,(MAX_BRIDGE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		m_vertexBridge=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_BRIDGE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
+		m_indexBridge=NEW_REF(DX8IndexBufferClass,(MAX_BRIDGE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+	}
+	else
+	{
+		using namespace RenderBuffers;
+		const VertexLayout layout = { sizeof(VertexFormatXYZNDUV1), 4, {
+			{ Semantic::Position, 0, ElementType::Float3, offsetof(VertexFormatXYZNDUV1, x) },
+			{ Semantic::Normal, 0, ElementType::Float3, offsetof(VertexFormatXYZNDUV1, nx) },
+			{ Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(VertexFormatXYZNDUV1, diffuse) },
+			{ Semantic::TexCoord, 0, ElementType::Float2, offsetof(VertexFormatXYZNDUV1, u1) }
+		} };
+		const BufferDesc vertices = { Role::Vertex, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			MAX_BRIDGE_VERTEX + 4, sizeof(VertexFormatXYZNDUV1), IndexFormat::Absent, layout };
+		const BufferDesc indices = { Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			MAX_BRIDGE_INDEX + 4, sizeof(UnsignedShort), IndexFormat::UInt16, {} };
+		m_vertexBridge = Renderer::Create_Rewritable_Vertex_Buffer(vertices);
+		m_indexBridge = Renderer::Create_Rewritable_Index_Buffer(indices);
+		if (!m_vertexBridge || !m_indexBridge)
+		{
+			freeBridgeBuffers();
+			return;
+		}
+	}
 	m_vertexMaterial=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 #ifdef USE_BRIDGE_NORMALS
 	m_vertexMaterial= NEW VertexMaterialClass();
@@ -1161,11 +1194,37 @@ void W3DBridgeBuffer::drawBridges(CameraClass * camera, Bool wireframe, TextureC
 		return;
 	}
 
-	DX8Wrapper::Set_Material(m_vertexMaterial);
-	// Setup the vertex buffer, shader & texture.
-	DX8Wrapper::Set_Index_Buffer(m_indexBridge,0);
-	DX8Wrapper::Set_Vertex_Buffer(m_vertexBridge);
-	DX8Wrapper::Set_Shader(detailAlphaShader);
+	Renderer::Set_Material(m_vertexMaterial);
+	Renderer::Set_Index_Buffer(m_indexBridge, 0);
+	Renderer::Set_Vertex_Buffer(m_vertexBridge);
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		// TheSuperHackers @feature Project shroud onto the textured bridge deck in the same pass.
+		ShaderClass shader = wireframe ? ShaderClass::_PresetOpaqueSolidShader : detailAlphaShader;
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+		Renderer::Set_Texture(0, nullptr);
+		Renderer::Set_Texture(1, nullptr);
+		if (!wireframe && TheTerrainRenderObject)
+		{
+			Matrix4x4 projection;
+			if (auto *texture = TheTerrainRenderObject->getProjectedShroud(projection))
+			{
+				shader.Set_Post_Detail_Color_Func(texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+					ShaderClass::DETAILCOLOR_BLEND : ShaderClass::DETAILCOLOR_SCALE);
+				Renderer::Set_Texture(1, texture);
+				Renderer::Set_Affine_Texture_Coordinates(1, 0, projection);
+				Renderer::Set_Camera_Space_Texture_Coordinates(1);
+			}
+		}
+		Renderer::Set_Shader(shader);
+		for (Int bridge = 0; bridge < m_numBridges; ++bridge)
+			if (m_bridges[bridge].isEnabled() && m_bridges[bridge].isVisible())
+				m_bridges[bridge].renderBridge(wireframe);
+		Renderer::Set_Texture(1, nullptr);
+		Renderer::Set_Passthrough_Coordinates(1, 0);
+		return;
+	}
+	Renderer::Set_Shader(detailAlphaShader);
 #ifdef RTS_DEBUG
 	//DX8Wrapper::Set_Shader(detailShader); // shows alpha clipping.
 #endif
