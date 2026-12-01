@@ -40,7 +40,9 @@
 #include "WWMath/vector2i.h"
 #include "colorspace.h"
 #include "WWLib/bound.h"
+#include <algorithm>
 #include <d3dx8.h>
+#include <utility>
 
 void Convert_Pixel(Vector3 &rgb, const SurfaceClass::SurfaceDescription &sd, const unsigned char * pixel)
 {
@@ -174,6 +176,11 @@ SurfaceClass::SurfaceClass(IDirect3DSurface8 *d3d_surface)	:
 	SurfaceFormat=desc.Format;
 }
 
+SurfaceClass::SurfaceClass(const SurfaceDescription &desc, std::unique_ptr<Storage> backing)
+	: storage(std::move(backing)), storageDesc(desc), D3DSurface(nullptr), SurfaceFormat(desc.Format)
+{
+}
+
 SurfaceClass::~SurfaceClass()
 {
 	if (D3DSurface) {
@@ -184,6 +191,16 @@ SurfaceClass::~SurfaceClass()
 
 void SurfaceClass::Get_Description(SurfaceDescription &surface_desc)
 {
+	if (storage)
+	{
+		surface_desc = storageDesc;
+		return;
+	}
+	if (!D3DSurface)
+	{
+		surface_desc = {WW3D_FORMAT_UNKNOWN, 0, 0};
+		return;
+	}
 	D3DSURFACE_DESC d3d_desc;
 	::ZeroMemory(&d3d_desc, sizeof(D3DSURFACE_DESC));
 	DX8_ErrorCode(D3DSurface->GetDesc(&d3d_desc));
@@ -201,32 +218,53 @@ unsigned int SurfaceClass::Get_Bytes_Per_Pixel()
 
 SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch)
 {
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect, nullptr, 0));
-	*pitch = lock_rect.Pitch;
-	return static_cast<LockedSurfacePtr>(lock_rect.pBits);
+	return Lock_Region(pitch, nullptr, nullptr, false);
 }
 
 SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch, const Vector2i &min, const Vector2i &max)
 {
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
+	return Lock_Region(pitch, &min, &max, false);
+}
 
-	RECT rect;
-	rect.left = min.I;
-	rect.top = min.J;
-	rect.right = max.I;
-	rect.bottom = max.J;
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect, &rect, 0));
+const void *SurfaceClass::Lock_Read_Only(int *pitch)
+{
+	return Lock_Region(pitch, nullptr, nullptr, true);
+}
 
+
+SurfaceClass::LockedSurfacePtr SurfaceClass::Lock_Region(int *pitch, const Vector2i *min, const Vector2i *max, bool readOnly)
+{
+	*pitch = 0;
+	if (storage)
+		return storage->Lock(*pitch, min, max, readOnly);
+	if (!D3DSurface)
+		return nullptr;
+	D3DLOCKED_RECT lock_rect = {};
+	RECT rect = {};
+	if (min && max)
+		rect = {min->I, min->J, max->I, max->J};
+	const HRESULT result = D3DSurface->LockRect(&lock_rect, min && max ? &rect : nullptr, readOnly ? D3DLOCK_READONLY : 0);
+	DX8_ErrorCode(result);
+	if (FAILED(result))
+		return nullptr;
 	*pitch = lock_rect.Pitch;
 	return static_cast<LockedSurfacePtr>(lock_rect.pBits);
 }
 
 void SurfaceClass::Unlock()
 {
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Try_Unlock();
+}
+
+bool SurfaceClass::Try_Unlock()
+{
+	if (storage)
+		return storage->Unlock();
+	if (!D3DSurface)
+		return false;
+	const HRESULT result = D3DSurface->UnlockRect();
+	DX8_ErrorCode(result);
+	return SUCCEEDED(result);
 }
 
 void SurfaceClass::Clear()
@@ -237,19 +275,19 @@ void SurfaceClass::Clear()
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,nullptr,0));
+	int pitch;
+	auto *mem = static_cast<unsigned char *>(Lock(&pitch));
+	if (!mem)
+		return;
 	unsigned int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
 
 	for (i=0; i<sd.Height; i++)
 	{
 		memset(mem,0,size*sd.Width);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -261,19 +299,19 @@ void SurfaceClass::Copy(const unsigned char *other)
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,nullptr,0));
+	int pitch;
+	auto *mem = static_cast<unsigned char *>(Lock(&pitch));
+	if (!mem)
+		return;
 	unsigned int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
 
 	for (i=0; i<sd.Height; i++)
 	{
 		memcpy(mem,&other[i*sd.Width*size],size*sd.Width);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -285,25 +323,20 @@ void SurfaceClass::Copy(const Vector2i &min, const Vector2i &max, const unsigned
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	RECT rect;
-	rect.left=min.I;
-	rect.right=max.I;
-	rect.top=min.J;
-	rect.bottom=max.J;
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,&rect,0));
+	int pitch;
+	auto *mem = static_cast<unsigned char *>(Lock(&pitch, min, max));
+	if (!mem)
+		return;
 	int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
 	int dx=max.I-min.I;
 
 	for (i=min.J; i<max.J; i++)
 	{
 		memcpy(mem,&other[(i*sd.Width+min.I)*size],size*dx);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -319,29 +352,31 @@ unsigned char *SurfaceClass::CreateCopy(int *width,int *height,int*size,bool fli
 	*height=sd.Height;
 	*size=mysize;
 
-	unsigned char *other=W3DNEWARRAY unsigned char [sd.Height*sd.Width*mysize];
-
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,nullptr,D3DLOCK_READONLY));
+	if (!mysize || !sd.Width || !sd.Height)
+		return nullptr;
+	const auto rowBytes = std::size_t(sd.Width) * mysize;
+	std::unique_ptr<unsigned char[]> other(W3DNEWARRAY unsigned char[sd.Height * rowBytes]);
+	int pitch;
+	const auto *mem = static_cast<const unsigned char *>(Lock_Read_Only(&pitch));
+	if (!mem)
+		return nullptr;
 	unsigned int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
 
 	for (i=0; i<sd.Height; i++)
 	{
 		if (flip)
 		{
-			memcpy(&other[(sd.Height-i-1)*sd.Width*mysize],mem,mysize*sd.Width);
+			memcpy(&other[(sd.Height-i-1)*rowBytes],mem,rowBytes);
 		} else
 		{
-			memcpy(&other[i*sd.Width*mysize],mem,mysize*sd.Width);
+			memcpy(&other[i*rowBytes],mem,rowBytes);
 		}
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 
-	return other;
+	return other.release();
 }
 
 
@@ -354,6 +389,13 @@ void SurfaceClass::Copy(
 	WWASSERT(other);
 	WWASSERT(width);
 	WWASSERT(height);
+	if (storage || other->storage)
+	{
+		Copy_Storage_Region(dstx, dsty, srcx, srcy, width, height, *const_cast<SurfaceClass *>(other));
+		return;
+	}
+	if (!D3DSurface || !other->D3DSurface)
+		return;
 
 	SurfaceDescription sd,osd;
 	Get_Description(sd);
@@ -390,12 +432,54 @@ void SurfaceClass::Copy(
 	}
 }
 
+bool SurfaceClass::Copy_Storage_Region(unsigned dstx, unsigned dsty, unsigned srcx, unsigned srcy,
+	unsigned width, unsigned height, SurfaceClass &source)
+{
+	SurfaceDescription destDesc, sourceDesc;
+	Get_Description(destDesc);
+	source.Get_Description(sourceDesc);
+	if (&source == this || !width || !height || destDesc.Format != sourceDesc.Format ||
+		dstx >= destDesc.Width || dsty >= destDesc.Height || srcx >= sourceDesc.Width || srcy >= sourceDesc.Height)
+		return false;
+	width = std::min(width, std::min(destDesc.Width - dstx, sourceDesc.Width - srcx));
+	height = std::min(height, std::min(destDesc.Height - dsty, sourceDesc.Height - srcy));
+	const auto pixelWidth = ::Get_Bytes_Per_Pixel(destDesc.Format);
+	if (!pixelWidth)
+		return false;
+
+	const Vector2i sourceMin(srcx, srcy), sourceMax(srcx + width, srcy + height);
+	const Vector2i destMin(dstx, dsty), destMax(dstx + width, dsty + height);
+	int sourcePitch, destPitch;
+	const auto *read = static_cast<const unsigned char *>(source.Lock_Region(&sourcePitch, &sourceMin, &sourceMax, true));
+	if (!read)
+		return false;
+	auto *write = static_cast<unsigned char *>(Lock(&destPitch, destMin, destMax));
+	if (!write)
+	{
+		source.Unlock();
+		return false;
+	}
+	const std::size_t rowBytes = std::size_t(width) * pixelWidth;
+	for (unsigned y = 0; y < height; ++y)
+		std::memcpy(write + std::size_t(y) * destPitch, read + std::size_t(y) * sourcePitch, rowBytes);
+	source.Unlock();
+	return Try_Unlock();
+}
+
 void SurfaceClass::Stretch_Copy(
 	unsigned int dstx, unsigned int dsty, unsigned int dstwidth, unsigned int dstheight,
 	unsigned int srcx, unsigned int srcy, unsigned int srcwidth, unsigned int srcheight,
 	const SurfaceClass *other)
 {
 	WWASSERT(other);
+	if (storage || other->storage)
+	{
+		if (dstwidth == srcwidth && dstheight == srcheight)
+			Copy_Storage_Region(dstx, dsty, srcx, srcy, dstwidth, dstheight, *const_cast<SurfaceClass *>(other));
+		return;
+	}
+	if (!D3DSurface || !other->D3DSurface)
+		return;
 
 	SurfaceDescription sd,osd;
 	Get_Description(sd);
@@ -436,17 +520,10 @@ void SurfaceClass::FindBB(Vector2i *min,Vector2i*max)
 		break;
 	}
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	RECT rect;
-	::ZeroMemory(&rect, sizeof(RECT));
-
-	rect.bottom=max->J;
-	rect.top=min->J;
-	rect.left=min->I;
-	rect.right=max->I;
-
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,&rect,D3DLOCK_READONLY));
+	int pitch;
+	const auto *bits = static_cast<const unsigned char *>(Lock_Region(&pitch, min, max, true));
+	if (!bits)
+		return;
 
 	int x,y;
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
@@ -458,7 +535,7 @@ void SurfaceClass::FindBB(Vector2i *min,Vector2i*max)
 		for (x = min->I; x < max->I; x++) {
 
 			// HY - this is not endian safe
-			unsigned char *alpha=(unsigned char*) ((uintptr_t)lock_rect.pBits+(y-min->J)*lock_rect.Pitch+(x-min->I)*size);
+			const auto *alpha = bits + (y - min->J) * pitch + (x - min->I) * size;
 			unsigned char myalpha=alpha[size-1];
 			myalpha=(myalpha>>(8-alphabits)) & mask;
 			if (myalpha) {
@@ -470,7 +547,7 @@ void SurfaceClass::FindBB(Vector2i *min,Vector2i*max)
 		}
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 
 	*max=realmax;
 	*min=realmin;
@@ -499,17 +576,11 @@ bool SurfaceClass::Is_Transparent_Column(unsigned int column)
 
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	RECT rect;
-	::ZeroMemory(&rect, sizeof(RECT));
-
-	rect.bottom=sd.Height;
-	rect.top=0;
-	rect.left=column;
-	rect.right=column+1;
-
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,&rect,D3DLOCK_READONLY));
+	const Vector2i min(column, 0), max(column + 1, sd.Height);
+	int pitch;
+	const auto *bits = static_cast<const unsigned char *>(Lock_Region(&pitch, &min, &max, true));
+	if (!bits)
+		return false;
 
 	int y;
 
@@ -517,16 +588,16 @@ bool SurfaceClass::Is_Transparent_Column(unsigned int column)
 	for (y = 0; y < (int) sd.Height; y++)
 	{
 		// HY - this is not endian safe
-		unsigned char *alpha=(unsigned char*) ((uintptr_t)lock_rect.pBits+y*lock_rect.Pitch);
+		const auto *alpha = bits + y * pitch;
 		unsigned char myalpha=alpha[size-1];
 		myalpha=(myalpha>>(8-alphabits)) & mask;
 		if (myalpha) {
-			DX8_ErrorCode(D3DSurface->UnlockRect());
+			Unlock();
 			return false;
 		}
 	}
 
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 	return true;
 }
 
@@ -558,6 +629,7 @@ void SurfaceClass::Attach (IDirect3DSurface8 *surface)
 // Releases the reference on the internal surface ptr, and NULLs it.
 void SurfaceClass::Detach ()
 {
+	storage.reset();
 	//
 	//	Release the hold we have on the D3D object
 	//
@@ -677,6 +749,8 @@ void SurfaceClass::Hue_Shift(const Vector3 &hsv_shift)
 
 	size=::Get_Bytes_Per_Pixel(sd.Format);
 	unsigned char *bits=(unsigned char*) Lock(&pitch);
+	if (!bits)
+		return;
 
 	Vector3 rgb;
 

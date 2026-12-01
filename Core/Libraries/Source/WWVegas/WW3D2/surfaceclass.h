@@ -38,6 +38,7 @@
 
 #include "WWLib/always.h"
 #include "ww3dformat.h"
+#include <memory>
 
 struct IDirect3DSurface8;
 class Vector2i;
@@ -63,6 +64,15 @@ class SurfaceClass : public RefCountClass
 			unsigned int	Height;	// Surface height in pixels
 		};
 
+		// Storage for backends that expose a texture subresource as a surface.
+		class Storage
+		{
+		public:
+			virtual ~Storage() = default;
+			virtual LockedSurfacePtr Lock(int &pitch, const Vector2i *min, const Vector2i *max, bool readOnly) = 0;
+			virtual bool Unlock() = 0;
+		};
+
 		// Create surface with desired height, width and format.
 		SurfaceClass(unsigned width, unsigned height, WW3DFormat format);
 
@@ -71,6 +81,7 @@ class SurfaceClass : public RefCountClass
 
 		// Create the surface from a D3D pointer
 		SurfaceClass(IDirect3DSurface8 *d3d_surface);
+		SurfaceClass(const SurfaceDescription &desc, std::unique_ptr<Storage> storage);
 
 		virtual ~SurfaceClass() override;
 
@@ -83,7 +94,9 @@ class SurfaceClass : public RefCountClass
 		// Lock / unlock the surface
 		LockedSurfacePtr Lock(int *pitch);
 		LockedSurfacePtr Lock(int *pitch, const Vector2i &min, const Vector2i &max);
+		const void *Lock_Read_Only(int *pitch);
 		void Unlock();
+		bool Try_Unlock();
 
 		// HY -- The following functions are support functions for font3d
 		// zaps the surface memory to zero
@@ -142,10 +155,16 @@ class SurfaceClass : public RefCountClass
 		WW3DFormat Get_Surface_Format() const { return SurfaceFormat; }
 
 	private:
+		LockedSurfacePtr Lock_Region(int *pitch, const Vector2i *min, const Vector2i *max, bool readOnly);
+		bool Copy_Storage_Region(unsigned dstx, unsigned dsty, unsigned srcx, unsigned srcy,
+			unsigned width, unsigned height, SurfaceClass &source);
+		std::unique_ptr<Storage> storage;
+		SurfaceDescription storageDesc = {};
 
 		// Direct3D surface object
 		IDirect3DSurface8 *D3DSurface;
 
 		WW3DFormat SurfaceFormat;
 	friend class TextureClass;
+	friend class Renderer;
 };

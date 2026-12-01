@@ -268,19 +268,47 @@ HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Textu
                                     sources, sourceCount, output);
 }
 
+HRESULT CreateBlankTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                             Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    RenderTextures::MipLayout base;
+    RenderTextures::FormatLayout storage;
+    if (!SupportedTexture(desc) || !RenderTextures::TryMipLayout(desc, 0, base) ||
+        !RenderTextures::TryFormatLayout(desc.format, storage) || storage.block_width != 1 || storage.block_height != 1)
+        return E_INVALIDARG;
+
+    const std::uint32_t baseBytes = base.row_bytes * base.row_count;
+    std::unique_ptr<unsigned char[]> zeros(new (std::nothrow) unsigned char[baseBytes]());
+    if (!zeros)
+        return E_OUTOFMEMORY;
+    std::array<MipSource, D3D11_REQ_MIP_LEVELS> sources = {};
+    for (unsigned level = 0; level < desc.mip_levels; ++level)
+    {
+        RenderTextures::MipLayout mip;
+        if (!RenderTextures::TryMipLayout(desc, level, mip))
+            return E_INVALIDARG;
+        sources[level] = {zeros.get(), mip.row_bytes, baseBytes};
+    }
+    return CreateInitializedTexture(device, desc, NativeTextureFormat(desc.format), D3D11_USAGE_DEFAULT,
+                                    sources.data(), desc.mip_levels, output);
+}
+
 bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &texture, unsigned level,
-                           const TextureRegion &region, const MipSource &source)
+                           const TextureRegion &region, const MipSource &source, WW3DFormat format)
 {
     if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
         return false;
 
     D3D11_TEXTURE2D_DESC native = {};
     texture.GetDesc(&native);
-    if (native.Usage != D3D11_USAGE_DEFAULT || native.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
-        native.ArraySize != 1 || native.SampleDesc.Count != 1)
+    RenderTextures::FormatLayout storage;
+    if (native.Usage != D3D11_USAGE_DEFAULT || native.ArraySize != 1 || native.SampleDesc.Count != 1 ||
+        !RenderTextures::TryFormatLayout(format, storage) || storage.block_width != 1 || storage.block_height != 1 ||
+        (native.Format != NativeTextureFormat(format) &&
+         (format != WW3D_FORMAT_A8R8G8B8 || native.Format != DXGI_FORMAT_R8G8B8A8_UNORM)))
         return false;
 
-    const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, WW3D_FORMAT_A8R8G8B8};
+    const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, format};
     RenderTextures::MipLayout mip;
     if (!RenderTextures::TryMipLayout(desc, level, mip) || region.x >= mip.width || region.y >= mip.height ||
         region.width > mip.width - region.x || region.height > mip.height - region.y)
@@ -289,6 +317,12 @@ bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &textur
     const RenderTextures::Texture2DDesc sourceDesc = {region.width, region.height, 1, desc.format};
     RenderTextures::MipLayout sourceLayout;
     if (!RenderTextures::TryMipLayout(sourceDesc, 0, sourceLayout) || !ValidSource(sourceLayout, source))
+        return false;
+
+    Microsoft::WRL::ComPtr<ID3D11Device> contextDevice, textureDevice;
+    context.GetDevice(contextDevice.GetAddressOf());
+    texture.GetDevice(textureDevice.GetAddressOf());
+    if (contextDevice.Get() != textureDevice.Get() || FAILED(textureDevice->GetDeviceRemovedReason()))
         return false;
 
     const D3D11_BOX box = {region.x, region.y, 0, region.x + region.width, region.y + region.height, 1};

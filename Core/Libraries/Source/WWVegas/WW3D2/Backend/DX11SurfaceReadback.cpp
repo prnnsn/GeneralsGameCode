@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11SurfaceReadback.h"
+#include "WW3D2/Backend/DX11TextureFormat.h"
 
 #include <cstring>
 #include <new>
@@ -8,21 +9,24 @@
 namespace DX11Textures
 {
 // Readable mip views and direct readback have the same native storage contract.
-static bool SupportsReadback(const D3D11_TEXTURE2D_DESC &desc)
+static bool SupportsReadback(const D3D11_TEXTURE2D_DESC &desc, WW3DFormat format = WW3D_FORMAT_A8R8G8B8)
 {
-    return (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) &&
-           desc.ArraySize == 1 && desc.SampleDesc.Count == 1;
+    RenderTextures::FormatLayout layout;
+    return desc.ArraySize == 1 && desc.SampleDesc.Count == 1 &&
+        RenderTextures::TryFormatLayout(format, layout) && layout.block_width == 1 && layout.block_height == 1 &&
+        (desc.Format == NativeTextureFormat(format) ||
+         (format == WW3D_FORMAT_A8R8G8B8 && desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM));
 }
 
 HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source, unsigned mip,
-                           const TextureRegion &region, SurfacePixels &output)
+                           const TextureRegion &region, SurfacePixels &output, WW3DFormat format)
 {
     D3D11_TEXTURE2D_DESC native = {};
     source.GetDesc(&native);
-    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || !SupportsReadback(native))
+    if (context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || !SupportsReadback(native, format))
         return E_INVALIDARG;
 
-    const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, WW3D_FORMAT_A8R8G8B8};
+    const RenderTextures::Texture2DDesc desc = {native.Width, native.Height, native.MipLevels, format};
     RenderTextures::MipLayout sourceLayout;
     RenderTextures::MipLayout crop;
     if (!RenderTextures::TryMipLayout(desc, mip, sourceLayout) ||
@@ -43,7 +47,7 @@ HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source,
     next.width = crop.width;
     next.height = crop.height;
     next.rowPitch = crop.row_bytes;
-    next.format = WW3D_FORMAT_A8R8G8B8;
+    next.format = format;
     try
     {
         next.bytes.resize(std::size_t(crop.row_bytes) * crop.row_count);
@@ -82,7 +86,7 @@ HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source,
         {
             auto *dest = next.bytes.data() + std::size_t(y) * next.rowPitch;
             const auto *row = data + std::size_t(y) * mapped.RowPitch;
-            if (native.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+            if (native.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
                 std::memcpy(dest, row, next.rowPitch);
             else
             {

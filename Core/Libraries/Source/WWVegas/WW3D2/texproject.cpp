@@ -724,13 +724,12 @@ bool TexProjectClass::Compute_Texture
 
 	if (rtarget != nullptr)
 	{
-		// set projector for render context KJM
-		context->Texture_Projector=this;
-
 		/*
 		** Set the render target
 		*/
-		Renderer::Set_Render_Target_Texture(rtarget, ztarget);
+		if (!Renderer::Set_Render_Target_Texture(rtarget, ztarget))
+			return false;
+		context->Texture_Projector=this;
 
 		/*
 		** Set up the camera

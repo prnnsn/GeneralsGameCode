@@ -6,7 +6,7 @@
 namespace DX11Backend
 {
 // Borrowed by the DX11 renderer and its diagnostics, on the render thread.
-const Device &RendererDevice();
+Device &RendererDevice();
 HRESULT LastRendererResult();
 bool ReportRendererResult(HRESULT result, const char *operation);
 }

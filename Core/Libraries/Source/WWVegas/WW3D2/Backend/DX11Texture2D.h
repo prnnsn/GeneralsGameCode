@@ -72,6 +72,8 @@ HRESULT CreateSRGBDDSTexture2D(ID3D11Device &device, const unsigned char *file, 
 HRESULT CreateDefaultTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
                                const MipSource *sources, std::size_t sourceCount,
                                Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
+HRESULT CreateBlankTexture2D(ID3D11Device &device, const RenderTextures::Texture2DDesc &desc,
+                            Microsoft::WRL::ComPtr<ID3D11Texture2D> &output);
 
 struct TextureRegion
 {
@@ -84,7 +86,7 @@ struct TextureRegion
 // The source starts at the rectangle's first pixel. Use the owning device's
 // immediate context. True means that the validated update was submitted.
 bool UpdateTexture2DRegion(ID3D11DeviceContext &context, ID3D11Texture2D &texture, unsigned level,
-                           const TextureRegion &region, const MipSource &source);
+                           const TextureRegion &region, const MipSource &source, WW3DFormat format = WW3D_FORMAT_A8R8G8B8);
 
 // A single-level texture whose entire content is replaced on the render thread.
 // Replace uses the creating device's immediate context.

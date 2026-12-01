@@ -476,9 +476,35 @@ TextureClass * Renderer::Create_Render_Target_Texture(int width, int height, WW3
     return DX8Wrapper::Create_Render_Target(width, height, format);
 }
 
-void Renderer::Set_Render_Target_Texture(TextureClass * color, ZTextureClass * depth)
+void Renderer::Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget)
 {
+    D3DPOOL pool = D3DPOOL_DEFAULT;
+    switch (texture.Pool)
+    {
+    case TextureClass::POOL_DEFAULT: break;
+    case TextureClass::POOL_MANAGED: pool = D3DPOOL_MANAGED; break;
+    case TextureClass::POOL_SYSTEMMEM: pool = D3DPOOL_SYSTEMMEM; break;
+    default: WWASSERT(0);
+    }
+
+    const unsigned width = texture.Width;
+    const unsigned height = texture.Height;
+    const auto format = texture.TextureFormat;
+    const auto mipCount = texture.MipLevelCount;
+    texture.Poke_Texture(DX8Wrapper::_Create_DX8_Texture(width, height, format, mipCount, pool, renderTarget));
+    if (texture.Pool == TextureClass::POOL_DEFAULT)
+    {
+        texture.Set_Dirty();
+        DX8TextureManagerClass::Add(new DX8TextureTrackerClass(width, height, format, mipCount, &texture, renderTarget));
+    }
+}
+
+bool Renderer::Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth)
+{
+    if (!color || !color->Peek_D3D_Base_Texture() || (depth && !depth->Peek_D3D_Base_Texture()))
+        return false;
     DX8Wrapper::Set_Render_Target_With_Z(color, depth);
+    return true;
 }
 
 void Renderer::Restore_Default_Render_Target()

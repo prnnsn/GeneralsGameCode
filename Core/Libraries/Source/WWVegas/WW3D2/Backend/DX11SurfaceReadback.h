@@ -12,7 +12,7 @@ using SurfacePixels = RenderReadback::Image;
 // packed BGRA, top-down, including when the native source is RGBA.
 // On failure the caller's previous image is retained.
 HRESULT ReadSurfaceRegion(ID3D11DeviceContext &context, ID3D11Texture2D &source, unsigned mip,
-                           const TextureRegion &region, SurfacePixels &output);
+                           const TextureRegion &region, SurfacePixels &output, WW3DFormat format = WW3D_FORMAT_A8R8G8B8);
 
 // Retains the source resource independently of the caller's texture lifetime.
 // Supports single-sample, non-array BGRA and RGBA textures.

@@ -202,8 +202,10 @@ public:
     // The caller owns one reference. An unknown format uses the display format.
     static TextureClass * Create_Render_Target_Texture(int width, int height,
                                                        WW3DFormat format = WW3D_FORMAT_UNKNOWN);
-    // The color target is required. Null depth uses the default depth buffer.
-    static void Set_Render_Target_Texture(TextureClass * color, ZTextureClass * depth = nullptr);
+    static void Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget);
+    // The color target is required. Null depth uses compatible backend-owned depth.
+    // A rejected request leaves the previous target bound.
+    static bool Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth = nullptr);
     static void Restore_Default_Render_Target();
 
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.

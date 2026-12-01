@@ -1473,7 +1473,8 @@ void WaterRenderObjClass::renderMirror(CameraClass *cam)
 	Matrix3D	OldCameraMatrix=cam->Get_Transform();
 
 
-	Renderer::Set_Render_Target_Texture(m_pReflectionTexture);
+	if (!Renderer::Set_Render_Target_Texture(m_pReflectionTexture))
+		return;
 
 	// Clear the backbuffer
 	if (WW3D::Begin_Render(false,true,Vector3(0.0f,0.0f,0.0f)) == WW3D_ERROR_OK)	//clearing only z-buffer since background always filled with clouds

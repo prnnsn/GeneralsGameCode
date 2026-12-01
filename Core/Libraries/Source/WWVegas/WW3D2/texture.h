@@ -345,6 +345,7 @@ public:
 	virtual TextureClass* As_TextureClass() override { return this; }
 
 protected:
+	friend class Renderer;
 
 	WW3DFormat				TextureFormat;
 

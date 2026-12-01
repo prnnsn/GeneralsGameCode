@@ -48,7 +48,7 @@ HRESULT ResizeClientWindow(HWND window, int width, int height, RECT &oldRect)
 }
 }
 
-const DX11Backend::Device &DX11Backend::RendererDevice()
+DX11Backend::Device &DX11Backend::RendererDevice()
 {
     return state.device;
 }

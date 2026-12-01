@@ -40,4 +40,18 @@ HRESULT BindW3DTexture2D(ID3D11DeviceContext &context, UINT slot, const TextureC
     context.PSSetShaderResources(slot, 1, &view);
     return S_OK;
 }
+
+HRESULT GetW3DTexture2D(const TextureClass &texture, Microsoft::WRL::ComPtr<ID3D11Texture2D> &output)
+{
+    auto *view = static_cast<ID3D11ShaderResourceView *>(texture.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11));
+    if (!view)
+        return E_INVALIDARG;
+    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+    view->GetResource(resource.GetAddressOf());
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textureResource;
+    const HRESULT result = resource.As(&textureResource);
+    if (SUCCEEDED(result))
+        output = std::move(textureResource);
+    return result;
+}
 }
