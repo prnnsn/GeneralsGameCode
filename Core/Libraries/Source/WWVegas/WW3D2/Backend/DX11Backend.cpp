@@ -93,6 +93,7 @@ void Device::Shutdown()
     if (gpu.context)
         gpu.context->ClearState();
     pass2D.reset();
+    drawnTextures = {};
     worldPass.reset();
     world = {};
     stateCache.reset();

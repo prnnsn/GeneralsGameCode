@@ -29,6 +29,7 @@ struct RendererState
     HRESULT lastResult = E_UNEXPECTED;
     bool reportedUI = false;
     bool reportedWorldAndUI = false;
+    unsigned worldAndUIFrames = 0;
     RenderDeviceDescClass descriptions[deviceCount];
 };
 
@@ -126,6 +127,7 @@ void Renderer::Shutdown()
     state.interval = 0;
     state.lastResult = E_UNEXPECTED;
     state.reportedUI = state.reportedWorldAndUI = false;
+    state.worldAndUIFrames = 0;
     for (auto &description : state.descriptions)
         description = {};
 }
@@ -278,8 +280,14 @@ void Renderer::Flip_To_Primary()
     const auto frame = state.device.TakeDrawnTextures();
     const bool firstUI = frame.ui && !state.reportedUI;
     const bool firstWorldAndUI = frame.world && frame.ui && !state.reportedWorldAndUI;
-    const char *capture = firstWorldAndUI ? std::getenv("RTS_DX11_CAPTURE_WORLD") :
-        firstUI ? std::getenv("RTS_DX11_CAPTURE_UI") : nullptr;
+    // Let the replay finish its loading fade before recording the scene.
+    if (frame.world && frame.ui && state.worldAndUIFrames < 45)
+        ++state.worldAndUIFrames;
+    const bool settledScene = frame.world && frame.ui && state.worldAndUIFrames == 45;
+    if (settledScene)
+        ++state.worldAndUIFrames;
+    const char *capture = settledScene ? std::getenv("RTS_DX11_CAPTURE_WORLD") :
+        firstUI && !frame.world ? std::getenv("RTS_DX11_CAPTURE_UI") : nullptr;
     if (capture && *capture)
         WW3D::Make_Screen_Shot(capture, 1.0f, WW3D::BMP);
 

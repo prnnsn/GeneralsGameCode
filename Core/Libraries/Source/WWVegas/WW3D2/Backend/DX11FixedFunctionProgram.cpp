@@ -125,7 +125,19 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
     result = device.CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
                                        next.shader.GetAddressOf());
     if (SUCCEEDED(result))
-        result = source.createLayout(device, vertices, code->GetBufferPointer(), code->GetBufferSize(), next.layout);
+    {
+        auto inputs = vertices;
+        if (!source.lit)
+        {
+            // Staged particle and trail vertices share the skinned mesh stride.
+            // Their unlit shader does not read the normal in that stream.
+            inputs.count = 0;
+            for (unsigned i = 0; i < vertices.count; ++i)
+                if (vertices.attributes[i].semantic != RenderBuffers::Semantic::Normal)
+                    inputs.attributes[inputs.count++] = vertices.attributes[i];
+        }
+        result = source.createLayout(device, inputs, code->GetBufferPointer(), code->GetBufferSize(), next.layout);
+    }
     if (SUCCEEDED(result))
         result = CreateConstants(device, sizeof(TransformConstants), next.transforms);
     if (SUCCEEDED(result))

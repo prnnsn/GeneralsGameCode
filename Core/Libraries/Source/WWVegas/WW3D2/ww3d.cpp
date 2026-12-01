@@ -1253,6 +1253,11 @@ void WW3D::Render_And_Clear_Static_Sort_Lists(RenderInfoClass & rinfo)
 	AreStaticSortListsEnabled = old_enable;
 }
 
+bool WW3D::Is_Sorting_Enabled()
+{
+	return IsSortingEnabled && Renderer::Supports_Legacy_Shader_Programs();
+}
+
 void WW3D::Enable_Sorting(bool onoff)
 {
 	IsSortingEnabled = onoff;

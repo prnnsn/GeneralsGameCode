@@ -39,6 +39,7 @@
 
 #include "dx8vertexbuffer.h"
 #include "dx8wrapper.h"
+#include "Renderer.h"
 #include "dx8fvf.h"
 #include "dx8caps.h"
 #include "WWLib/thread.h"
@@ -736,6 +737,11 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 {
 	WWASSERT(fvf==dynamic_fvf_type);
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
+	if (!Renderer::Supports_Legacy_Shader_Programs()) {
+		Type = BUFFER_TYPE_DX11;
+		VertexBufferOffset = 0;
+		return;
+	}
 
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		Allocate_DX8_Dynamic_Buffer();
@@ -893,6 +899,10 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 	:
 	DynamicVBAccess(dynamic_vb_access_)
 {
+	if (DynamicVBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Vertices = new VertexFormatXYZNDUV2[DynamicVBAccess->Get_Vertex_Count()]();
+		return;
+	}
 	DX8_THREAD_ASSERT();
 	switch (DynamicVBAccess->Get_Type()) {
 	case BUFFER_TYPE_DYNAMIC_DX8:
@@ -935,6 +945,11 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 
 DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 {
+	if (DynamicVBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Renderer::Upload_Dynamic_Vertices(*DynamicVBAccess, Vertices, sizeof(*Vertices));
+		delete[] Vertices;
+		return;
+	}
 	DX8_THREAD_ASSERT();
 	switch (DynamicVBAccess->Get_Type()) {
 	case BUFFER_TYPE_DYNAMIC_DX8:

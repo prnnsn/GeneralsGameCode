@@ -38,6 +38,7 @@
 
 #include "dx8indexbuffer.h"
 #include "dx8wrapper.h"
+#include "Renderer.h"
 #include "dx8caps.h"
 #include "WWMath/sphere.h"
 #include "WWLib/thread.h"
@@ -393,6 +394,11 @@ DynamicIBAccessClass::DynamicIBAccessClass(unsigned short type_, unsigned short 
 	Type(type_)
 {
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
+	if (!Renderer::Supports_Legacy_Shader_Programs()) {
+		Type = BUFFER_TYPE_DX11;
+		IndexBufferOffset = 0;
+		return;
+	}
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		Allocate_DX8_Dynamic_Buffer();
 	}
@@ -451,6 +457,10 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 	:
 	DynamicIBAccess(ib_access_)
 {
+	if (DynamicIBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Indices = new unsigned short[DynamicIBAccess->Get_Index_Count()]();
+		return;
+	}
 	DX8_THREAD_ASSERT();
 	DynamicIBAccess->IndexBuffer->Add_Ref();
 	switch (DynamicIBAccess->Get_Type()) {
@@ -477,6 +487,11 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 
 DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 {
+	if (DynamicIBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Renderer::Upload_Dynamic_Indices(*DynamicIBAccess, Indices);
+		delete[] Indices;
+		return;
+	}
 	DX8_THREAD_ASSERT();
 	switch (DynamicIBAccess->Get_Type()) {
 	case BUFFER_TYPE_DYNAMIC_DX8:
