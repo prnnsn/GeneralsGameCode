@@ -103,14 +103,15 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
     {
         const char *entry;
         decltype(&DX11Input::CreatePositionDiffuseLayout) createLayout;
-        bool lit;
+        bool readNormal;
     };
     constexpr Sources sources[] = {
         {"TransformPositionDiffuse", DX11Input::CreatePositionDiffuseLayout, false},
         {"TransformPositionDiffuseSingleUV", DX11Input::CreatePositionDiffuseUVLayout, false},
         {"TransformPositionDiffuseUV", DX11Input::CreatePositionDiffuseUV2Layout, false},
         {"TransformLitPositionUV", DX11Input::CreateLitPositionUVLayout, true},
-        {"TransformLitPositionDiffuseUV", DX11Input::CreateLitPositionDiffuseUV2Layout, true}
+        {"TransformLitPositionDiffuseUV", DX11Input::CreateLitPositionDiffuseUV2Layout, true},
+        {"TransformTree", DX11Input::CreateTreePositionDiffuseUVLayout, true}
     };
     const auto index = static_cast<unsigned>(kind);
     if (index >= sizeof(sources) / sizeof(sources[0]))
@@ -127,7 +128,7 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
     if (SUCCEEDED(result))
     {
         auto inputs = vertices;
-        if (!source.lit)
+        if (!source.readNormal)
         {
             // Staged particle and trail vertices share the skinned mesh stride.
             // Their unlit shader does not read the normal in that stream.
@@ -144,8 +145,10 @@ HRESULT WorldProgram::Create(ID3D11Device &device, WorldLayout kind, const Rende
         result = CreateConstants(device, sizeof(FogConstants), next.fog);
     if (SUCCEEDED(result))
         result = CreateConstants(device, sizeof(TextureCoordinateConstants), next.coordinates);
-    if (SUCCEEDED(result) && source.lit)
+    if (SUCCEEDED(result) && (kind == WorldLayout::LitUV || kind == WorldLayout::LitColorUV2))
         result = CreateConstants(device, sizeof(LightingConstants), next.lights);
+    if (SUCCEEDED(result) && kind == WorldLayout::Tree)
+        result = CreateConstants(device, sizeof(TreeConstants), next.trees);
     if (SUCCEEDED(result))
         *this = std::move(next);
     return result;
@@ -163,6 +166,13 @@ HRESULT WorldProgram::Bind(ID3D11DeviceContext &context, const WorldConstants &v
     context.UpdateSubresource(coordinates.Get(), 0, nullptr, &values.coordinates, 0, 0);
     if (lights)
         context.UpdateSubresource(lights.Get(), 0, nullptr, &values.lights, 0, 0);
+
+    if (trees)
+    {
+        context.UpdateSubresource(trees.Get(), 0, nullptr, &values.trees, 0, 0);
+        auto *treeBuffer = trees.Get();
+        context.VSSetConstantBuffers(7, 1, &treeBuffer);
+    }
 
     auto *transformBuffer = transforms.Get();
     auto *fogBuffer = fog.Get();

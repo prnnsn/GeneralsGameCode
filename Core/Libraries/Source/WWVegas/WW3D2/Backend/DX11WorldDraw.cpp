@@ -45,7 +45,9 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
             ++uvCount;
     }
     WorldLayout kind;
-    if (diffuse && normal && uvCount == 2 && world.lighting)
+    if (diffuse && normal && uvCount == 1 && world.treeVertices)
+        kind = WorldLayout::Tree;
+    else if (diffuse && normal && uvCount == 2 && world.lighting)
         kind = WorldLayout::LitColorUV2;
     else if (!diffuse && normal && uvCount == 1)
         kind = WorldLayout::LitUV;

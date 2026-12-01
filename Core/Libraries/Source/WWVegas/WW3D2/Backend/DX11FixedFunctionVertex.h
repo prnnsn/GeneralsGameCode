@@ -113,12 +113,19 @@ struct alignas(16) LightingConstants
 };
 static_assert(sizeof(LightingConstants) == 256);
 
+struct alignas(16) TreeConstants
+{
+    static constexpr unsigned SwayTypes = 11;
+    float offsets[SwayTypes][4];
+};
+
 struct WorldConstants
 {
     TransformConstants transforms = {};
     FogConstants fog = {};
     TextureCoordinateConstants coordinates;
     LightingConstants lights = {};
+    TreeConstants trees = {};
 };
 
 inline constexpr char PositionDiffuseUVShader[] = R"(
@@ -210,6 +217,21 @@ VertexOutput TransformPositionDiffuseUV(float3 position : POSITION, float4 diffu
 VertexOutput TransformPositionDiffuseSingleUV(float3 position : POSITION, float4 diffuse : COLOR0, float2 uv : TEXCOORD0)
 {
     return TransformVertex(position, diffuse, uv, uv, float3(0, 0, 0), true);
+}
+cbuffer TreeSway : register(b7)
+{
+    float4 swayOffsets[11];
+};
+VertexOutput TransformTree(float3 position : POSITION, float3 tree : NORMAL, float4 diffuse : COLOR0,
+                           float2 uv : TEXCOORD0)
+{
+    // The W3D tree stream stores sway type, push darkening and base height in NORMAL.
+    const float3 bent = position + (position.z - tree.z) * swayOffsets[min((uint)tree.x, 10u)].xyz;
+    VertexOutput result = TransformVertex(bent, diffuse * tree.y, uv, uv, float3(0, 0, 0), true);
+    // Keep the shroud anchored to the unbent tree, as in the original Trees.vso.
+    const float3 unbentView = mul(view, mul(world, float4(position, 1))).xyz;
+    result.detailUV = MapTextureCoordinates(detailCoordinates, uv, uv, uv, unbentView, float3(0, 0, 0), true);
+    return result;
 }
 VertexOutput TransformPositionDiffuse(float3 position : POSITION, float4 diffuse : COLOR0)
 {

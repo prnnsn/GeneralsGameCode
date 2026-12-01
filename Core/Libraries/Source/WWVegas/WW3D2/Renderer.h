@@ -302,6 +302,8 @@ public:
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Normalize_Normals(bool value);
+    // Select the tree vertex path until called with a null array. Sway types start at one.
+    static void Set_Tree_Sway(const Vector3 * offsets, unsigned count);
     static void Set_Cull(Cull value, StateWrite mode = StateWrite::Cached);
     static void Set_Fill_Mode(FillMode value);
     static void Set_Lighting(bool value);

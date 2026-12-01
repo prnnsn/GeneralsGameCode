@@ -1912,6 +1912,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	{
 		if (!m_vertexBufferTiles || !m_indexBuffer || Is_Hidden())
 			return;
+		if (m_treeBuffer)
+			m_treeBuffer->setIsTerrain();
 		Renderer::Set_Transform(RenderTransform_World, Transform);
 		Renderer::Set_Material(m_vertexMaterialClass);
 		Renderer::Set_Texture(0, m_disableTextures ? nullptr : m_stageZeroTexture);

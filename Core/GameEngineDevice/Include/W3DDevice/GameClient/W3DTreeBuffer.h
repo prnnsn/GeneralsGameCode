@@ -220,8 +220,8 @@ private:
 				MAX_BUFFERS = 1,
 				SORT_ITERATIONS_PER_FRAME=10};
 	enum {PARTITION_WIDTH_HEIGHT = 100};
-	DX8VertexBufferClass	*m_vertexTree[MAX_BUFFERS];	///<Tree vertex buffer.
-	DX8IndexBufferClass			*m_indexTree[MAX_BUFFERS];	///<indices defining a triangles for the tree drawing.
+	VertexBufferClass	*m_vertexTree[MAX_BUFFERS];	///<Tree vertex buffer.
+	IndexBufferClass			*m_indexTree[MAX_BUFFERS];	///<indices defining a triangles for the tree drawing.
 	DWORD					m_dwTreePixelShader;	///<handle to D3D pixel shader
 	DWORD					m_dwTreeVertexShader;	///<handle to D3D vertex shader
 
@@ -241,7 +241,7 @@ private:
 	Bool		m_initialized;		///< True if the subsystem initialized.
 	Bool		m_isTerrainPass;  ///< True if the terrain was drawn in this W3D scene render pass.
 	Bool		m_needToUpdateTexture; ///< True if we need to update the texture.
-	TTreeType m_treeTypes[MAX_TYPES];	///< Info about a kind of tree.
+	TTreeType m_treeTypes[MAX_TYPES] = {};	///< Info about a kind of tree.
 	Int			m_numTreeTypes;						///< Number of entries in m_treeTypes.
 
 	Int			m_numTiles;
@@ -275,6 +275,7 @@ protected:
 	void sort( Int iterations );								 ///< Performs partial bubble sort.
 #endif
 	void updateTexture();
+	void drawNativeTrees(const Vector3 *swayFactor);
 
 	Int  getPartitionBucket(const Coord3D &pos) const;
 

@@ -194,6 +194,23 @@ void Renderer::Set_Material(const VertexMaterialClass *material)
 }
 
 void Renderer::Set_Normalize_Normals(bool value) { RendererDevice().World().constants.lights.normalizeNormals = value; }
+
+void Renderer::Set_Tree_Sway(const Vector3 *offsets, unsigned count)
+{
+    auto &world = RendererDevice().World();
+    world.treeVertices = offsets != nullptr;
+    if (!world.treeVertices)
+        return;
+
+    auto &sway = world.constants.trees;
+    sway = {};
+    for (unsigned i = 0; i < count && i + 1 < DX11FixedFunction::TreeConstants::SwayTypes; ++i)
+    {
+        sway.offsets[i + 1][0] = offsets[i].X;
+        sway.offsets[i + 1][1] = offsets[i].Y;
+        sway.offsets[i + 1][2] = offsets[i].Z;
+    }
+}
 void Renderer::Set_Lighting(bool value) { RendererDevice().World().lighting = value; }
 
 void Renderer::Set_Fog(bool enabled, const Vector3 &color, float start, float end)

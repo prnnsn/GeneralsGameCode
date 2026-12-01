@@ -39,7 +39,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
 };
 
-enum class WorldLayout { Color, ColorUV, ColorUV2, LitUV, LitColorUV2 };
+enum class WorldLayout { Color, ColorUV, ColorUV2, LitUV, LitColorUV2, Tree };
 
 class WorldProgram
 {
@@ -51,7 +51,7 @@ public:
 private:
     Microsoft::WRL::ComPtr<ID3D11VertexShader> shader;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
-    Microsoft::WRL::ComPtr<ID3D11Buffer> transforms, fog, coordinates, lights;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> transforms, fog, coordinates, lights, trees;
 };
 
 // Pixel program for the translated legacy texture stages. Vertex layout,

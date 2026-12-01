@@ -56,6 +56,7 @@ struct WorldDrawState
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
     bool lighting = false;
+    bool treeVertices = false;
     bool fogEnabled = false;
     DX11FixedFunction::FogMode shaderFog = DX11FixedFunction::FogMode::Disabled;
     bool alphaEnabled = false;

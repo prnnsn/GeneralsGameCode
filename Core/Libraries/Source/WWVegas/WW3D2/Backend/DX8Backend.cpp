@@ -1278,6 +1278,8 @@ void Renderer::Set_Alpha_Compare(Compare value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHAFUNC,To_D3D_Compare(value),mode);
 }
+void Renderer::Set_Tree_Sway(const Vector3 *, unsigned) {}
+
 void Renderer::Set_Normalize_Normals(bool value)
 {
     DX8Wrapper::Set_DX8_Render_State(D3DRS_NORMALIZENORMALS, value ? TRUE : FALSE);
