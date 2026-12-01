@@ -388,6 +388,12 @@ The experimental renderer now reads the existing `Options.ini` key `AntiAliasing
 
 MSAA applies at startup in the windowed experimental game. The stock Russian localization labels 2× as `Низкий` and 4× as `Высокий`. The stock Russian and English CSFs lack `GUI:AntiAliasing3` for 8×. To request 8× for a direct test, set `AntiAliasing = 8` in the user's `Options.ini` with the game closed and restore the previous value afterwards. Fullscreen and Debug Layer validation remain under the 13e.3 acceptance gates. For rollback, use the previous experimental EXE or revert the source commit above and rebuild the experimental target.
 
+The owner confirmed the windowed MSAA manual checks for `2114c905971e419358e1ba68b0a3cdbc13d01b4d`. The same test report identifies visible terrain texture noise at very high camera zoom-out. The exact height and whether DX8 exhibits the same effect remain unverified.
+
+### Follow-up on distant terrain texture shimmer
+
+Track under the GFX 13e.3 visual compatibility gate and issue #125. Reproduce in a fixed scene with matching camera, resolution and game settings on DX8 and DX11. Include camera movement, the existing 2400 and 3000 zoom reference points, and the distance where the effect first appears. Compare bilinear and 8× anisotropic filtering with MSAA off and at 4×. Inspect the terrain atlas mip chain, the sampler bound for each terrain pass and any mip bias or detail-layer contribution before choosing a fix. Acceptance requires reduced distant shimmer while retaining comparable terrain detail at ordinary camera heights.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
