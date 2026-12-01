@@ -508,6 +508,24 @@ Win32 Release code candidate `fedd49a8488ee0d11ce508744d29e7d4d1c5a5dc` on `grap
 
 Option 2 in `Compare-RoadsTerrainBlend.cmd` runs the DX8 reference on the same stock game data. For source rollback revert the corresponding commits and rebuild the experimental executable.
 
+## Zero Hour cloud shadows and terrain lighting
+
+Win32 Release code candidate `293cd0926b0d20a0518a185810e49cbd082b0275` on `graphics/gfx-13e2-game-dx11`. DX11 executable SHA-256 `48063B10B8A4A6864D6B6F243F449AA50937073D702BA253BCC25998B3C883F8`. DX8 reference SHA-256 `157BF8F230E227E3AB7955EACE292635AD996B1F841A75BE802093D3A83E1DB8`. Binaries and validation logs are in `Backups/GFX13e3-TerrainProjections-20261201-124200Z`.
+
+- `HeightMap.cpp` uses one RGB-only depth-equal pass for either or both existing textures after the base terrain, third blend and roads. The diagnostic white tiles, scorch marks, bridge decks and shroud draw later. Bridge deck cloud projection and reflection passes remain outside this slice.
+- `W3DShaderManager.cpp` and its header expose the projection matrices through the existing Renderer view transform. DX11 reuses the legacy world scale and animated cloud offsets. The existing `UseCloudMap` and `UseLightMap` options keep their meaning. Cloud shadows follow the day/night setting. Assets, map formats, simulation and replay formats are unchanged.
+
+| Check | Result |
+| --- | --- |
+| Matched DX11 captures | Stock replays 3 and 4 present terrain and HUD at 800×600. Replay 3, Tournament B, exercises all four combinations at game time 00:01.15. With both settings off, a 44,145-pixel land crop and a 2,747-pixel road crop match the previous DX11 build exactly. In the land crop the mean RGB-channel shift is −21.68 for cloud, −20.43 for light and −39.84 for both. In the road crop the shifts are −8.49, −5.22 and −13.41. World and HUD also render on replay 4 with both settings on. The rendered replay harness stops on capture. |
+| Configuration isolation | `-replay` uses `Options_Instance02.ini`. The capture harness applies the four combinations there with the Custom preset and checks the restored profile SHA-256. |
+| Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference markers with zero CRC mismatches. Both CMD launcher options open the expected binary and exit with code 0. |
+| Owner test | Pending. On Tournament B, switch on Cloud Shadows and Ground Lighting in Custom graphics detail. Compare each effect separately and together. Check moving shade across the road and terrain while panning and zooming. Compare the same camera view in DX8 and reload the map. |
+
+Launch `Compare-TerrainProjections.cmd` from the artifact directory. Option 1 is the experimental DX11 executable. Option 2 is the DX8 reference on the same stock game data. For source rollback revert `293cd0926` and rebuild the experimental executable.
+
+
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
