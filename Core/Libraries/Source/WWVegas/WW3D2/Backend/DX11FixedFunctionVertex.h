@@ -35,6 +35,7 @@ enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmo
 enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5, DiffuseWithTextureAlpha = 6, ScaleWithDiffuseAlpha = 7, BumpEnvironment = 8 };
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 enum class MeshShroudMode : std::uint32_t { Disabled = 0, Modulate = 1, Blend = 2 };
+enum class WaterHighlights : std::uint32_t { Disabled = 0, Flat = 1, River = 2 };
 
 inline constexpr unsigned MeshShadowCount = 8;
 
@@ -50,11 +51,13 @@ struct alignas(16) TextureStageConstants
     float outputAlphaScale = 1.0f;
     float outputColorScale = 1.0f;
     unsigned projectedShadowCount = 0;
-    unsigned shadowPadding[3] = {};
+    WaterHighlights water = WaterHighlights::Disabled;
+    unsigned shadowPadding[2] = {};
     float projectedShadows[MeshShadowCount][3][4] = {};
     float bumpMatrix[4] = {};
+    float waterNoiseProjection[2][4] = {};
 };
-static_assert(sizeof(TextureStageConstants) == 64 + MeshShadowCount * 48);
+static_assert(sizeof(TextureStageConstants) == 96 + MeshShadowCount * 48);
 
 enum class UVSource : std::uint32_t
 {
@@ -365,9 +368,15 @@ cbuffer TextureStages : register(b1)
     float outputAlphaScale;
     float outputColorScale;
     uint projectedShadowCount;
+    uint waterMode;
     row_major float3x4 projectedShadows[8];
     float4 bumpMatrix;
+    row_major float2x4 waterNoiseProjection;
 };
+Texture2D<float4> terrainStageTwo : register(t2);
+Texture2D<float4> terrainStageThree : register(t3);
+SamplerState terrainStageTwoSampler : register(s2);
+SamplerState terrainStageThreeSampler : register(s3);
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
 {
@@ -429,11 +438,33 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
             current = float4(gray, gray, gray, first.a * input.diffuse.a);
         }
     }
-    current = saturate(current);
-    if (detailMode || detailAlphaMode)
+    if (waterMode)
     {
-        const float4 detail = detailTexture.Sample(detailSampler, detailUV);
-        current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
+        const float2 noiseUV = mul(waterNoiseProjection, float4(input.viewPosition, 1.0));
+        const float3 highlights = terrainStageTwo.Sample(terrainStageTwoSampler, input.uv.xy / input.uv.z).rgb
+                                 * terrainStageThree.Sample(terrainStageThreeSampler, noiseUV).rgb;
+        if (waterMode == 2)
+        {
+            const float4 edge = detailTexture.Sample(detailSampler, detailUV);
+            current.rgb += (highlights + edge.rgb) * input.diffuse.a;
+            current.a = OutputDecal(input).a * edge.a;
+        }
+        else
+        {
+            current.rgb += highlights;
+            if (detailMode)
+                current.rgb = CombineDetailColor(current, detailTexture.Sample(detailSampler, detailUV));
+        }
+        current = saturate(current);
+    }
+    else
+    {
+        current = saturate(current);
+        if (detailMode || detailAlphaMode)
+        {
+            const float4 detail = detailTexture.Sample(detailSampler, detailUV);
+            current = saturate(float4(CombineDetailColor(current, detail), CombineDetailAlpha(current.a, detail.a)));
+        }
     }
     // Round the scaled alpha before subtraction. Fusing the operations can
     // move a UNORM texel across an inclusive boundary on some drivers.
@@ -471,10 +502,6 @@ cbuffer TerrainCoordinates : register(b6)
     row_major float2x4 stageTwoCoordinates;
     row_major float2x4 stageThreeCoordinates;
 };
-Texture2D<float4> terrainStageTwo : register(t2);
-Texture2D<float4> terrainStageThree : register(t3);
-SamplerState terrainStageTwoSampler : register(s2);
-SamplerState terrainStageThreeSampler : register(s3);
 struct TerrainVertexOutput
 {
     float4 position : SV_Position;

@@ -1457,6 +1457,8 @@ void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_PROJECTED | D3DTTFF_COUNT3);
 }
 
+void Renderer::Set_Water_Highlights(bool, bool, float, float) {}
+
 void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)
 {
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT00, F2DW(cosine));

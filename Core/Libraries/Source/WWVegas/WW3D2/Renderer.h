@@ -336,6 +336,8 @@ public:
     static void Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform);
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
     static void Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine);
+    // Native water program: stages 2 and 3 supply highlights and moving noise.
+    static void Set_Water_Highlights(bool enabled, bool river, float noiseScale, float noiseOffset);
     static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                     const Matrix4x4 & transform);
     static void Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);

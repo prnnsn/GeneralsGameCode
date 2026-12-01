@@ -20,6 +20,7 @@ using DX11FixedFunction::FogMode;
 using DX11FixedFunction::PrimaryColor;
 using DX11FixedFunction::UVSource;
 using DX11FixedFunction::UVTransformMode;
+using DX11FixedFunction::WaterHighlights;
 
 namespace
 {
@@ -262,6 +263,7 @@ void Renderer::Set_Shader(const ShaderClass &shader)
     world.alphaEnabled = output.alphaTest;
     world.alphaCompare = output.alphaCompare == Compare::LessEqual ? AlphaTest::LessEqual : AlphaTest::GreaterEqual;
     world.stages.alphaReference = output.alphaReference;
+    world.stages.water = WaterHighlights::Disabled;
     world.shaderFog = static_cast<FogMode>(shader.Get_Fog_Func());
 
     constexpr PrimaryColor primary[] = {PrimaryColor::Select, PrimaryColor::Scale, PrimaryColor::Add,
@@ -283,6 +285,28 @@ void Renderer::Set_Shader(const ShaderClass &shader)
     {
         world.stages.detail = DetailColor::Keep;
         world.stages.alpha = DetailAlpha::Keep;
+    }
+}
+
+void Renderer::Set_Water_Highlights(bool enabled, bool river, float scale, float offset)
+{
+    auto &device = RendererDevice();
+    if (!device.IsRenderThread() || FAILED(device.DeviceStatus()))
+        return;
+
+    auto &stages = device.World().stages;
+    stages.water = !enabled ? WaterHighlights::Disabled : river ? WaterHighlights::River : WaterHighlights::Flat;
+    if (enabled)
+    {
+        Matrix4x4 view;
+        Get_Transform(RenderTransform_View, view);
+        const Matrix4x4 inverseView = view.Inverse();
+        for (unsigned row = 0; row < 2; ++row)
+        {
+            for (unsigned column = 0; column < 4; ++column)
+                stages.waterNoiseProjection[row][column] = inverseView[row][column] * scale;
+            stages.waterNoiseProjection[row][3] += offset;
+        }
     }
 }
 

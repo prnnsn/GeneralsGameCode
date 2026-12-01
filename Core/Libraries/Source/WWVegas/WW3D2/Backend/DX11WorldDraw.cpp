@@ -109,6 +109,11 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         stages.detail = DX11FixedFunction::DetailColor::Keep;
         stages.alpha = DX11FixedFunction::DetailAlpha::Keep;
     }
+    if (stages.water != DX11FixedFunction::WaterHighlights::Disabled &&
+        (stages.primary == DX11FixedFunction::PrimaryColor::Diffuse ||
+         !StateCache().HasTexture(2, active.color.Get()) || !StateCache().HasTexture(3, active.color.Get()) ||
+         (stages.water == DX11FixedFunction::WaterHighlights::River && !StateCache().HasTexture(1, active.color.Get()))))
+        stages.water = DX11FixedFunction::WaterHighlights::Disabled;
     if (!StateCache().HasTexture(DX11States::MeshShroudSlot, active.color.Get()))
         stages.shroud = DX11FixedFunction::MeshShroudMode::Disabled;
     stages.alphaTest = world.alphaEnabled ? world.alphaCompare : DX11FixedFunction::AlphaTest::Disabled;

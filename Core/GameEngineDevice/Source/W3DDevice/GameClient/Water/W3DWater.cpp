@@ -1589,6 +1589,8 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 			if (!m_drawingRiver || m_disableRiver)
 				renderWaterMesh();
 		}
+		else if (m_waterType == WATER_TYPE_1_FB_REFLECTION)
+			renderWater(); // The original framebuffer reflection is disabled.
 		// TheSuperHackers @feature Keep the shore and sky passes in the same scene order.
 		renderSkyBox();
 		if (m_waterTrackSystem && TheTerrainRenderObject)
@@ -3035,7 +3037,7 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	Renderer::Set_Texture(1, nullptr);
 	if (river)
 	{
-		// River vertices already carry shroud. The edge map contributes only alpha.
+		// River vertices already carry shroud. Keep the edge alpha for the untextured-highlight fallback.
 		if (m_riverAlphaEdge)
 		{
 			shader.Set_Post_Detail_Alpha_Func(ShaderClass::DETAILALPHA_SCALE);
@@ -3059,6 +3061,20 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	}
 
 	Renderer::Set_Shader(shader);
+	const bool highlights = m_waterSparklesTexture && m_waterNoiseTexture && (!river || m_riverAlphaEdge);
+	if (highlights)
+	{
+		Renderer::Set_Texture(2, m_waterSparklesTexture);
+		Renderer::Set_Texture(3, m_waterNoiseTexture);
+		for (unsigned stage : {2u, 3u})
+		{
+			Renderer::Set_Texture_Address_U(stage, Renderer::TextureAddress::Wrap);
+			Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Wrap);
+			Renderer::Set_Texture_Min_Filter(stage, Renderer::TextureFilter::Linear);
+			Renderer::Set_Texture_Mag_Filter(stage, Renderer::TextureFilter::Linear);
+		}
+		Renderer::Set_Water_Highlights(true, river, NOISE_REPEAT_FACTOR, m_riverVOrigin);
+	}
 	const auto previousMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
 	// TheSuperHackers @feature The terrain writes shoreline opacity into destination
 	// alpha before water is drawn. Preserve it for later water polygons.
@@ -3078,6 +3094,12 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	else
 		Renderer::Draw_Triangles(0, triangles, 0, vertices);
 	Renderer::Set_Color_Write_Mask(previousMask);
+	if (highlights)
+	{
+		Renderer::Set_Water_Highlights(false, false, 0.0f, 0.0f);
+		Renderer::Set_Texture(3, nullptr);
+		Renderer::Set_Texture(2, nullptr);
+	}
 	Renderer::Set_Passthrough_Coordinates(1, 0);
 	Renderer::Set_Texture(1, nullptr);
 	Renderer::Set_Texture(0, nullptr);
