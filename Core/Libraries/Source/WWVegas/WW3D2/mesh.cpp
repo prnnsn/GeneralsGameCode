@@ -387,6 +387,9 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 		if (	Model->Get_Flag(MeshGeometryClass::SKIN) ||
 				CollisionMath::Overlap_Test(frustum,Get_Bounding_Box())!=CollisionMath::OUTSIDE )
 		{
+			if (Renderer::Try_Draw_Mesh(*this, rinfo))
+				return;
+
 			bool rendered_something = false;
 
 			/*

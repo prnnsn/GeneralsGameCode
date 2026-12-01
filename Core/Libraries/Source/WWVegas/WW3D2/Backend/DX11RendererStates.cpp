@@ -64,6 +64,11 @@ void Renderer::Set_Blend_Enable(bool value, StateWrite mode)
     WriteState(&Pipeline::blend, &Blend::enabled, value, mode);
 }
 
+void Renderer::Set_Blend_Operation(BlendOperation value, StateWrite mode)
+{
+    WriteState(&Pipeline::blend, &Blend::operation, value, mode);
+}
+
 bool Renderer::Supports_Color_Write_Mask()
 {
     return Is_Device_Ready();

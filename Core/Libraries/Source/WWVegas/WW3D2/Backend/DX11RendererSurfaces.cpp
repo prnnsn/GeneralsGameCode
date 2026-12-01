@@ -3,15 +3,69 @@
 #include "WW3D2/Backend/DX11W3DSurface.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/bitmaphandler.h"
 #include "WW3D2/texture.h"
 #include "WWLib/ref_ptr.h"
 
+#include <algorithm>
 #include <climits>
+#include <cstring>
 
 void Renderer::Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format)
 {
     DX11Backend::ReportRendererResult(surface.Allocate_CPU_Surface(width, height, format) ? S_OK : E_INVALIDARG,
                                       "allocate DX11 offscreen surface");
+}
+
+void Renderer::Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface)
+{
+    SurfaceClass::SurfaceDescription desc;
+    surface.Get_Description(desc);
+    const unsigned pixelBytes = surface.Get_Bytes_Per_Pixel();
+    if (!pixelBytes || !desc.Width || !desc.Height)
+        return;
+    auto staged = Create_Load_Texture_2D(desc.Width, desc.Height, desc.Format, texture.Get_Mip_Level_Count());
+    unsigned char *data[D3D11_REQ_MIP_LEVELS] = {};
+    unsigned pitches[D3D11_REQ_MIP_LEVELS] = {};
+    const unsigned count = Map_Texture_2D_Mips(staged, data, pitches, std::size(data));
+    int sourcePitch;
+    const auto *source = count ? static_cast<const unsigned char *>(surface.Lock_Read_Only(&sourcePitch)) : nullptr;
+    if (source)
+    {
+        for (unsigned y = 0; y < desc.Height; ++y)
+            std::memcpy(data[0] + y * pitches[0], source + y * sourcePitch, desc.Width * pixelBytes);
+        surface.Unlock();
+
+        for (unsigned level = 1; level < count; ++level)
+        {
+            const unsigned sourceWidth = std::max(desc.Width >> (level - 1), 1u);
+            const unsigned sourceHeight = std::max(desc.Height >> (level - 1), 1u);
+            for (unsigned y = 0; y < std::max(sourceHeight / 2, 1u); ++y)
+            {
+                const auto *top = data[level - 1] + y * 2 * pitches[level - 1];
+                const auto *bottom = sourceHeight > 1 ? top + pitches[level - 1] : top;
+                for (unsigned x = 0; x < std::max(sourceWidth / 2, 1u); ++x)
+                {
+                    const unsigned left = x * 2 * pixelBytes;
+                    const unsigned right = sourceWidth > 1 ? left + pixelBytes : left;
+                    unsigned a, b, c, d;
+                    BitmapHandlerClass::Read_B8G8R8A8(a, top + left, desc.Format, nullptr, 0);
+                    BitmapHandlerClass::Read_B8G8R8A8(b, top + right, desc.Format, nullptr, 0);
+                    BitmapHandlerClass::Read_B8G8R8A8(c, bottom + left, desc.Format, nullptr, 0);
+                    BitmapHandlerClass::Read_B8G8R8A8(d, bottom + right, desc.Format, nullptr, 0);
+                    BitmapHandlerClass::Write_B8G8R8A8(data[level] + y * pitches[level] + x * pixelBytes, desc.Format,
+                        BitmapHandlerClass::Combine_A8R8G8B8(a, b, c, d));
+                }
+            }
+        }
+    }
+    const bool ready = count && Unmap_Texture_2D_Mips(staged, data, pitches, count);
+    if (!source || !ready || !Apply_Load_Texture_2D(texture, staged, true))
+    {
+        Release_Texture_2D(staged);
+        Apply_Missing_Texture_2D(texture);
+        DX11Backend::ReportRendererResult(E_FAIL, "upload DX11 texture from W3D surface");
+    }
 }
 
 SurfaceClass *Renderer::Get_Back_Buffer_Surface()

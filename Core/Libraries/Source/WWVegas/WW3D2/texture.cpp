@@ -759,14 +759,7 @@ TextureClass::TextureClass
 	default: break;
 	}
 
-	Poke_Texture
-	(
-		DX8Wrapper::_Create_DX8_Texture
-		(
-			surface->Peek_D3D_Surface(),
-			mip_level_count
-		)
-	);
+	Renderer::Allocate_Texture_2D_From_Surface(*this, *surface);
 	LastAccessed=WW3D::Get_Sync_Time();
 }
 

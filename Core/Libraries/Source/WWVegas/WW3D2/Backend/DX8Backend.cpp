@@ -344,6 +344,12 @@ void Renderer::Flush_Meshes()
     TheDX8MeshRenderer.Flush();
 }
 
+bool Renderer::Try_Draw_Mesh(MeshClass &, RenderInfoClass &)
+{
+    // DX8 queues the mesh in its FVF category after this call.
+    return false;
+}
+
 void Renderer::Clear_Pending_Mesh_Deletes()
 {
     TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
@@ -497,6 +503,11 @@ void Renderer::Allocate_Procedural_Texture_2D(TextureClass &texture, bool render
         texture.Set_Dirty();
         DX8TextureManagerClass::Add(new DX8TextureTrackerClass(width, height, format, mipCount, &texture, renderTarget));
     }
+}
+
+void Renderer::Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface)
+{
+    texture.Poke_Texture(DX8Wrapper::_Create_DX8_Texture(surface.Peek_D3D_Surface(), texture.MipLevelCount));
 }
 
 bool Renderer::Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth)
@@ -866,21 +877,26 @@ VertexBufferClass * Renderer::Create_Rewritable_Vertex_Buffer(const RenderBuffer
     if (!Can_Create_Rewritable_Buffer(desc, Role::Vertex))
         return nullptr;
 
-    // XYZDUV1 is the first migrated producer. Compare the layout before passing its FVF to DX8.
-    VertexLayout expected;
-    if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZDUV1, desc.stride_bytes, expected) ||
-        desc.layout.count != expected.count)
-        return nullptr;
-    for (unsigned i = 0; i < expected.count; ++i)
+    constexpr unsigned supported[] = {DX8_FVF_XYZDUV1, DX8_FVF_XYZDUV2, DX8_FVF_XYZNUV2, DX8_FVF_XYZNDUV2};
+    unsigned matchedFVF = 0;
+    for (unsigned fvf : supported)
     {
-        const Attribute & actual = desc.layout.attributes[i];
-        const Attribute & native = expected.attributes[i];
-        if (actual.semantic != native.semantic || actual.semantic_index != native.semantic_index ||
-            actual.type != native.type || actual.byte_offset != native.byte_offset)
-            return nullptr;
+        VertexLayout expected;
+        if (DX8VertexLayout::TryDecode(fvf, desc.stride_bytes, expected) && desc.layout.count == expected.count &&
+            std::equal(expected.attributes, expected.attributes + expected.count, desc.layout.attributes,
+                [](const Attribute &a, const Attribute &b) {
+                    return a.semantic == b.semantic && a.semantic_index == b.semantic_index &&
+                        a.type == b.type && a.byte_offset == b.byte_offset;
+                }))
+        {
+            matchedFVF = fvf;
+            break;
+        }
     }
+    if (!matchedFVF)
+        return nullptr;
 
-    auto * buffer = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZDUV1, static_cast<unsigned short>(desc.element_count),
+    auto * buffer = NEW_REF(DX8VertexBufferClass, (matchedFVF, static_cast<unsigned short>(desc.element_count),
                                                   DX8VertexBufferClass::USAGE_DEFAULT, false));
     if (!buffer->Get_DX8_Vertex_Buffer())
         REF_PTR_RELEASE(buffer);
@@ -1231,6 +1247,10 @@ void Renderer::Set_Destination_Blend(BlendFactor value, StateWrite mode)
 void Renderer::Set_Blend_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHABLENDENABLE,value ? TRUE : FALSE,mode);
+}
+void Renderer::Set_Blend_Operation(BlendOperation value, StateWrite mode)
+{
+    Write_Render_State(D3DRS_BLENDOP, value == BlendOperation::ReverseSubtract ? D3DBLENDOP_REVSUBTRACT : D3DBLENDOP_ADD, mode);
 }
 bool Renderer::Supports_Color_Write_Mask()
 {

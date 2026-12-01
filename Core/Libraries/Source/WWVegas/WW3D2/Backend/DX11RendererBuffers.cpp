@@ -17,7 +17,7 @@ using DX11Backend::ReportRendererResult;
 class RewritableVertices final : public VertexBufferClass
 {
 public:
-    explicit RewritableVertices(unsigned short count) : VertexBufferClass(BUFFER_TYPE_DX11, DX8_FVF_XYZDUV1, count) {}
+    RewritableVertices(unsigned short count, unsigned fvf) : VertexBufferClass(BUFFER_TYPE_DX11, fvf, count) {}
     DX11Buffers::RewritableBuffer resource;
 };
 
@@ -34,14 +34,14 @@ bool SameAttribute(const Attribute &left, const Attribute &right)
         left.type == right.type && left.byte_offset == right.byte_offset;
 }
 
-template <typename Buffer>
-Buffer *Allocate(const BufferDesc &desc, Role role)
+template <typename Buffer, typename... Args>
+Buffer *Allocate(const BufferDesc &desc, Role role, Args... args)
 {
     const auto &device = RendererDevice();
     std::uint32_t bytes;
     if (!device.IsRenderThread() || FAILED(device.DeviceStatus()) || desc.role != role || !TryBufferSize(desc, bytes))
         return nullptr;
-    auto *buffer = new Buffer(static_cast<unsigned short>(desc.element_count));
+    auto *buffer = new Buffer(static_cast<unsigned short>(desc.element_count), args...);
     const HRESULT result = buffer->resource.Create(*device.NativeDevice(), desc);
     if (!DX11Backend::ReportRendererResult(result, "allocate DX11 rewritable geometry"))
     {
@@ -73,7 +73,7 @@ bool Upload(std::unique_ptr<DX11Buffers::StreamingBuffer> &stream, const BufferD
     std::uint32_t bytes;
     if (!device.IsRenderThread() || FAILED(device.DeviceStatus()) || !source || !TryBufferSize(desc, bytes))
         return false;
-    if (!stream || stream->Capacity() < desc.element_count)
+    if (!stream || stream->Stride() != desc.stride_bytes || stream->Capacity() < desc.element_count)
     {
         auto next = std::make_unique<DX11Buffers::StreamingBuffer>();
         auto capacity = desc;
@@ -94,12 +94,15 @@ bool Upload(std::unique_ptr<DX11Buffers::StreamingBuffer> &stream, const BufferD
 
 VertexBufferClass *Renderer::Create_Rewritable_Vertex_Buffer(const RenderBuffers::BufferDesc &desc)
 {
-    RenderBuffers::VertexLayout expected;
-    if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZDUV1, desc.stride_bytes, expected) ||
-        desc.layout.count != expected.count ||
-        !std::equal(expected.attributes, expected.attributes + expected.count, desc.layout.attributes, SameAttribute))
-        return nullptr;
-    return Allocate<RewritableVertices>(desc, RenderBuffers::Role::Vertex);
+    constexpr unsigned supported[] = {DX8_FVF_XYZDUV1, DX8_FVF_XYZDUV2, DX8_FVF_XYZNUV2, DX8_FVF_XYZNDUV2};
+    for (unsigned fvf : supported)
+    {
+        RenderBuffers::VertexLayout expected;
+        if (DX8VertexLayout::TryDecode(fvf, desc.stride_bytes, expected) && desc.layout.count == expected.count &&
+            std::equal(expected.attributes, expected.attributes + expected.count, desc.layout.attributes, SameAttribute))
+            return Allocate<RewritableVertices>(desc, RenderBuffers::Role::Vertex, fvf);
+    }
+    return nullptr;
 }
 
 IndexBufferClass *Renderer::Create_Rewritable_Index_Buffer(const RenderBuffers::BufferDesc &desc)

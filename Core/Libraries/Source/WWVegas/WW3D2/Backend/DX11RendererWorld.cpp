@@ -189,6 +189,7 @@ void Renderer::Set_Material(const VertexMaterialClass *material)
     StoreVector(lights.materialAmbient, ambient, 1);
     StoreVector(lights.materialEmissive, emissive);
     world.lighting = material && material->Get_Lighting();
+    lights.normalizeNormals = false;
     lights.useVertexDiffuse = material && const_cast<VertexMaterialClass *>(material)->Get_Diffuse_Color_Source() == VertexMaterialClass::COLOR1;
 }
 

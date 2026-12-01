@@ -44,6 +44,8 @@ class SurfaceClass;
 class VertexMaterialClass;
 class VertexBufferClass;
 class IndexBufferClass;
+class MeshClass;
+class RenderInfoClass;
 class DynamicVBAccessClass;
 class DynamicIBAccessClass;
 class RefCountClass;
@@ -168,6 +170,7 @@ public:
     // The camera is borrowed for the mesh submissions in the current pass.
     static void Set_Mesh_Camera(CameraClass & camera);
     static void Flush_Meshes();
+    static bool Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo);
     static void Clear_Pending_Mesh_Deletes();
     static void Invalidate_Mesh_Cache();
 
@@ -203,6 +206,7 @@ public:
     static TextureClass * Create_Render_Target_Texture(int width, int height,
                                                        WW3DFormat format = WW3D_FORMAT_UNKNOWN);
     static void Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget);
+    static void Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface);
     // The color target is required. Null depth uses compatible backend-owned depth.
     // A rejected request leaves the previous target bound.
     static bool Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth = nullptr);
@@ -277,6 +281,7 @@ public:
     enum class StateWrite { Cached, Immediate };
     enum class Compare { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always };
     enum class BlendFactor { Zero, One, SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha, DestAlpha, InvDestAlpha, DestColor, InvDestColor, SrcAlphaSat };
+    enum class BlendOperation { Add, ReverseSubtract };
     enum class Cull { None, Clockwise, CounterClockwise };
     enum class FillMode { Solid, Wireframe, Point };
     enum class StencilOp { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap };
@@ -286,6 +291,7 @@ public:
     static void Set_Source_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Destination_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Blend_Enable(bool value, StateWrite mode = StateWrite::Cached);
+    static void Set_Blend_Operation(BlendOperation value, StateWrite mode = StateWrite::Cached);
     // Bits 0 through 3 control writes to R, G, B and A respectively.
     static constexpr unsigned ColorWriteRGB = 0x07;
     static constexpr unsigned ColorWriteAlpha = 0x08;

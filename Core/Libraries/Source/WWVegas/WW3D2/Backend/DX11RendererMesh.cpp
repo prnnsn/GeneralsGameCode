@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "WW3D2/Backend/DX11RendererLifecycle.h"
+#include "WW3D2/Renderer.h"
+#include "WW3D2/camera.h"
+#include "WW3D2/dx8fvf.h"
+#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/mesh.h"
+#include "WW3D2/meshmdl.h"
+#include "WW3D2/rinfo.h"
+
+#include <algorithm>
+#include <limits>
+#include <vector>
+
+namespace
+{
+struct MaterialBatch
+{
+    const VertexMaterialClass *material;
+    TextureClass *primary;
+    TextureClass *detail;
+    ShaderClass shader;
+
+    bool operator==(const MaterialBatch &other) const
+    {
+        return material == other.material && primary == other.primary && detail == other.detail &&
+            shader.Get_Bits() == other.shader.Get_Bits();
+    }
+};
+
+MaterialBatch GetMaterialBatch(const MeshModelClass &model, unsigned polygon, unsigned short vertex, int pass)
+{
+    return {model.Peek_Material(vertex, pass), model.Peek_Texture(polygon, pass, 0),
+            model.Peek_Texture(polygon, pass, 1), model.Get_Shader(polygon, pass)};
+}
+}
+
+bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
+{
+    if (renderInfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY)
+        return true;
+
+    auto &model = *mesh.Peek_Model();
+    const unsigned vertexCount = model.Get_Vertex_Count();
+    const unsigned polygonCount = model.Get_Polygon_Count();
+    if (!polygonCount || !vertexCount || vertexCount > (std::numeric_limits<unsigned short>::max)())
+        return true;
+
+    const auto *polygons = model.Get_Polygon_Array();
+    const auto *positions = model.Get_Vertex_Array();
+    const auto *normals = model.Get_Vertex_Normal_Array();
+    std::vector<Vector3> worldPositions, worldNormals;
+    if (model.Get_Flag(MeshGeometryClass::SKIN))
+    {
+        if (!mesh.Get_Container() || !mesh.Get_Container()->Get_HTree())
+            return true;
+        worldPositions.resize(vertexCount);
+        worldNormals.resize(vertexCount);
+        mesh.Get_Deformed_Vertices(worldPositions.data(), worldNormals.data());
+        positions = worldPositions.data();
+        normals = worldNormals.data();
+        Set_World_Identity();
+    }
+    else
+    {
+        Matrix3D transform = mesh.Get_Transform();
+        if (model.Get_Flag(MeshGeometryClass::ALIGNED) || model.Get_Flag(MeshGeometryClass::ORIENTED))
+        {
+            const auto &camera = renderInfo.Camera.Get_Transform();
+            const Vector3 position = transform.Get_Translation();
+            const Vector3 target = model.Get_Flag(MeshGeometryClass::ALIGNED) ? position + camera.Get_Z_Vector() : camera.Get_Translation();
+            transform.Obj_Look_At(position, target, 0.0f);
+        }
+        Set_Transform(RenderTransform_World, transform);
+    }
+    Set_Light_Environment(model.Get_Sort_Level() == SORT_LEVEL_NONE ? renderInfo.light_environment : mesh.Get_Lighting_Environment());
+    Set_Passthrough_Coordinates(0, 0);
+    Set_Passthrough_Coordinates(1, 1);
+
+    constexpr unsigned maxBatchTriangles = (std::numeric_limits<unsigned short>::max)() / 3;
+    std::vector<VertexFormatXYZNDUV2> vertices(vertexCount);
+    std::vector<unsigned short> indices(std::min(maxBatchTriangles, polygonCount) * 3);
+    for (int pass = 0; pass < model.Get_Pass_Count(); ++pass)
+    {
+        const auto *primaryUV = model.Get_UV_Array(pass, 0);
+        const auto *detailUV = model.Get_UV_Array(pass, 1);
+        const auto *colors = model.Get_DCG_Array(pass);
+        for (unsigned i = 0; i < vertexCount; ++i)
+        {
+            const auto &p = positions[i];
+            const auto &n = normals[i];
+            const Vector2 uv = primaryUV ? primaryUV[i] : Vector2(0, 0);
+            const Vector2 detail = detailUV ? detailUV[i] : uv;
+            vertices[i] = {p.X, p.Y, p.Z, n.X, n.Y, n.Z, colors ? colors[i] : 0xffffffffu,
+                           uv.X, uv.Y, detail.X, detail.Y};
+        }
+        DynamicVBAccessClass vertexAccess(static_cast<unsigned short>(vertexCount));
+        if (!Upload_Dynamic_Vertices(vertexAccess, vertices.data(), sizeof(VertexFormatXYZNDUV2)))
+            return true;
+        Set_Vertex_Buffer(vertexAccess);
+
+        for (unsigned first = 0; first < polygonCount;)
+        {
+            const unsigned count = std::min(polygonCount - first, maxBatchTriangles);
+            for (unsigned i = 0; i < count; ++i)
+            {
+                const auto &polygon = polygons[first + i];
+                indices[i * 3] = polygon.I;
+                indices[i * 3 + 1] = polygon.J;
+                indices[i * 3 + 2] = polygon.K;
+                if (polygon.I >= vertexCount || polygon.J >= vertexCount || polygon.K >= vertexCount)
+                    return true;
+            }
+            DynamicIBAccessClass indexAccess(static_cast<unsigned short>(count * 3));
+            if (!Upload_Dynamic_Indices(indexAccess, indices.data()))
+                return true;
+            Set_Index_Buffer(indexAccess, 0);
+
+            for (unsigned triangle = 0; triangle < count;)
+            {
+                const auto batch = GetMaterialBatch(model, first + triangle, polygons[first + triangle].I, pass);
+                unsigned end = triangle + 1;
+                while (end < count && batch == GetMaterialBatch(model, first + end, polygons[first + end].I, pass))
+                    ++end;
+                Set_Material(batch.material);
+                Set_Normalize_Normals(mesh.Get_ObjectScale() != 1.0f);
+                Set_Shader(batch.shader);
+                Set_Texture(0, batch.primary);
+                Set_Texture(1, batch.detail);
+                Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
+                               0, static_cast<unsigned short>(vertexCount));
+                triangle = end;
+            }
+            first += count;
+        }
+    }
+    return true;
+}

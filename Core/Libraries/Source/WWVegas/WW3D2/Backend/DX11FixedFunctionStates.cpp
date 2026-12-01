@@ -129,12 +129,14 @@ HRESULT Cache::Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> 
     {
         const auto source = Factors(state.source);
         const auto dest = Factors(state.destination);
-        if (!source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat ||
+        constexpr D3D11_BLEND_OP operations[] = {D3D11_BLEND_OP_ADD, D3D11_BLEND_OP_REV_SUBTRACT};
+        const auto operation = Convert(state.operation, operations);
+        if (!operation || !source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat ||
             (state.colorWriteMask & ~D3D11_COLOR_WRITE_ENABLE_ALL))
             return E_INVALIDARG;
         D3D11_BLEND_DESC desc = {};
-        desc.RenderTarget[0] = {state.enabled, source.color, dest.color, D3D11_BLEND_OP_ADD, source.alpha,
-                                dest.alpha, D3D11_BLEND_OP_ADD, state.colorWriteMask};
+        desc.RenderTarget[0] = {state.enabled, source.color, dest.color, operation, source.alpha,
+                                dest.alpha, operation, state.colorWriteMask};
         return device_->CreateBlendState(&desc, out);
     });
 }
