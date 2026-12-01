@@ -224,6 +224,7 @@ public:
     // Copies the current back buffer to CPU memory on the render thread.
     // The caller's image is retained on failure.
     static bool Read_Back_Buffer(RenderReadback::Image & image);
+    static bool Read_Texture_2D(const TextureClass &texture, RenderReadback::Image &image);
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);

@@ -554,13 +554,12 @@ void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
     Try_Copy_Surface(source, destination);
 }
 
-bool Renderer::Read_Back_Buffer(RenderReadback::Image &image)
+static bool ReadSurface(SurfaceClass *surface, RenderReadback::Image &image)
 {
-    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(Get_Back_Buffer_Surface());
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(surface);
     if (!source.Peek())
         return false;
 
-    // Use a back-buffer copy so a window partly outside the desktop can still be captured.
     SurfaceClass::SurfaceDescription desc;
     source->Get_Description(desc);
     RenderTextures::MipLayout layout;
@@ -596,6 +595,16 @@ bool Renderer::Read_Back_Buffer(RenderReadback::Image &image)
     if (valid)
         image = std::move(next);
     return valid;
+}
+
+bool Renderer::Read_Back_Buffer(RenderReadback::Image &image)
+{
+    return ReadSurface(Get_Back_Buffer_Surface(), image);
+}
+
+bool Renderer::Read_Texture_2D(const TextureClass &texture, RenderReadback::Image &image)
+{
+    return ReadSurface(Get_Texture_2D_Mip_Surface(texture, 0), image);
 }
 
 SurfaceClass * Renderer::Get_Back_Buffer_Surface()

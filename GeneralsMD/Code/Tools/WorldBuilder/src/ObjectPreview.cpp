@@ -46,7 +46,8 @@
 #include "GameClient/Color.h"
 
 #include "W3DDevice/GameClient/W3DAssetManager.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/Renderer.h"
+#include "WW3D2/RenderReadback.h"
 #include "WWLib/TARGA.h"
 
 /////////////////////////////////////////////////////////////////////////////
@@ -78,109 +79,6 @@ END_MESSAGE_MAP()
 #define PREVIEW_WIDTH 128
 #define PREVIEW_HEIGHT 128
 
-static UnsignedByte * saveSurface(IDirect3DSurface8 *surface)
-{
-	D3DSURFACE_DESC desc;
-	IDirect3DSurface8 *tempSurface;
-
-	surface->GetDesc(&desc);
-
-	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-	HRESULT hr=m_pDev->CreateImageSurface(  desc.Width,desc.Height,desc.Format, &tempSurface);
-
-	hr=m_pDev->CopyRects(surface,nullptr,0,tempSurface,nullptr);
-
-	D3DLOCKED_RECT lrect;
-
-	DX8_ErrorCode(tempSurface->LockRect(&lrect,nullptr,D3DLOCK_READONLY));
-
-	unsigned int x,y,index,index2,width,height;
-
-	width=desc.Width;
-	height=desc.Height;
-
-#ifdef CAPTURE_TO_TARGA
-	char image[3*PREVIEW_WIDTH*PREVIEW_HEIGHT];
-	//bytes are mixed in targa files, not rgb order.
-	for (y=0; y<height; y++)
-	{
-		for (x=0; x<width; x++)
-		{
-			// index for image
-			index=3*(x+y*width);
-			// index for fb
-			index2=y*lrect.Pitch+4*x;
-
-			image[index]=*((char *) lrect.pBits + index2+2);
-			image[index+1]=*((char *) lrect.pBits + index2+1);
-			image[index+2]=*((char *) lrect.pBits + index2+0);
-		}
-	}
-
-	Targa targ;
-	memset(&targ.Header,0,sizeof(targ.Header));
-	targ.Header.Width=width;
-	targ.Header.Height=height;
-	targ.Header.PixelDepth=24;
-	targ.Header.ImageType=TGA_TRUECOLOR;
-	targ.SetImage(image, sizeof(image));
-	targ.YFlip();
-
-	targ.Save("ObjectPreview.tga",TGAF_IMAGE,false);
-
-	return nullptr;
-
-#else
-
-	static UnsignedByte bgraImage[3*PREVIEW_WIDTH*PREVIEW_HEIGHT];
-	//bmp is same byte order
-	for (y=0; y<height; y++)
-	{
-		for (x=0; x<width; x++)
-		{
-			// index for image
-			index=3*(x+y*width);
-			// index for fb
-			index2=y*lrect.Pitch+4*x;
-
-			bgraImage[index]=*((UnsignedByte *) lrect.pBits + index2+0);
-			bgraImage[index+1]=*((UnsignedByte *) lrect.pBits + index2+1);
-			bgraImage[index+2]=*((UnsignedByte *) lrect.pBits + index2+2);
-			//bgraImage[index+3]=0;
-		}
-	}
-
-	//Flip the image
-	UnsignedByte *ptr,*ptr1;
-	UnsignedByte  v,v1;
-
-	for (y = 0; y < (height >> 1); y++)
-	{
-		/* Compute address of lines to exchange. */
-		ptr = (bgraImage + ((width * y) * 3));
-		ptr1 = (bgraImage + ((width * (height - 1)) * 3));
-		ptr1 -= ((width * y) * 3);
-
-		/* Exchange all the pixels on this scan line. */
-		for (x = 0; x < (width * 3); x++)
-			{
-			v = *ptr;
-			v1 = *ptr1;
-			*ptr = v1;
-			*ptr1 = v;
-			ptr++;
-			ptr1++;
-			}
-	}
-
-	tempSurface->Release();
-
-	return bgraImage;
-#endif
-}
-
-// return an array of BGRA pixels
 static UnsignedByte * generatePreview( const ThingTemplate *tt )
 {
 	// find the default model to preview
@@ -210,7 +108,7 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			model->Set_Position(Vector3(-sphere.Center.X, -sphere.Center.Y, -sphere.Center.Z));
 
 			// Create reflection texture
-			TextureClass *objectTexture = DX8Wrapper::Create_Render_Target (PREVIEW_WIDTH, PREVIEW_HEIGHT);
+			TextureClass *objectTexture = Renderer::Create_Render_Target_Texture(PREVIEW_WIDTH, PREVIEW_HEIGHT, WW3D_FORMAT_A8R8G8B8);
 			if (!objectTexture)
 			{
 				model->Release_Ref();
@@ -218,7 +116,12 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			}
 
 			// Set the render target
-			DX8Wrapper::Set_Render_Target_With_Z(objectTexture);
+			if (!Renderer::Set_Render_Target_Texture(objectTexture))
+			{
+				objectTexture->Release_Ref();
+				model->Release_Ref();
+				return nullptr;
+			}
 
 			// create the camera
 			Bool orthoCamera = false;
@@ -250,13 +153,15 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			}
 
 			// Change the rendertarget back to the main backbuffer
-			DX8Wrapper::Set_Render_Target((IDirect3DSurface8 *)nullptr);
+			Renderer::Restore_Default_Render_Target();
 
 			if (renderResult == WW3D_ERROR_OK)
 			{
-				SurfaceClass *surface = objectTexture->Get_Surface_Level();
-				data = saveSurface(surface->Peek_D3D_Surface());
-				REF_PTR_RELEASE(surface);
+				RenderReadback::Image image;
+				static UnsignedByte preview[3 * PREVIEW_WIDTH * PREVIEW_HEIGHT];
+				if (Renderer::Read_Texture_2D(*objectTexture, image) && image.width == PREVIEW_WIDTH &&
+					image.height == PREVIEW_HEIGHT && RenderReadback::ConvertTo24Bit(image, preview, sizeof(preview), true, true))
+					data = preview;
 			}
 
 			REF_PTR_RELEASE(objectTexture);
