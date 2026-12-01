@@ -50,6 +50,7 @@
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
+#include "W3DDevice/GameClient/NativeStencilShadows.h"
 #include "W3DDevice/GameClient/W3DStatusCircle.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
@@ -820,7 +821,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 #ifdef USE_NON_STENCIL_OCCLUSION
 	flushOccludedObjects(rinfo);
 #else
-	if (DX8Wrapper::Has_Stencil())
+	if (Renderer::Has_Stencil())
 		flushOccludedObjectsIntoStencil(rinfo);
 #endif
 	// Draw the trees last so they alpha blend onto everything correctly.
@@ -926,7 +927,7 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 	Renderer::Set_Fog(FogEnabled, FogColor, FogStart, FogEnd);
 
 	//Override the behind building selection if it's not available on current hardware (needs stencil).
-	TheWritableGlobalData->m_enableBehindBuildingMarkers = TheWritableGlobalData->m_enableBehindBuildingMarkers && DX8Wrapper::Has_Stencil();
+	TheWritableGlobalData->m_enableBehindBuildingMarkers = TheWritableGlobalData->m_enableBehindBuildingMarkers && Renderer::Has_Stencil();
 
 	if (Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 	{
@@ -1194,6 +1195,47 @@ Int playerIndexToColorIndex(Int playerIndex)
 stencil mask*/
 void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool clear=FALSE)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		// TheSuperHackers @feature Composite player markers over the stencil
+		// written by visible units and their building occluders.
+		const unsigned channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+		Renderer::Set_Shader(PlayerColorShader);
+		Renderer::Set_Cull(Renderer::Cull::None);
+		Renderer::Set_Depth_Test(true);
+		Renderer::Set_Stencil_Enable(true);
+		Renderer::Set_Stencil_Write_Mask(0xff);
+		if (clear)
+		{
+			Renderer::Set_Color_Write_Mask(0);
+			Renderer::Set_Depth_Compare(Renderer::Compare::Never);
+			Renderer::Set_Stencil_Reference(0x80);
+			Renderer::Set_Stencil_Read_Mask(TheW3DShadowManager->getStencilShadowMask() & 0xff);
+			Renderer::Set_Stencil_Compare(Renderer::Compare::Less);
+			Renderer::Set_Stencil_Fail(Renderer::StencilOp::Zero);
+			Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Replace);
+			Renderer::Set_Stencil_Pass(Renderer::StencilOp::Replace);
+		}
+		else
+		{
+			Renderer::Set_Color_Write_Mask(channels & Renderer::ColorWriteRGB);
+			Renderer::Set_Blend_Enable(true);
+			Renderer::Set_Source_Blend(Renderer::BlendFactor::SrcAlpha);
+			Renderer::Set_Destination_Blend(Renderer::BlendFactor::InvSrcAlpha);
+			Renderer::Set_Stencil_Reference(stencilRef);
+			Renderer::Set_Stencil_Read_Mask(0xff);
+			Renderer::Set_Stencil_Compare(Renderer::Compare::Equal);
+			Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep);
+			Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep);
+			Renderer::Set_Stencil_Pass(Renderer::StencilOp::Keep);
+		}
+		DrawNativeStencilQuad(color);
+		Renderer::Set_Stencil_Enable(false);
+		Renderer::Set_Blend_Enable(false);
+		Renderer::Set_Color_Write_Mask(channels);
+		return;
+	}
+
 	struct _TRANSLITVERTEX {
 	    Vector4 p;
 		DWORD color;   // diffuse color
@@ -1309,8 +1351,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 	//Clear pointers into temporary arrays where each player's objects will be stored.
 	//We do this so that all objects are sorted by color which reduces the number of
 	//state changes needed when drawing them.
-	Int i=0;
-	for (; i<MAX_PLAYER_COUNT; i++)
+	for (Int i=0; i<MAX_PLAYER_COUNT; i++)
 	{
 		lastPlayerObject[i]=&playerObjects[i][0];
 		playerColorIndex[i]=-1;
@@ -1344,16 +1385,16 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			lastPlayerObject[index]++;	//increment to next object
 		}
 
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILMASK, 0xffffffff);
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILWRITEMASK, 0xffffffff);
+		Renderer::Set_Stencil_Enable(true, Renderer::StateWrite::Immediate);
+		Renderer::Set_Depth_Test(true, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Read_Mask(0xffffffff, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Write_Mask(0xffffffff, Renderer::StateWrite::Immediate);
 		//Always store player index into stencil unless it is occluded by another
 		//player's potentially occluded objects.
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILFUNC,  D3DCMP_ALWAYS );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILFAIL,  D3DSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILPASS,  D3DSTENCILOP_REPLACE );
+		Renderer::Set_Stencil_Compare(Renderer::Compare::Always, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Pass(Renderer::StencilOp::Replace, Renderer::StateWrite::Immediate);
 
 		//Find out which player indices are actually used and remap them to
 		//a color index.  Render all objects using the same color index at once.
@@ -1383,13 +1424,29 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 				Int thisPlayerColorIndex=playerColorIndex[k];
 
 				//Store this object's color index into bits 3-6 of stencil buffer
-				DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILREF, thisPlayerColorIndex<<3);
+				Renderer::Set_Stencil_Reference(thisPlayerColorIndex<<3, Renderer::StateWrite::Immediate);
 
 				//Render all of this player's objects for which we care when they are occluded.
 				RenderObjClass **renderList=&playerObjects[k][0];
 				for (Int j=0; j<numObjects; j++)
 				{
-					renderOneObject(rinfo, (*renderList), localPlayerIndex);
+					DrawableInfo *drawInfo=((DrawableInfo *)(*renderList)->Get_User_Data());
+					if (drawInfo->m_flags & DrawableInfo::ERF_IS_TRANSLUCENT)
+					{
+						// TheSuperHackers @info This only draws the occlusion of translucent objects.
+						Renderer::Flush_Meshes();	//render all the submitted meshes using current stencil function
+						//Disable writing to color buffer since translucent objects are rendered at end of frame.
+						Renderer::Set_Stencil_Compare(Renderer::Compare::Never, Renderer::StateWrite::Immediate);	//never allow frame buffer writes.
+						Renderer::Set_Stencil_Fail(Renderer::StencilOp::Replace, Renderer::StateWrite::Immediate);	//always replace existing stencil value
+						renderOneObject(rinfo, (*renderList), localPlayerIndex);
+						Renderer::Flush_Meshes();	//render all the submitted meshes using current stencil function
+						Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep, Renderer::StateWrite::Immediate);
+						Renderer::Set_Stencil_Compare(Renderer::Compare::Always, Renderer::StateWrite::Immediate);
+					}
+					else
+					{
+						renderOneObject(rinfo, (*renderList), localPlayerIndex);
+					}
 					renderList++;	//advance to next object
 				}
 
@@ -1399,7 +1456,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 		//Stencil buffer is now filled with color indices of potentially occluded objects.  We now draw
 		//non-occluder or occludee objects such as small rocks, shrubs, etc. which we don't care about
 		//but need to render here so that they don't interfere with building occlusion.
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, FALSE );	//these objects are not stored in stencil
+		Renderer::Set_Stencil_Enable(false, Renderer::StateWrite::Immediate);	//these objects are not stored in stencil
 		RenderObjClass **nonOccluderOrOccludeeList=m_nonOccludersOrOccludees;
 		for (k=0; k<m_numNonOccluderOrOccludee; k++)
 		{
@@ -1410,15 +1467,15 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 
 		//Stencil buffer is now filled with color indices of potentially occluded objects.  We now draw
 		//occluder objects so they cover up and modify stencil MSB wherever they are in front of other objects.
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILREF, 0xffffffff);
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILMASK, 0xffffffff);	//isolate lowest player color
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILWRITEMASK, 0x80);	//only write to MSB
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILFUNC,  D3DCMP_ALWAYS );	//check if player colors stored in pixel
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILFAIL,  D3DSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILPASS,  D3DSTENCILOP_REPLACE );
+		Renderer::Set_Stencil_Enable(true, Renderer::StateWrite::Immediate);
+		Renderer::Set_Depth_Test(true, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Reference(0xffffffff, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Read_Mask(0xffffffff, Renderer::StateWrite::Immediate);	//isolate lowest player color
+		Renderer::Set_Stencil_Write_Mask(0x80, Renderer::StateWrite::Immediate);	//only write to MSB
+		Renderer::Set_Stencil_Compare(Renderer::Compare::Always, Renderer::StateWrite::Immediate);	//check if player colors stored in pixel
+		Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep, Renderer::StateWrite::Immediate);
+		Renderer::Set_Stencil_Pass(Renderer::StencilOp::Replace, Renderer::StateWrite::Immediate);
 
 		//Render all potential occluders on top of already rendered potential occludees.
 		RenderObjClass **occluderList=m_potentialOccluders;
@@ -1453,7 +1510,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			TheW3DShadowManager->setStencilShadowMask(0x80808080);	//msb indicates occluded player pixels so ignore it when filling screen with shadow
 		}
 
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, FALSE );
+		Renderer::Set_Stencil_Enable(false, Renderer::StateWrite::Immediate);
 	}
 	else
 	if (m_numNonOccluderOrOccludee || m_numPotentialOccluders || m_numPotentialOccludees)
@@ -1462,21 +1519,28 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 		//objects like normal because they were skipped in the main scene traversal.
 
 		RenderObjClass **occludeeList=m_potentialOccludees;
-		for (i=0; i<m_numPotentialOccludees; i++)
+		Int k=0;
+		for (; k<m_numPotentialOccludees; k++)
 		{
-			renderOneObject(rinfo, (*occludeeList), localPlayerIndex);
+			// TheSuperHackers @bugfix xezon 18/10/2025 No longer draws translucent objects
+			// as non-translucent ones here. They are drawn in another pass.
+			DrawableInfo *drawInfo = static_cast<DrawableInfo *>((*occludeeList)->Get_User_Data());
+			if ((drawInfo->m_flags & DrawableInfo::ERF_IS_TRANSLUCENT) == 0)
+			{
+				renderOneObject(rinfo, (*occludeeList), localPlayerIndex);
+			}
 			occludeeList++;	//advance to next one
 		}
 
 		RenderObjClass **occluderList=m_potentialOccluders;
-		for (i=0; i<m_numPotentialOccluders; i++)
+		for (k=0; k<m_numPotentialOccluders; k++)
 		{
 			renderOneObject(rinfo, (*occluderList), localPlayerIndex);
 			occluderList++;	//advance to next one
 		}
 
 		RenderObjClass **nonOccluderOrOccludeeList=m_nonOccludersOrOccludees;
-		for (i=0; i<m_numNonOccluderOrOccludee; i++)
+		for (k=0; k<m_numNonOccluderOrOccludee; k++)
 		{
 			renderOneObject(rinfo, (*nonOccluderOrOccludeeList), localPlayerIndex);
 			nonOccluderOrOccludeeList++;	//advance to next one
@@ -1487,7 +1551,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 	//Reset scene ambient because we sometimes mess around with it to make objects
 	//glow, etc. when processing drawables.  This is a good place to do it because this
 	//function gets called right after we flush regular render objects.
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENT,DX8Wrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
+	Renderer::Set_Ambient(Get_Ambient_Light());
 }
 
 /*Version which does not require stencil buffer*/
@@ -1502,7 +1566,7 @@ void RTS3DScene::flushOccludedObjects(RenderInfoClass & rinfo)
 	{
 		const Int localPlayerIndex = rts::getObservedOrLocalPlayerIndex_Safe();
 
-		if (DX8Wrapper::Has_Stencil())	//just in case we have shadows, disable them over occluded pixels.
+		if (Renderer::Has_Stencil())	//just in case we have shadows, disable them over occluded pixels.
 		{
 			//Set all stencil pixels of potentially occluded objects to 128.
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, TRUE );
@@ -1541,7 +1605,7 @@ void RTS3DScene::flushOccludedObjects(RenderInfoClass & rinfo)
 		//Now draw the normal models so they cover up the colored models on any pixels that
 		//Normal models will clear stencil value from 128 back to 0 where the object pixels are
 		//not occluded but will leave  128 in stencil where still occluded.
-		if (DX8Wrapper::Has_Stencil())
+		if (Renderer::Has_Stencil())
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILREF,      0 );
 
 		for (i=0; i<m_occludedObjectsCount; i++)
