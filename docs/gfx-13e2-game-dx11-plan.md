@@ -476,6 +476,23 @@ Win32 Release candidate `f18d1aa3b2243e30569126caa915f0041db4b4f2` on `graphics/
 
 Both changes are confined to terrain marks. For source rollback, revert the corresponding code commit and rebuild the experimental executable.
 
+## Zero Hour bridges and construction overlays
+
+Win32 Release code candidate `70d3803ccddb5f07e69107b84e9d4358bab9edd1` on `graphics/gfx-13e2-game-dx11`. DX11 executable SHA-256 `50DE2CE8221FF081F07AC08EACF30B11BB17B94F4B47A1689B491B8CD9BBC529`. DX8 reference SHA-256 `04AF4CB2E54BF5FB95D75D1935DC418AF1F95719CD06868C16624D29676B94E1`. Build artifacts, the comparison CMD and validation logs are in `Backups/GFX13e3-BridgesPlacement-20261201-120331Z`.
+
+- `7b7731aed` opens the Zero Hour bridge pass on DX11. The bridge buffer retains the existing geometry, culling and damage-state updates. The bridge deck writes depth and uses the existing terrain shroud projection. The legacy bridge cloud projection remains separate.
+- `dec80d3e6` reuses both existing construction placement textures in DX11. Geometry, alpha blending, and the placement pass order are retained. The pass preserves destination alpha for shorelines.
+- `70d3803cc` guards radius decal creation when the projected-shadow manager is absent. A minidump from the previously accepted terrain-marks build records `0xc0000005` reading address zero in `RadiusDecalTemplate::createRadiusDecal`. Its CodeView signature matches the archived EXE and PDB. The guard preserves the logical decal state while omitting its visual marker until the projected-shadow pass is supported. Game data and formats are unchanged.
+
+| Check | Result |
+| --- | --- |
+| Stock DX11 skirmishes | With both rendering commits, the occupied placement area beside the China command center displays red on Alpine Assault. A nuclear reactor placed on open ground completes. Two successive map loads succeed. Winding River shows bridge decks and supports over the river during high zoom, with shroud visible. |
+| Final DX11 candidate | Opens through the comparison CMD and exits with code 0. Both stock replay fixtures present world and HUD. The harness stops each replay after its captured frame. The specific ability-targeting path, bridge traversal, and bridge damage or repair require a manual check. |
+| Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference markers with zero CRC mismatches. Installed Contra EXE SHA-256 matches the preceding build. |
+| Owner test | Pending. Compare bridge geometry and shroud at near and far zoom on Winding River, send a unit across a bridge, then load Alpine Assault and try valid and blocked construction placement. In a USA skirmish use Spy Satellite from the command center to check that targeting and reveal complete without a crash. |
+
+For a local comparison use option 2 in `Compare-BridgesPlacement.cmd`. For source rollback revert the corresponding commits and rebuild. The radius decal guard is independent of bridge and building placement rendering.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
