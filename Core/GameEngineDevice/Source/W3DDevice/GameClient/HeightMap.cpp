@@ -1951,8 +1951,10 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			Renderer::Set_Passthrough_Coordinates(0, pass);
 			drawTiles();
 		}
-		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		Renderer::Set_Passthrough_Coordinates(0, 0);
+		if ((!m_disableTextures && TheGlobalData->m_use3WayTerrainBlends) || TheGlobalData->m_use3WayTerrainBlends == 2)
+			renderExtraBlendTiles();
+		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
 		drawScorches();
 		if (TheTerrainTracksRenderObjClassSystem)
 			TheTerrainTracksRenderObjClassSystem->flush();
@@ -2298,6 +2300,8 @@ void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 blended together.  Used primarily for corner cases where 3 different textures meet.*/
 void HeightMapRenderObjClass::renderExtraBlendTiles()
 {
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	const bool whiteBlendTiles = !legacy && TheGlobalData->m_use3WayTerrainBlends == 2;
 	Int vertexCount = 0;
 	Int indexCount = 0;
 	Int xExtent = m_map->getXExtent();
@@ -2367,7 +2371,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[0]<<24)|(getStaticDiffuse(x,y) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[0]) << 24) | (getStaticDiffuse(x,y) & 0x00ffffff);
 				vb->u1=U[0];
 				vb->v1=V[0];
 				vb->u2=0;
@@ -2380,7 +2384,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[1]<<24)|(getStaticDiffuse(x+1,y) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[1]) << 24) | (getStaticDiffuse(x+1,y) & 0x00ffffff);
 				vb->u1=U[1];
 				vb->v1=V[1];
 				vb->u2=0;
@@ -2393,7 +2397,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[2]<<24)|(getStaticDiffuse(x+1,y+1) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[2]) << 24) | (getStaticDiffuse(x+1,y+1) & 0x00ffffff);
 				vb->u1=U[2];
 				vb->v1=V[2];
 				vb->u2=0;
@@ -2406,7 +2410,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[3]<<24)|(getStaticDiffuse(x,y+1) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[3]) << 24) | (getStaticDiffuse(x,y+1) & 0x00ffffff);
 				vb->u1=U[3];
 				vb->v1=V[3];
 				vb->u2=0;
@@ -2445,11 +2449,24 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 			maxBlendTiles += 16;	//enlarge by 16 to reduce trashing.
 
 		ShaderClass::Invalidate();	//invalidate to force shader to reset since we directly changed states
-		DX8Wrapper::Set_Index_Buffer(ib_access,0);
-		DX8Wrapper::Set_Vertex_Buffer(vb_access);
+		Renderer::Set_Index_Buffer(ib_access, 0);
+		Renderer::Set_Vertex_Buffer(vb_access);
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		Renderer::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);
+
+		if (!legacy)
+		{
+			// TheSuperHackers @feature Blend the third layer from the same mipmapped atlas as the first two layers.
+			ShaderClass shader = whiteBlendTiles ? ShaderClass::_PresetOpaqueSolidShader : ShaderClass::_PresetAlphaShader;
+			shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+			Renderer::Set_Shader(shader);
+			if (whiteBlendTiles)
+				Renderer::Set_Texture(0, nullptr);
+			Renderer::Draw_Triangles(0, indexCount / 3, 0, vertexCount);
+			m_numVisibleExtraBlendTiles += indexCount / 6;
+			return;
+		}
 		ShaderClass shader=ShaderClass::_PresetOpaqueShader;
 		shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);	//disable writes to z
 		DX8Wrapper::Set_Shader(shader);
