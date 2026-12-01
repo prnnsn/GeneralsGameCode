@@ -54,6 +54,7 @@ IDirect3DSurface8* MissingTexture::_Create_Missing_Surface()
 	return surface;
 }
 
+#ifndef RTS_DX11_GAME
 void MissingTexture::_Init()
 {
 	WWASSERT(!_MissingTexture);
@@ -125,6 +126,7 @@ void MissingTexture::_Init()
 	}
 */
 }
+#endif
 
 void MissingTexture::_Deinit()
 {

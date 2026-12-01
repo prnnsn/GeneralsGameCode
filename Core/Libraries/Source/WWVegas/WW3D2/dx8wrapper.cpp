@@ -395,7 +395,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Inits()
    /*
 	** Initialize any other subsystems inside of WW3D
 	*/
+#ifndef RTS_DX11_GAME
 	MissingTexture::_Init();
+#endif
 	TextureFilterClass::_Init_Filters(
 		(TextureFilterClass::TextureFilterMode)WW3D::Get_Texture_Filter(),
 		(TextureFilterClass::AnisotropicFilterMode)WW3D::Get_Anisotropy_Level()
@@ -2316,6 +2318,7 @@ void DX8Wrapper::Apply_Render_State_Changes()
 	SNAPSHOT_SAY(("DX8Wrapper::Apply_Render_State_Changes() - finished"));
 }
 
+#ifndef RTS_DX11_GAME
 IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 (
 	unsigned int width,
@@ -2516,6 +2519,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	return texture;
 
 }
+#endif
 
 /*!
  * KJM create depth stencil texture
@@ -2598,6 +2602,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 	return texture;
 }
 
+#ifndef RTS_DX11_GAME
 /*!
  * KJM create cube map texture
  */
@@ -2814,7 +2819,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 
 	return texture;
 }
-
+#endif
 
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format)
 {

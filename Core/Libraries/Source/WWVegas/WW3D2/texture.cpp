@@ -299,6 +299,7 @@ void TextureBaseClass::Set_D3D_Base_Texture(IDirect3DBaseTexture8* tex)
 //! Load locked surface
 /*!
 */
+#ifndef RTS_DX11_GAME
 void TextureBaseClass::Load_Locked_Surface()
 {
 	WWPROFILE(("TextureClass::Load_Locked_Surface()"));
@@ -306,7 +307,7 @@ void TextureBaseClass::Load_Locked_Surface()
 	TextureLoader::Request_Thumbnail(this);
 	Initialized=false;
 }
-
+#endif
 
 //**********************************************************************************************
 //! Is missing texture
@@ -832,6 +833,9 @@ void TextureClass::Init()
 
 	if (!Has_Resident_Texture())
 	{
+#ifdef RTS_DX11_GAME
+		TextureLoader::Request_Foreground_Loading(this);
+#else
 		if (!WW3D::Get_Thumbnail_Enabled() || MipLevelCount==MIP_LEVELS_1)
 		{
 //		if (MipLevelCount==MIP_LEVELS_1) {
@@ -843,6 +847,8 @@ void TextureClass::Init()
 			Load_Locked_Surface();
 			TextureFormat=format;
 		}
+#endif
+
 	}
 
 	if (!Initialized)
@@ -1333,6 +1339,7 @@ CubeTextureClass::CubeTextureClass
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	switch (format)
 	{
 	case WW3D_FORMAT_DXT1:
@@ -1382,6 +1389,8 @@ CubeTextureClass::CubeTextureClass
 		DX8TextureManagerClass::Add(track);
 	}
 	LastAccessed=WW3D::Get_Sync_Time();
+#endif
+
 }
 
 
@@ -1620,6 +1629,7 @@ VolumeTextureClass::VolumeTextureClass
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	switch (format)
 	{
 	case WW3D_FORMAT_DXT1:
@@ -1669,6 +1679,8 @@ VolumeTextureClass::VolumeTextureClass
 		DX8TextureManagerClass::Add(track);
 	}
 	LastAccessed=WW3D::Get_Sync_Time();
+#endif
+
 }
 
 

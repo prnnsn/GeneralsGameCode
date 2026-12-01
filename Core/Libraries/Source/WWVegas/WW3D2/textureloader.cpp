@@ -234,9 +234,10 @@ static SynchronizedTextureLoadTaskListClass	_ForegroundQueue;
 static SynchronizedTextureLoadTaskListClass	_BackgroundQueue;
 
 static TextureLoadTaskListClass					_TexLoadFreeList;
+#ifndef RTS_DX11_GAME
 static TextureLoadTaskListClass					_CubeTexLoadFreeList;
 static TextureLoadTaskListClass					_VolTexLoadFreeList;
-
+#endif
 
 // The background texture loading thread.
 static class LoaderThreadClass : public ThreadClass
@@ -252,6 +253,7 @@ public:
 } _TextureLoadThread;
 
 
+#ifndef RTS_DX11_GAME
 // TODO: Legacy - remove this call!
 IDirect3DTexture8* Load_Compressed_Texture(
 	const StringClass& filename,
@@ -290,6 +292,7 @@ IDirect3DTexture8* Load_Compressed_Texture(
 	}
 	return d3d_texture;
 }
+#endif
 
 static bool Is_Format_Compressed(WW3DFormat texture_format,bool allow_compression)
 {
@@ -421,6 +424,7 @@ void TextureLoader::Validate_Texture_Size(unsigned &width, unsigned &height, uns
 	Validate_Texture_Size_With_Limits(width, height, depth, Renderer::Get_Texture_Limits());
 }
 
+#ifndef RTS_DX11_GAME
 IDirect3DTexture8* TextureLoader::Load_Thumbnail(const StringClass& filename, const Vector3& hsv_shift)//,WW3DFormat texture_format)
 {
 	WWASSERT(Renderer::Is_Render_Thread());
@@ -518,7 +522,7 @@ IDirect3DTexture8* TextureLoader::Load_Thumbnail(const StringClass& filename, co
 	return d3d_texture;
 #endif
 }
-
+#endif
 
 // ----------------------------------------------------------------------------
 //
@@ -534,6 +538,7 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 {
 	WWASSERT(Renderer::Is_Render_Thread());
 
+#ifndef RTS_DX11_GAME
 	bool compressed=Is_Format_Compressed(texture_format,allow_compression);
 
 	if (compressed) {
@@ -545,7 +550,7 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 			return d3d_surface;
 		}
 	}
-
+#endif
 	// Make sure the file can be opened. If not, return missing texture.
 	Targa targa;
 	if (TARGA_ERROR_HANDLER(targa.Open(filename, TGA_READMODE),filename)) return MissingTexture::_Create_Missing_Surface();
@@ -636,6 +641,7 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 }
 
 
+#ifndef RTS_DX11_GAME
 void TextureLoader::Request_Thumbnail(TextureBaseClass *tc)
 {
 	// Grab the foreground lock. This prevents the foreground thread
@@ -675,7 +681,7 @@ void TextureLoader::Request_Thumbnail(TextureBaseClass *tc)
 		}
 	}
 }
-
+#endif
 
 void TextureLoader::Request_Background_Loading(TextureBaseClass *tc)
 {
@@ -870,10 +876,11 @@ void TextureLoader::Update(void (*network_callback)())
 		UPDATE_NETWORK;
 		// dispatch to proper task handler
 		switch (task->Get_Type()) {
+#ifndef RTS_DX11_GAME
 			case TextureLoadTaskClass::TASK_THUMBNAIL:
 				Process_Foreground_Thumbnail(task);
 				break;
-
+#endif
 			case TextureLoadTaskClass::TASK_LOAD:
 				Process_Foreground_Load(task);
 				break;
@@ -895,6 +902,7 @@ void TextureLoader::Continue_Texture_Load()
 	TextureLoadSuspended=false;
 }
 
+#ifndef RTS_DX11_GAME
 void TextureLoader::Process_Foreground_Thumbnail(TextureLoadTaskClass *task)
 {
 	switch (task->Get_State()) {
@@ -907,7 +915,7 @@ void TextureLoader::Process_Foreground_Thumbnail(TextureLoadTaskClass *task)
 			break;
 	}
 }
-
+#endif
 
 void TextureLoader::Process_Foreground_Load(TextureLoadTaskClass *task)
 {
@@ -957,6 +965,7 @@ void TextureLoader::Begin_Load_And_Queue(TextureLoadTaskClass *task)
 }
 
 
+#ifndef RTS_DX11_GAME
 void TextureLoader::Load_Thumbnail(TextureBaseClass *tc)
 {
 	// All D3D operations must run from main thread
@@ -975,7 +984,7 @@ void TextureLoader::Load_Thumbnail(TextureBaseClass *tc)
 	d3d_texture->Release();
 	d3d_texture = nullptr;
 }
-
+#endif
 
 void LoaderThreadClass::Thread_Function()
 {
@@ -1096,6 +1105,12 @@ TextureLoadTaskClass *TextureLoadTaskClass::Create(TextureBaseClass *tc, TaskTyp
 	// recycle or create a new texture load task with the given type
 	// and priority, then associate the texture with the task.
 
+#ifdef RTS_DX11_GAME
+	// Native spatial textures share the same CPU load queue as 2D textures.
+	TextureLoadTaskClass *task = _TexLoadFreeList.Pop_Front();
+	if (!task)
+		task = new TextureLoadTaskClass;
+#else
 	// Native spatial DDS uses the ordinary queue with a CPU payload and a
 	// render-thread publish, so only the DX8 backend creates locked surfaces.
 	const auto typeOnDevice = DefaultTextureLoadDevice().Supports_Spatial() ?
@@ -1120,6 +1135,7 @@ TextureLoadTaskClass *TextureLoadTaskClass::Create(TextureBaseClass *tc, TaskTyp
 		default : WWASSERT(0);
 		}
 	}
+#endif
 	task->Init(tc, type, priority);
 	return task;
 }
@@ -1139,12 +1155,15 @@ void TextureLoadTaskClass::Delete_Free_Pool()
 	while (TextureLoadTaskClass *task = _TexLoadFreeList.Pop_Front()) {
 		delete task;
 	}
+#ifndef RTS_DX11_GAME
 	while (TextureLoadTaskClass *task = _CubeTexLoadFreeList.Pop_Front()) {
 		delete task;
 	}
 	while (TextureLoadTaskClass *task = _VolTexLoadFreeList.Pop_Front()) {
 		delete task;
 	}
+#endif
+
 }
 
 
@@ -2019,6 +2038,7 @@ unsigned int TextureLoadTaskClass::Get_Locked_Surface_Pitch(unsigned int level) 
 
 
 
+#ifndef RTS_DX11_GAME
 // CubeTextureLoadTaskClass
 CubeTextureLoadTaskClass::CubeTextureLoadTaskClass()
 :	TextureLoadTaskClass()
@@ -2694,3 +2714,4 @@ unsigned int VolumeTextureLoadTaskClass::Get_Locked_Volume_Slice_Pitch(unsigned 
 	WWASSERT(LockedSurfacePtr[level]);
 	return LockedSurfaceSlicePitch[level];
 }
+#endif
