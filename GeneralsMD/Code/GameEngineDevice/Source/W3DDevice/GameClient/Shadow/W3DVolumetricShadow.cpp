@@ -59,6 +59,7 @@
 #include "WW3D2/statistics.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WW3D2/dx8caps.h"
+#include "W3DDevice/GameClient/NativeStencilShadows.h"
 #include "GameClient/Drawable.h"
 #ifdef USE_WWSHADE
 #include "wwshade/shdmesh.h"
@@ -3416,26 +3417,6 @@ void W3DVolumetricShadowManager::renderNativeShadows()
 	if (!m_dynamicShadowVolumesToRender)
 		return;
 
-	// TheSuperHackers @feature Reuse the legacy silhouette and depth-pass volume
-	// geometry with DX11 streaming buffers. Preserve the player occlusion bits.
-	Matrix4x4 world;
-	Renderer::Get_Transform(RenderTransform_World, world);
-	const unsigned channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
-	const unsigned occlusionMask = TheW3DShadowManager->getStencilShadowMask();
-	Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
-	Renderer::Set_Texture(0, nullptr);
-	Renderer::Set_Texture(1, nullptr);
-	Renderer::Set_Color_Write_Mask(0);
-	Renderer::Set_Depth_Test(true);
-	Renderer::Set_Depth_Write(false);
-	Renderer::Set_Stencil_Enable(true);
-	Renderer::Set_Stencil_Compare(occlusionMask == 0x80808080 ? Renderer::Compare::NotEqual : Renderer::Compare::GreaterEqual);
-	Renderer::Set_Stencil_Reference(0x80);
-	Renderer::Set_Stencil_Read_Mask(occlusionMask & 0xff);
-	Renderer::Set_Stencil_Write_Mask(0xff);
-	Renderer::Set_Stencil_Fail(Renderer::StencilOp::Keep);
-	Renderer::Set_Stencil_Depth_Fail(Renderer::StencilOp::Keep);
-
 	const auto drawVolumes = [this](Renderer::Cull cull, Renderer::StencilOp op)
 	{
 		Renderer::Set_Cull(cull);
@@ -3445,27 +3426,8 @@ void W3DVolumetricShadowManager::renderNativeShadows()
 			task->m_parentShadow->RenderVolume(task->m_meshIndex, task->m_lightIndex);
 	};
 
-	drawVolumes(Renderer::Cull::Clockwise, Renderer::StencilOp::IncrementWrap);
-	drawVolumes(Renderer::Cull::CounterClockwise, Renderer::StencilOp::DecrementSaturate);
+	RenderNativeStencilShadows(TheW3DShadowManager->getStencilShadowMask(), TheW3DShadowManager->getShadowColor(), drawVolumes);
 	m_dynamicShadowVolumesToRender = nullptr;
-
-	Renderer::Set_Depth_Compare(Renderer::Compare::Always);
-	Renderer::Set_Cull(Renderer::Cull::None);
-	Renderer::Set_Color_Write_Mask(channels & Renderer::ColorWriteRGB);
-	Renderer::Set_Blend_Enable(true);
-	Renderer::Set_Source_Blend(Renderer::BlendFactor::DestColor);
-	Renderer::Set_Destination_Blend(Renderer::BlendFactor::Zero);
-	Renderer::Set_Stencil_Compare(Renderer::Compare::LessEqual);
-	Renderer::Set_Stencil_Reference(1);
-	Renderer::Set_Stencil_Read_Mask(~occlusionMask & 0xff);
-	Renderer::Set_Stencil_Pass(Renderer::StencilOp::Keep);
-	DrawNativeStencilQuad(TheW3DShadowManager->getShadowColor());
-
-	Renderer::Set_Stencil_Enable(false);
-	Renderer::Set_Blend_Enable(false);
-	Renderer::Set_Color_Write_Mask(channels);
-	Renderer::Set_Transform(RenderTransform_World, world);
-	Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
 }
 
 void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )

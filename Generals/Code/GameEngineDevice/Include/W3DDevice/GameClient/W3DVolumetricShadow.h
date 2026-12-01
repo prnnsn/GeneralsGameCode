@@ -77,6 +77,7 @@ protected:
 
 		// to render the stencil buffer polygon to the screen
 		void renderStencilShadows();
+		void renderNativeShadows();
 
 		W3DVolumetricShadow *m_shadowList;
 		W3DVolumetricShadowRenderTask *m_dynamicShadowVolumesToRender;
