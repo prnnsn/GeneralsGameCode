@@ -71,7 +71,9 @@
 #include "textureloader.h"
 #include "missingtexture.h"
 #include "WWLib/thread.h"
+#ifndef RTS_DX11_GAME
 #include <d3dx8core.h>
+#endif
 #include "WWDebug/wwprofile.h"
 #include "WWLib/ffactory.h"
 #include "dx8caps.h"

@@ -228,6 +228,7 @@ set(WW3D2_SRC
     textureloader.h
     texturethumbnail.cpp
     texturethumbnail.h
+    VertexFormats.h
     vertmaterial.cpp
     vertmaterial.h
     visrasterizer.cpp

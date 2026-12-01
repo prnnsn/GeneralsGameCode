@@ -47,7 +47,9 @@
 #include "WW3D2/Renderer.h"
 #include "WW3D2/RewritableGeometry.h"
 #include "WW3D2/light.h"
+#ifndef RTS_DX11_GAME
 #include "d3dx8math.h"
+#endif
 #include "WWLib/simplevec.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/matinfo.h"

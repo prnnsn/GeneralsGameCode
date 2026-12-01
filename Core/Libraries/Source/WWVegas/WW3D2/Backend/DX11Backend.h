@@ -7,7 +7,7 @@
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/RenderTexture.h"
-#include "WW3D2/dx8fvf.h"
+#include "WW3D2/VertexFormats.h"
 #include <vector>
 
 namespace DX11Textures { class LoadDevice; }
@@ -15,6 +15,7 @@ namespace DX11Draw { class Render2DPass; class WorldPass; }
 namespace DX11States { class Cache; }
 namespace RenderReadback { struct Image; }
 struct RenderViewport;
+struct RenderViewportEffect;
 struct Render2DTriangles;
 class ShaderClass;
 class TextureClass;
