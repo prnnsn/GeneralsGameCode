@@ -833,7 +833,7 @@ The Release artifacts use source tree 6630e6d0b67dd67e8184838583bf41b68e30928e.
 | FVF parity | The SDK comparison confirms 24 flags, both special vertex declarations and all 32 texture-coordinate encodings. The packed color word remains 32 bits. |
 | Win32 Release | Both games and both editors link in DX8 and DX11. Both DX8 unit test suites pass all 294 tests each. |
 | Replays and runtime | Six headless runs reach their reference markers with exit 0 and zero reported CRC mismatches. Contra reaches a textured DX11 frame, base Generals starts and both DX11 editors open Tournament Desert. Generals World Builder reproduces its existing 0xC0000374 shutdown defect. Adding the final explicit FVF dependency leaves the PE code section identical in all eight outputs. The two delivered Zero Hour EXEs also pass the Contra headless fixture. |
-| Owner visual comparison | Pending in Contra Invasion. Compare building placement overlays, moving and animated models, and geometry after a map change on both backends. |
+| Owner visual comparison | The owner confirmed the paired DX8 and DX11 builds in Contra Invasion. The requested scope covered building placement overlays, moving and animated models, and geometry after a map change. |
 
 The GFX13e2f-W3DVertexBoundary backup contains the builds, SHA-256 manifests, native probe commands and dependency records, FVF comparison, runtime capture and Compare-Contra.cmd launcher. The DX11 Zero Hour EXE SHA-256 is D8D706BB26892C7B5A7C216F4DA5B6675A058EE0F234BEB2AFAB5DD0DD05ACF1.
 
