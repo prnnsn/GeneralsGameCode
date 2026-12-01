@@ -66,6 +66,10 @@ void RadiusDecalTemplate::createRadiusDecal(const Coord3D& pos, Real radius, con
 	// it is now considered nonEmpty, regardless of the state of m_decal, etc
 	result.m_empty = false;
 
+	// TheSuperHackers @bugfix Keep the logical decal valid when the renderer has no projected shadow manager.
+	if (!TheProjectedShadowManager)
+		return;
+
 	if (!m_onlyVisibleToOwningPlayer ||
 			owningPlayer->getPlayerIndex() == ThePlayerList->getLocalPlayer()->getPlayerIndex())
 	{
