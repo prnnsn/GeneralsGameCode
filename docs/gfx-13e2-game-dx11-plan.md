@@ -639,6 +639,47 @@ The source audit covers the experimental Zero Hour game path and its DX8 referen
 
 Live LAN, save/load, performance, current-candidate fullscreen and the remaining visual comparisons in Contra are validation gates. The DX11 Debug Layer is unavailable on the test machine. These statuses are separate from implementation coverage.
 
+## GFX 13e.2f/g combined candidate
+
+Source built in Win32 Release is `735e95df7e601af91e2349e979d65f52bc47c3fb`, tree `3afa868e77914c6145c286a240e1cb24aa5f12c1`. The branch is `graphics/gfx-13e2-game-dx11` and the base main is `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab`. The DX11 switches are opt-in. The default build still selects DX8 for each game and editor. Each executable continues to link one renderer.
+
+- **D — Shadows and occlusion.** Generals uses the shared projected-shadow, ground-decal and native stencil compositing code. Opaque and blended mesh receivers use the shared projection masks. Native selection markers use the existing stencil bits. Key commits `5cb28ee46`, `f4d6e7c88`, `24043ba22`, and `7dc517446`.
+- **E — Water, terrain and distortion.** Shoreline tracks and skybox render through the shared renderer. Native water uses the deformed grid strip, the flat-water and river highlight formulas, and the signed UV bump format used by Contra reflection materials. Type 1 follows the original flat-surface draw. The heat distortion pass uses a sampled copy of scene color. The base game reuses the bridge submission and has native road buffers. Key commits `807f703c5`, `bccdcc478`, `3a2ec5e4b`, `7345d76d6`, `6bd5b078b`, `af54a50d6`, and `f36657f5d`.
+- **F — Transparency, particles and resources.** Cutout testing and placement alpha remain independent. Native geometry shares the translucent triangle queue across models, billboard quads, streaks and stacked particle layers. The queue retains draw state and reuses an upload buffer. Dynamic meshes, rings, spheres and building foundations use backend-owned buffers. Profiler thumbnails can read DX11 color through the shared readback API. Key commits `55d1cd3a4`, `4139b4d70`, `14f5ac375`, `b9d9d7f12`, `3e070626a`, `5ccd1675f`, `7ef569b67`, `1ee0d0291`, and `735e95df7`.
+- **Tools.** Both editor variants use backend-owned overlay buffers and read offscreen object previews through the shared renderer and bitmap conversion. Reference commits `acc48119f`, `8cf206be3`, and `d423dc152`. The editor still uses the existing GDI label fallback on DX11.
+
+The package follows the [architect's issue update](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7315862455). The original separate mesh decals change, #94, CI #149 and GFX 30–32 remain outside this branch's package. No game data format changes. Revert dependent commits in reverse order. A local DX8 build of the same source is the visual reference and rollback option for acceptance runs.
+
+### Combined automated checks
+
+| Check | Result and evidence |
+| --- | --- |
+| Release builds and unit tests | Both games and both editors link on experimental DX11 and default DX8. Default CTest passes both test executables, 294 cases each. See `candidate-build.log`, `default-build.log`, and `default-ctest.log`. |
+| GPU functional smoke | Hardware and WARP pass. Includes projection masks preserving receiver alpha, signed bump displacement, flat-water shroud, river edge alpha and resource replacement readback. See `gpu-smoke-hardware.log` and `gpu-smoke-warp.log`. |
+| Replay compatibility | Both ZH executables finish all three recorded runs with exit 0 and zero CRC mismatch messages. Markers are `04:49/04:49`, `00:23/00:23`, and `00:25/00:26`. See `replays.json` and `replays-dx11.json`. |
+| Rendering and editor startup | Contra and base Generals produce frames with textured world and HUD. Both experimental editors open a stock map and show its name in the title bar. See `rendered-startup.json` and the two captured game frames. These runs cover startup and first presentation. Pixel parity, previews, overlays and normal editor exit require manual verification. |
+| Profiling | The optional DX11 profiler capture translation unit compiles with the pinned Tracy headers. A connected profiling session and measured frame times are pending. |
+| DX11 Debug Layer | BLOCKED on the test PC. The runtime reports the SDK layer unavailable. No live-object verdict. |
+
+Builds, `manifest.json` with EXE hashes, comparison launcher and logs are under project backup `GFX13e2fg-20261201-161355Z`. The comparison launcher starts each executable from the backup with the mod as the working directory. It supports a second argument with an absolute mod directory. The working mod's production executable retains its recorded SHA-256.
+
+### Residual DX8 dependencies
+
+- Stock scripted viewport filters in `W3DShaderManager.cpp` are still gated by the legacy initialization table. This affects monochrome/color-tinted view, radial motion blur and circular or framebuffer mask cross-fades. The specialized game wireframe/alpha-mask scene pass still has DX8 state writes. The editor's regular wireframe uses the shared polygon-mode path.
+- The legacy type 2 reflected sea references wave shaders and bump patches. It has no DX11 port. Its bump-asset loading is already disabled in the shared legacy source and Contra's active setting uses type 0. Type 3 deformation needs a fixture that actually enables the grid in play.
+- The requested DX8 cursor mode uses Win32 cursor handling in the experimental build. Low-level cube and volume texture support has standalone tests. Its W3D material ownership and actual use by shipped assets still need a separate check.
+- Native device removal follows the restart path. The current candidate does not establish in-process DX11 device replacement. The existing base World Builder exit defect still needs its separate disposition.
+
+### Manual acceptance matrix
+
+| Fixture | What to check |
+| --- | --- |
+| Contra Invasion skirmish, `Пляж Нова` | Select `США - Военно-Воздушные Силы`. Use the `Строительный бульдозер` to select `Плазменный реактор`. Inspect translucency over valid and invalid ground, cancel, then build. Move units behind buildings and compare projected and volume shadows, occlusion markers, smoke, exhaust distortion, streaks and ground marks with DX8. |
+| Shore and water | Check water reflections and shore blending while moving the camera on `Пляж Нова`. Check waves on `Промзона` or `Турнир A` where a WAK is present. Go across the 2400 and 3000 zoom levels with matched options. Use a map with a river for highlights and edge alpha. |
+| Display and resource lifecycle | Switch resolution in windowed and fullscreen presentation, Alt+Tab, load another map, save and load a match, and exit. Confirm input, HUD and F12 JPEG / Ctrl+F12 PNG. Record repeatable DX8/DX11 frame-time differences separately. |
+| World Builder Generals and Zero Hour | Open an edition-appropriate copy of `Tournament Desert.map`. Verify terrain, object and brush preview, waypoints, trigger boundaries and the standard 3D wireframe toggle. Save a copy, reopen it and exit the editor normally. |
+| Live LAN in Contra Invasion | Run the same DX11 build and matching data on both PCs under battle load. Reuse an unlimited/60 FPS split. Record duration, any disconnect or desync, and both replay files. Test mixed DX8/DX11 with the ordinary compatibility checks if needed. |
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
