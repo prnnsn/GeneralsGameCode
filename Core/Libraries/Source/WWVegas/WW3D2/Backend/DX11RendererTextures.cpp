@@ -58,6 +58,11 @@ void Renderer::Apply_Missing_Texture_2D(TextureBaseClass &target)
     LoadDevice(RendererDevice()).Apply_Missing(target);
 }
 
+bool Renderer::Apply_Spatial_Texture(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data)
+{
+    return LoadDevice(RendererDevice()).Publish_Spatial(target, data);
+}
+
 bool Renderer::Is_Missing_Texture_2D(const TextureBaseClass &target)
 {
     return LoadDevice(RendererDevice()).Is_Missing(target);

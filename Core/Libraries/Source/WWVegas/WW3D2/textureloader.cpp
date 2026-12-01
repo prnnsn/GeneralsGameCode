@@ -37,10 +37,14 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include <atomic>
+#include <cstring>
+#include <new>
+#include <string>
 #include <utility>
 
 #include "textureloader.h"
 #include "RenderTexture.h"
+#include "SpatialDDS.h"
 #include "WWLib/mutex.h"
 #include "WWLib/thread.h"
 #include "WWDebug/wwdebug.h"
@@ -1036,6 +1040,11 @@ public:
 	}
 	void Release(RenderTexture2DHandle &texture) const override { Renderer::Release_Texture_2D(texture); }
 	void Apply_Missing(TextureBaseClass &target) const override { Renderer::Apply_Missing_Texture_2D(target); }
+	bool Supports_Spatial() const override { return !Renderer::Supports_Legacy_Shader_Programs(); }
+	bool Publish_Spatial(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data) const override
+	{
+		return Renderer::Apply_Spatial_Texture(target, data);
+	}
 };
 
 const RendererTextureLoadDevice &DefaultTextureLoadDevice()
@@ -1085,9 +1094,12 @@ TextureLoadTaskClass *TextureLoadTaskClass::Create(TextureBaseClass *tc, TaskTyp
 	// recycle or create a new texture load task with the given type
 	// and priority, then associate the texture with the task.
 
-	// pull a load task from front of free list
+	// Native spatial DDS uses the ordinary queue with a CPU payload and a
+	// render-thread publish, so only the DX8 backend creates locked surfaces.
+	const auto typeOnDevice = DefaultTextureLoadDevice().Supports_Spatial() ?
+		TextureBaseClass::TEX_REGULAR : tc->Get_Asset_Type();
 	TextureLoadTaskClass *task = nullptr;
-	switch (tc->Get_Asset_Type())
+	switch (typeOnDevice)
 	{
 		case TextureBaseClass::TEX_REGULAR : task=_TexLoadFreeList.Pop_Front(); break;
 		case TextureBaseClass::TEX_CUBEMAP : task=_CubeTexLoadFreeList.Pop_Front(); break;
@@ -1098,7 +1110,7 @@ TextureLoadTaskClass *TextureLoadTaskClass::Create(TextureBaseClass *tc, TaskTyp
 	// if no tasks on free list, allocate a new task
 	if (!task)
 	{
-		switch (tc->Get_Asset_Type())
+		switch (typeOnDevice)
 		{
 		case TextureBaseClass::TEX_REGULAR : task=new TextureLoadTaskClass; break;
 		case TextureBaseClass::TEX_CUBEMAP : task=new CubeTextureLoadTaskClass; break;
@@ -1149,6 +1161,7 @@ void TextureLoadTaskClass::Init(TextureBaseClass* tc, TaskType type, PriorityTyp
 	Priority			= priority;
 	State				= STATE_NONE;
 	Decoded				= false;
+	NativeSpatial = tc->Get_Asset_Type() != TextureBaseClass::TEX_REGULAR && LoadDevice.Supports_Spatial();
 
 	D3DTexture		= nullptr;
 
@@ -1194,6 +1207,7 @@ void TextureLoadTaskClass::Init(TextureBaseClass* tc, TaskType type, PriorityTyp
 void TextureLoadTaskClass::Deinit()
 {
 	Release_Packed_DDS();
+	Release_Spatial_DDS();
 
 	// task should not be on any list when it is being detached from texture.
 	WWASSERT(Next == nullptr);
@@ -1228,6 +1242,11 @@ void TextureLoadTaskClass::Deinit()
 bool TextureLoadTaskClass::Begin_Load()
 {
 	WWASSERT(LoadDevice.Is_Render_Thread());
+	if (NativeSpatial)
+	{
+		State = STATE_LOAD_BEGUN;
+		return true;
+	}
 
 	bool loaded = false;
 
@@ -1268,6 +1287,52 @@ bool TextureLoadTaskClass::Begin_Load()
 bool TextureLoadTaskClass::Load()
 {
 	WWMEMLOG(MEM_TEXTURE);
+	if (NativeSpatial)
+	{
+		State = STATE_LOAD_MIPMAP;
+		std::string name(Texture->Get_Full_Path().str());
+		const auto suffix = name.find_last_of('.');
+		const auto separator = name.find_last_of("/\\");
+		if (suffix != std::string::npos && (separator == std::string::npos || suffix > separator))
+			name.resize(suffix);
+		name += ".dds";
+
+		file_auto_ptr file(_TheFileFactory, name.c_str());
+		if (!file->Open())
+			return false;
+		const int size = file->Size();
+		if (size < 128)
+			return false;
+
+		try
+		{
+			std::vector<unsigned char> bytes(static_cast<unsigned>(size));
+			if (file->Read(bytes.data(), size) != size)
+				return false;
+			auto data = std::make_unique<RenderTextures::SpatialTextureData>();
+			const bool cube = Texture->Get_Asset_Type() == TextureBaseClass::TEX_CUBEMAP;
+			if (!RenderTextures::DecodeSpatialDDS(bytes.data(), bytes.size(), cube, Reduction, MipLevelCount, *data))
+				return false;
+
+			if (HSVShift.X != 0.0f || HSVShift.Y != 0.0f || HSVShift.Z != 0.0f)
+			{
+				for (std::size_t offset = 0; offset < data->pixels.size(); offset += sizeof(UnsignedInt))
+				{
+					UnsignedInt pixel;
+					std::memcpy(&pixel, data->pixels.data() + offset, sizeof(pixel));
+					Recolor(pixel, HSVShift);
+					std::memcpy(data->pixels.data() + offset, &pixel, sizeof(pixel));
+				}
+			}
+			PendingPackedDDSBytes.fetch_add(data->pixels.size(), std::memory_order_relaxed);
+			SpatialDDS = std::move(data);
+			return true;
+		}
+		catch (const std::bad_alloc &)
+		{
+			return false;
+		}
+	}
 	WWASSERT(LoadTexture2D || D3DTexture);
 
 	bool loaded = false;
@@ -1299,9 +1364,33 @@ void TextureLoadTaskClass::Release_Packed_DDS()
 }
 
 
+void TextureLoadTaskClass::Release_Spatial_DDS()
+{
+	if (SpatialDDS)
+	{
+		PendingPackedDDSBytes.fetch_sub(SpatialDDS->pixels.size(), std::memory_order_relaxed);
+		SpatialDDS.reset();
+	}
+}
+
 void TextureLoadTaskClass::End_Load()
 {
 	WWASSERT(LoadDevice.Is_Render_Thread());
+	if (NativeSpatial)
+	{
+		if (SpatialDDS && LoadDevice.Publish_Spatial(*Texture, *SpatialDDS))
+		{
+			Width = SpatialDDS->width;
+			Height = SpatialDDS->height;
+			MipLevelCount = SpatialDDS->mipLevels;
+			Format = WW3D_FORMAT_A8R8G8B8;
+		}
+		else
+			Apply_Missing_Texture();
+		Release_Spatial_DDS();
+		State = STATE_LOAD_COMPLETE;
+		return;
+	}
 
 	if (PackedDDS) {
 		PackedDDS->CopyTo(LockedSurfacePtr, LockedSurfacePitch);
@@ -1354,7 +1443,7 @@ void TextureLoadTaskClass::Apply_Missing_Texture()
 	WWASSERT(LoadDevice.Is_Render_Thread());
 	WWASSERT(!LoadTexture2D && !D3DTexture);
 
-	if (Texture->Get_Asset_Type() == TextureBaseClass::TEX_REGULAR) {
+	if (NativeSpatial || Texture->Get_Asset_Type() == TextureBaseClass::TEX_REGULAR) {
 		LoadDevice.Apply_Missing(*Texture);
 		return;
 	}

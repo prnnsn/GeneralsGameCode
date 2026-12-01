@@ -140,6 +140,7 @@ private:
     DWORD renderThread = 0;
     unsigned samples = 1;
     mutable RenderTextures::ResidentTexture missingTexture;
+    mutable RenderTextures::ResidentTexture missingSpatial[2];
     mutable RenderTextures::Texture2DDesc missingDesc = {};
     std::unique_ptr<DX11States::Cache> stateCache;
     mutable std::unique_ptr<DX11Draw::Render2DPass> pass2D;

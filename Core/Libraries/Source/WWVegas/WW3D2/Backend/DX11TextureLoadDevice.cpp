@@ -4,6 +4,7 @@
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/missingtexture.h"
+#include "WW3D2/Backend/DX11TextureSubresources.h"
 
 #include <algorithm>
 #include <new>
@@ -150,17 +151,56 @@ HRESULT LoadDevice::Create_Missing_Texture() const
     return staging.Publish(*device.NativeDevice(), device.missingTexture, &device.missingDesc);
 }
 
+bool LoadDevice::Publish_Spatial(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data) const
+{
+    const auto expected = data.cube ? TextureBaseClass::TEX_CUBEMAP : TextureBaseClass::TEX_VOLUME;
+    auto *texture = target.As_TextureClass();
+    if (!Is_Render_Thread() || !texture || target.Get_Asset_Type() != expected || FAILED(device.DeviceStatus()))
+        return false;
+
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+    if (FAILED(CreateSpatialTexture(*device.NativeDevice(), data, view)))
+        return false;
+    texture->Adopt_Loaded_Spatial(RenderTextures::ResidentTexture(TextureBackend::DX11, view.Detach(), ReleaseTextureView), data);
+    return true;
+}
+
 bool LoadDevice::Is_Missing(const TextureBaseClass &target) const
 {
-    const auto *missing = device.missingTexture.Borrow(TextureBackend::DX11);
-    return missing && target.Borrow_Resident_Texture(TextureBackend::DX11) == missing;
+    const auto *view = target.Borrow_Resident_Texture(TextureBackend::DX11);
+    if (!view)
+        return false;
+    if (target.Get_Asset_Type() == TextureBaseClass::TEX_REGULAR)
+        return view == device.missingTexture.Borrow(TextureBackend::DX11);
+    const auto &missing = device.missingSpatial[target.Get_Asset_Type() == TextureBaseClass::TEX_CUBEMAP ? 0 : 1];
+    return view == missing.Borrow(TextureBackend::DX11);
 }
 
 void LoadDevice::Apply_Missing(TextureBaseClass &target) const
 {
     auto *regular = target.As_TextureClass();
-    if (!Is_Render_Thread() || !regular || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR ||
-        (!device.missingTexture && FAILED(Create_Missing_Texture())))
+    if (!Is_Render_Thread() || !regular || FAILED(device.DeviceStatus()))
+        return;
+    if (target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR)
+    {
+        const bool cube = target.Get_Asset_Type() == TextureBaseClass::TEX_CUBEMAP;
+        auto &missing = device.missingSpatial[cube ? 0 : 1];
+        RenderTextures::SpatialTextureData data{cube, 1, 1, 1, 1, {}};
+        if (!missing)
+        {
+            for (unsigned face = 0; face < (cube ? 6u : 1u); ++face)
+                data.pixels.insert(data.pixels.end(), {255, 0, 255, 255});
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+            if (FAILED(CreateSpatialTexture(*device.NativeDevice(), data, view)))
+                return;
+            missing = RenderTextures::ResidentTexture(TextureBackend::DX11, view.Detach(), ReleaseTextureView);
+        }
+        auto *view = static_cast<ID3D11ShaderResourceView *>(missing.Borrow(TextureBackend::DX11));
+        view->AddRef();
+        regular->Adopt_Loaded_Spatial(RenderTextures::ResidentTexture(TextureBackend::DX11, view, ReleaseTextureView), data);
+        return;
+    }
+    if (!device.missingTexture && FAILED(Create_Missing_Texture()))
         return;
 
     auto *view = static_cast<ID3D11ShaderResourceView *>(device.missingTexture.Borrow(TextureBackend::DX11));

@@ -39,6 +39,7 @@ set(WW3D2_SRC
     #ddsfile.cpp
     #ddsfile.h
     ddsfilepacked.cpp
+    SpatialDDS.cpp
     #decalmsh.cpp
     #decalmsh.h
     decalsys.cpp
@@ -280,6 +281,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11SwapChain.cpp
         Backend/DX11Texture2D.cpp
         Backend/DX11TextureLoadDevice.cpp
+        Backend/DX11TextureSubresources.cpp
         Backend/DX11W3DTexture.cpp
         Backend/DX11W3DSurface.cpp
         Backend/DX11WorldDraw.cpp

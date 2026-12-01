@@ -47,7 +47,7 @@ class StringClass;
 struct IDirect3DTexture8;
 class TextureLoadTaskClass;
 class TextureLoadTaskListClass;
-namespace RenderTextures { struct PackedDDSData; }
+namespace RenderTextures { struct PackedDDSData; struct SpatialTextureData; }
 
 // Render-thread operations around the regular 2D task's existing CPU decoder.
 // A task borrows its device for its whole lifetime.
@@ -64,6 +64,8 @@ public:
 	virtual bool Publish(TextureBaseClass &target, RenderTexture2DHandle &texture, bool initialize) const = 0;
 	virtual void Release(RenderTexture2DHandle &texture) const = 0;
 	virtual void Apply_Missing(TextureBaseClass &target) const = 0;
+	virtual bool Supports_Spatial() const { return false; }
+	virtual bool Publish_Spatial(TextureBaseClass &, const RenderTextures::SpatialTextureData &) const { return false; }
 };
 
 class TextureLoader
@@ -286,9 +288,12 @@ class TextureLoadTaskClass : public TextureLoadTaskListNodeClass
 
 	private:
 		void Release_Packed_DDS();
+		void Release_Spatial_DDS();
 		const TextureLoad2DDevice &LoadDevice;
 		RenderTexture2DHandle LoadTexture2D;
 		std::unique_ptr<RenderTextures::PackedDDSData> PackedDDS;
+		std::unique_ptr<RenderTextures::SpatialTextureData> SpatialDDS;
+		bool NativeSpatial = false;
 		bool Decoded = false;
 };
 

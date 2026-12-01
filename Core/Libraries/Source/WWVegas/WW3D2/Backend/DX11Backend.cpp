@@ -136,6 +136,8 @@ void Device::Shutdown()
     world = {};
     stateCache.reset();
     missingTexture.Reset();
+    for (auto &texture : missingSpatial)
+        texture.Reset();
     missingDesc = {};
     offscreen = {};
     implicitDepth.Reset();

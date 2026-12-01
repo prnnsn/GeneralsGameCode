@@ -27,6 +27,8 @@ public:
     void Release(RenderTexture2DHandle &texture) const override;
     void Apply_Missing(TextureBaseClass &target) const override;
     bool Is_Missing(const TextureBaseClass &target) const;
+    bool Supports_Spatial() const override { return true; }
+    bool Publish_Spatial(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data) const override;
 
 private:
     HRESULT Create_Missing_Texture() const;

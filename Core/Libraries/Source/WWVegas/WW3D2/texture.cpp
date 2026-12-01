@@ -38,6 +38,9 @@
 
 #include "texture.h"
 #include "Renderer.h"
+#include "SpatialDDS.h"
+#include <algorithm>
+#include "RenderTextureSubresources.h"
 
 #include <utility>
 #include <d3d8.h>
@@ -806,6 +809,13 @@ void TextureClass::Init()
 
 	WWPROFILE("TextureClass::Init");
 
+	if (!Renderer::Supports_Legacy_Shader_Programs() && Get_Asset_Type() != TEX_REGULAR)
+	{
+		TextureLoader::Request_Foreground_Loading(this);
+		LastAccessed = WW3D::Get_Sync_Time();
+		return;
+	}
+
 	// If the texture has recently been inactivated, increase the inactivation time (this texture obviously
 	// should not have been inactivated yet).
 	if (InactivationTime && LastInactivationSyncTime)
@@ -871,6 +881,13 @@ void TextureClass::Apply_New_Surface
 	}
 	surface->Release();
 
+}
+
+void TextureClass::Adopt_Loaded_Spatial(RenderTextures::ResidentTexture resource, const RenderTextures::SpatialTextureData &data)
+{
+	Adopt_Loaded_2D(std::move(resource), {data.width, data.height, data.mipLevels, WW3D_FORMAT_A8R8G8B8});
+	if (auto *volume = As_VolumeTextureClass())
+		volume->Depth = data.depth;
 }
 
 void TextureClass::Adopt_Loaded_2D(RenderTextures::ResidentTexture resource, const RenderTextures::Texture2DDesc &desc)
@@ -1305,6 +1322,14 @@ CubeTextureClass::CubeTextureClass
 	Initialized=true;
 	IsProcedural=true;
 	IsReducible=false;
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		const auto maximum = RenderTextures::MaxMipLevels(width);
+		const auto levels = mip_level_count == MIP_LEVELS_ALL ? maximum :
+			std::min<unsigned>(mip_level_count, maximum);
+		Renderer::Apply_Spatial_Texture(*this, {true, width, height, 1, levels, {}});
+		return;
+	}
 
 	switch (format)
 	{
@@ -1584,6 +1609,14 @@ VolumeTextureClass::VolumeTextureClass
 	Initialized=true;
 	IsProcedural=true;
 	IsReducible=false;
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		const auto maximum = RenderTextures::MaxMipLevels(std::max({width, height, depth}));
+		const auto levels = mip_level_count == MIP_LEVELS_ALL ? maximum :
+			std::min<unsigned>(mip_level_count, maximum);
+		Renderer::Apply_Spatial_Texture(*this, {false, width, height, depth, levels, {}});
+		return;
+	}
 
 	switch (format)
 	{

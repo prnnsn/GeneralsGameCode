@@ -327,6 +327,7 @@ public:
 	virtual void Apply_New_Surface(IDirect3DBaseTexture8* tex, bool initialized, bool disable_auto_invalidation = false) override;	// If the parameter is true, the texture will be flagged as initialised
 	// Render-thread commit after a complete upload of this regular 2D texture.
 	void Adopt_Loaded_2D(RenderTextures::ResidentTexture resource, const RenderTextures::Texture2DDesc &desc);
+	void Adopt_Loaded_Spatial(RenderTextures::ResidentTexture resource, const RenderTextures::SpatialTextureData &desc);
 
 	// Get the surface of one of the mipmap levels (defaults to highest-resolution one)
 	SurfaceClass *Get_Surface_Level(unsigned int level = 0) const;
@@ -474,8 +475,10 @@ public:
 
 	virtual VolumeTextureClass* As_VolumeTextureClass() override { return this; }
 
-protected:
+	unsigned Get_Depth() const { return Depth; }
 
+protected:
+	friend class TextureClass;
 	int Depth;
 };
 
