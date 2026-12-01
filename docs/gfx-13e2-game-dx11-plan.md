@@ -445,6 +445,22 @@ The DX11 terrain atlas previously allocated only mip 0 and forced the sampler to
 
 Further reduction at maximum zoom may need additional atlas levels or a different border scheme. Below mip 2 the existing atlas would have less than one texel of border. For rollback use option 1 in the comparison launcher, or revert this code commit and rebuild the experimental target.
 
+## Water, shorelines and weather particles
+
+Zero Hour Win32 Release code candidate `08e13f783eedc8caf02ccc5ced2d931a2ecce573` on `graphics/gfx-13e2-game-dx11`. The candidate contains the independent water commit `699874ab024ee3aa7c92ab24aa52aa267ea7170a` followed by the snow fix. The DX11 executable SHA-256 is `6C718061474B0AF0010BFBBF844395D625FF7091BE662C442972154408322020`. The DX8 reference SHA-256 is `4D435BBB1DCF613C1DB45204957B3A17678698E2C7F5FF4B7F648B6659921BC7`. Both executables, `Compare-Water.cmd` and the logs are in `Backups/GFX13e3-Water-20261201-101035Z`.
+
+- Flat and river surfaces reuse the existing polygon triggers, tessellation and animated UVs in `W3DWater.cpp`. Flat water uses terrain's projected shroud and the existing shoreline depth mask in framebuffer alpha. Rivers reuse per-vertex shroud and the existing edge-alpha texture. Water leaves destination alpha available for subsequent surfaces. The legacy reflective passes, river sparkle/noise shaders and deforming grid remain DX8 dependencies.
+- The first DX11 attempt on Winding River failed with access violation `0xc0000005` in `W3DSnowManager::render` when it dereferenced DX8 device capabilities. `river-initial.dmp` and `river-initial-stack.txt` preserve the evidence. DX11 now uses the existing camera-facing snow quad path. It allocates batch indices through `Renderer` and restores the preceding view matrix when done. DX8 continues to use its point sprites on supported configurations. No map, asset, INI or replay format changes are needed.
+
+| Check | Result |
+| --- | --- |
+| Experimental DX11, Bombardment Beach | The water-only build shows animated water, a smooth sand transition and darkened water under shroud in a stock 1280×720 windowed skirmish. |
+| Experimental DX11, Winding River | Final candidate launched through option 1, rendered the river during a stock 1280×720 skirmish, reached the results screen and exited normally through the menu. Snowflake appearance and matching DX8 opacity remain open for owner comparison. |
+| Default DX8 | Win32 Release Generals, Zero Hour and both editors link. CTest passes both suites, 588 GoogleTest cases total. The three strict DX8 replays finish at their reference times with zero CRC mismatches. Installed Contra executable SHA-256 matches the accepted prior build. |
+| Owner test | Pending. Compare both options in the launcher with the same maps, spawn and visual settings. Check the coast at near and far zoom, the river through shrouded and visible areas, visible weather on a snowy map, and loading another map within the same process. |
+
+Both launcher options opened the stock game and returned exit code 0 after exiting through its menu. For source rollback, revert the snow commit and then the water commit, or revert either change independently if only that subsystem needs to be removed.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
