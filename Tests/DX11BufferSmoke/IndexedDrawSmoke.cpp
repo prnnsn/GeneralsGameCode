@@ -816,7 +816,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         shadowStages.projectedShadows[i][1][3] = 0.5f;
         shadowStages.projectedShadows[i][2][3] = 1.0f;
     }
-    if (!Check(program.Bind(context, projected), "Bind two projected mesh shadows"))
+    if (!Check(program.Bind(context, shadowStages), "Bind two projected mesh shadows"))
         return false;
     BindClearedTarget(context, pipeline);
     const bool submitted = Submit(context, geometry, {3, 3});
