@@ -1978,8 +1978,12 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			}
 		}
 		renderShoreLines(&rinfo.Camera);
-		Renderer::Set_Color_Write_Mask(oldMask);
+		// TheSuperHackers @feature Draw the building placement overlay after shroud and shore alpha.
 		Renderer::Set_Passthrough_Coordinates(0, 0);
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		Renderer::Set_Material(m_vertexMaterialClass);
+		m_bibBuffer->renderBibs();
+		Renderer::Set_Color_Write_Mask(oldMask);
 		Renderer::Set_Texture(0, nullptr);
 		return;
 	}

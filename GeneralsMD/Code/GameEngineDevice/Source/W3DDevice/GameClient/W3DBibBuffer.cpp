@@ -47,6 +47,7 @@
 //-----------------------------------------------------------------------------
 
 #include "W3DDevice/GameClient/W3DBibBuffer.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 
 #include <WW3D2/assetmgr.h>
@@ -61,6 +62,8 @@
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+
+#include <cstddef>
 
 //-----------------------------------------------------------------------------
 //         Private Data
@@ -102,17 +105,30 @@ void W3DBibBuffer::loadBibsInVertexAndIndexBuffers()
 		return;
 	}
 
-	VertexFormatXYZDUV1 *vb;
-	UnsignedShort *ib;
-	// Lock the buffers.
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBib, D3DLOCK_DISCARD);
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBib, D3DLOCK_DISCARD);
-	vb=(VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
-	ib = lockIdxBuffer.Get_Index_Array();
-	// Add to the index buffer & vertex buffer.
-	UnsignedShort *curIb = ib;
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		IndexBufferClass::WriteLockClass indices(m_indexBib, D3DLOCK_DISCARD);
+		VertexBufferClass::WriteLockClass vertices(m_vertexBib, D3DLOCK_DISCARD);
+		fillBibs(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZDUV1 *>(vertices.Get_Vertex_Array()));
+		return;
+	}
 
-	VertexFormatXYZDUV1 *curVb = vb;
+	Renderer::BufferWrite indices(m_indexBib, 0, m_indexBib->Get_Index_Count());
+	Renderer::BufferWrite vertices(m_vertexBib, 0, m_vertexBib->Get_Vertex_Count());
+	if (!indices.Data() || !vertices.Data())
+		return;
+	fillBibs(static_cast<UnsignedShort *>(indices.Data()), static_cast<VertexFormatXYZDUV1 *>(vertices.Data()));
+	const bool indicesReady = indices.Finish();
+	const bool verticesReady = vertices.Finish();
+	if (!indicesReady || !verticesReady)
+	{
+		m_curNumBibIndices = 0;
+		m_curNumBibVertices = 0;
+	}
+}
+
+void W3DBibBuffer::fillBibs(UnsignedShort *curIb, VertexFormatXYZDUV1 *curVb)
+{
 
 	Int curBib;
 
@@ -260,10 +276,28 @@ void W3DBibBuffer::freeBibBuffers()
 //=============================================================================
 void W3DBibBuffer::allocateBibBuffers()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
-	m_vertexBib=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_vertexBibSize+4,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_indexBib=NEW_REF(DX8IndexBufferClass,(m_indexBibSize+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		m_vertexBib=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_vertexBibSize+4,DX8VertexBufferClass::USAGE_DYNAMIC));
+		m_indexBib=NEW_REF(DX8IndexBufferClass,(m_indexBibSize+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+	}
+	else
+	{
+		using namespace RenderBuffers;
+		const VertexLayout layout = { sizeof(VertexFormatXYZDUV1), 3, {
+			{ Semantic::Position, 0, ElementType::Float3, offsetof(VertexFormatXYZDUV1, x) },
+			{ Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(VertexFormatXYZDUV1, diffuse) },
+			{ Semantic::TexCoord, 0, ElementType::Float2, offsetof(VertexFormatXYZDUV1, u1) }
+		} };
+		const BufferDesc vertices = { Role::Vertex, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			static_cast<unsigned>(m_vertexBibSize + 4), sizeof(VertexFormatXYZDUV1), IndexFormat::Absent, layout };
+		const BufferDesc indices = { Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			static_cast<unsigned>(m_indexBibSize + 4), sizeof(UnsignedShort), IndexFormat::UInt16, {} };
+		m_vertexBib = Renderer::Create_Rewritable_Vertex_Buffer(vertices);
+		m_indexBib = Renderer::Create_Rewritable_Index_Buffer(indices);
+		if (!m_vertexBib || !m_indexBib)
+			freeBibBuffers();
+	}
 	m_curNumBibVertices=0;
 	m_curNumBibIndices=0;
 }
@@ -427,16 +461,16 @@ void W3DBibBuffer::renderBibs()
 		return;
 	}
 	// Setup the vertex buffer, shader & texture.
-	DX8Wrapper::Set_Index_Buffer(m_indexBib,0);
-	DX8Wrapper::Set_Vertex_Buffer(m_vertexBib);
-	DX8Wrapper::Set_Shader(detailAlphaShader);
+	Renderer::Set_Index_Buffer(m_indexBib, 0);
+	Renderer::Set_Vertex_Buffer(m_vertexBib);
+	Renderer::Set_Shader(detailAlphaShader);
 	if (m_curNumNormalBibIndices) {
-		DX8Wrapper::Set_Texture(0,m_bibTexture);
-		DX8Wrapper::Draw_Triangles(	0, m_curNumNormalBibIndices/3, 0,	m_curNumNormalBibVertex);
+		Renderer::Set_Texture(0, m_bibTexture);
+		Renderer::Draw_Triangles(	0, m_curNumNormalBibIndices/3, 0,	m_curNumNormalBibVertex);
 	}
 	if (m_curNumBibIndices>m_curNumNormalBibIndices) {
-		DX8Wrapper::Set_Texture(0,m_highlightBibTexture);
-		DX8Wrapper::Draw_Triangles(	m_curNumNormalBibIndices, (m_curNumBibIndices-m_curNumNormalBibIndices)/3,
+		Renderer::Set_Texture(0, m_highlightBibTexture);
+		Renderer::Draw_Triangles(	m_curNumNormalBibIndices, (m_curNumBibIndices-m_curNumNormalBibIndices)/3,
 						m_curNumNormalBibVertex,	m_curNumBibVertices-m_curNumNormalBibVertex);
 	}
 }
