@@ -274,6 +274,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11InputLayout.cpp
         Backend/DX11Render2D.cpp
         Backend/DX11RenderTargets.cpp
+        Backend/DX11RewritableBuffer.cpp
         Backend/DX11StreamingBuffer.cpp
         Backend/DX11SurfaceReadback.cpp
         Backend/DX11SwapChain.cpp
@@ -288,6 +289,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
     add_library(corei_ww3d2_dx11 INTERFACE)
     target_sources(corei_ww3d2_dx11 INTERFACE
         Backend/DX11Renderer2D.cpp
+        Backend/DX11RendererBuffers.cpp
         Backend/DX11RendererLifecycle.cpp
         Backend/DX11RendererReadback.cpp
         Backend/DX11RendererSamplers.cpp

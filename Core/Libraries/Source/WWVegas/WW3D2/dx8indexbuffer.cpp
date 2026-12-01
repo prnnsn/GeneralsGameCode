@@ -77,7 +77,7 @@ IndexBufferClass::IndexBufferClass(unsigned type_, unsigned short index_count_)
 	type(type_),
 	engine_refs(0)
 {
-	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING);
+	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING || type==BUFFER_TYPE_DX11);
 	WWASSERT(index_count);
 
 	_IndexBufferCount++;
