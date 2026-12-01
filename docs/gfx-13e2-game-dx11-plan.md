@@ -2,7 +2,23 @@
 
 The reference is fork main at `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` with tree `d6dfbebc88ed192d0ce4d2c729f9c6cea78f1b69`. Use the accepted DX8 runs from PR #148 for historical comparison. For paired performance measurements, use identical data, settings and instrumentation on both backends. Issues #124 and #125 track the migration.
 
-## Implementation order
+## Current work plan
+
+The local engineering baseline for this update is fddce92156f31f3474e33429566cba5903b7649e on graphics/gfx-13e2-game-dx11. The branch includes the verified GTX 650 shader workaround. DX8 remains the default build and the functional and performance reference. [GFX roadmap](gfx-roadmap.md#phase-c--actual-dx11-backend)
+
+| Stage | Work and completion evidence |
+| --- | --- |
+| 13e.2f | Finish any required stock render passes and isolate their remaining DX8 dependencies. Compare the outstanding stock game, editor and mod scenarios. Verify clean Win32 Release builds of both DX11 games and both DX11 World Builders from an empty build tree with the DX8 SDK unavailable. |
+| 13e.2g | Close known correctness defects and validate resource lifetime, resize, reset and restart. Reproduce the deferred buffer failure on GTX 650, record the rejected size and operation, and verify dense translucent scenes preserve sort order and draws after the fix. Run Debug Layer and live-object checks when available. |
+| 13e.3a | Capture matched DX8/DX11 frame times and submission costs on the same machine using the [profiling protocol](#13e3a-comparative-profiling). Record the baseline and its run-to-run variation before changing the implementation. |
+| 13e.3b | Fix substantial migration overhead supported by the captures. Keep each change reversible and rerun the same measurements and correctness checks. |
+| 13e.3c | Run the [combined acceptance matrix](#13e3c-combined-acceptance) on the final candidate and record known limitations. |
+| 13f | Obtain the separate owner and MAIN decision after 13e.3c before removing DX8. |
+| GFX 30–32 | Continue with Renderer/SIM separation in the agreed order after GFX 13. Keep the existing work under [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128). |
+
+Fix correctness and stability defects as they are found. Keep compatible work in shared verification packages with separate logical commits. Use [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) for the remaining GFX 13 work. Defer new effects and broad architecture changes. Obtain separate owner authorization for builds, compilation and merges.
+
+## Historical implementation order through 13e.2a–e
 
 | Slice | Work and dependencies | Check after owner authorization |
 | --- | --- | --- |
@@ -721,7 +737,7 @@ Tested Win32 Release code at 24a3b729f87a48b60e4092c71405d155a5baf892, tree 8d63
 
 The tested DX11 processes run without the D3D8 graphics runtime. Source and SDK removal remains blocked. DX8Backend.cpp is selected independently, while [the common W3D target](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still compiles dx8wrapper.cpp and shared texture, surface, vertex and index buffer sources retain native D3D8 types. The four DX11 link commands still include static d3dx8.lib and their compilation uses D3D8 SDK headers. The generated link evidence is in dx11-link-graph.json. Separate these dependencies from the four DX11 targets and verify a clean build with the D3D8 graphics SDK absent before marking the backend ready to remove.
 
-The owner's combined visual acceptance and live LAN run remain pending until the DX8 removal readiness gate. The DX11 Debug Layer is unavailable on the test PC and the full device lifecycle check remains open. The pre-existing Generals World Builder exit defect stays separate. Reverse the terrain, spatial DDS, and cursor commits in that order to roll back this package. The comparison launcher, binaries, SHA-256 manifest, captures, and logs are under project backup GFX13e2-DX8Boundary-20261201-174005Z.
+The combined visual and same-candidate LAN verification remain pending for 13e.3c. The mixed SIM match is recorded below. The DX11 Debug Layer is unavailable on the test PC and the full device lifecycle check remains open. The pre-existing Generals World Builder exit defect stays separate. Reverse the terrain, spatial DDS, and cursor commits in that order to roll back this package. The comparison launcher, binaries, SHA-256 manifest, captures, and logs are under project backup GFX13e2-DX8Boundary-20261201-174005Z.
 
 ## DX11 build without the DX8 SDK
 
@@ -735,9 +751,20 @@ The isolation changes at c16d2a8da24b811779b5d861ec1c84baa1ab1bbe remove the D3D
 | Clean configure with DX8 SDK absent | BLOCKED at cmake/dx8.cmake. The root still fetches the SDK and the shared engine and WWVegas targets link d3d8lib. |
 | Relink while omitting d3dx8.lib | FAIL on all four DX11 targets. Remaining undefined symbols include texture factories in dx8wrapper.cpp, matrix functions in W3DWater.cpp and W3DShaderManager.cpp, and D3DXVec4Transform in the shared game engine. |
 
-D3DXVec4Transform is a simulation dependency. DumbProjectileBehavior::calcFlightPath in both editions uses BezierSegment for flight distance and trajectory samples, with the D3DX implementation selected in the default configuration. A separate x86 comparison with the game's x87 precision and rounding settings produced 82,506 bitwise differences out of 250,000 basis transforms when using the existing scalar implementation. The comparison establishes that substituting the existing branch requires a SIM and RNG review. Keep projectile math unchanged until a replacement is approved and verified. The graphics cleanup still needs to isolate the remaining DX8-only shader, texture and vertex/index code and its headers from the DX11 targets.
+## Residual DX8 dependency register
 
-LAN installation is gated on a clean SDK-free build. Install the same Zero Hour DX11 executable as generals.exe on both mod installations, save their previous executables outside the mod directories, and verify identical SHA-256 values before starting the game. Compare active archives and overrides if the clients report different game data. For final acceptance use Contra Invasion on both clients with a sustained battle at unlimited and 60 FPS, respectively. Record connection, duration, desyncs or disconnects, and keep both replays.
+The last SDK-free configure and no-d3dx8.lib link attempts used c16d2a8da24b811779b5d861ec1c84baa1ab1bbe. The current review checks the source paths on fddce92156f31f3474e33429566cba5903b7649e against those logs. The four clean SDK-free targets remain unverified. Evidence is under GFX13e2-SDKSeparation in the project backups.
+
+| Dependency | Current evidence | Closure |
+| --- | --- | --- |
+| SDK provisioning and transitive target usage | The [root CMake file](../CMakeLists.txt) includes [cmake/dx8.cmake](../cmake/dx8.cmake). [WWVegas](../Core/Libraries/Source/WWVegas/CMakeLists.txt) and [GameEngine](../Core/GameEngine/CMakeLists.txt) link d3d8lib. The intentionally missing SDK stops configuration at FetchContent. | Select the DX8 SDK only for configurations that need it. Inspect the compile flags, include paths and link dependencies of each of the four DX11 outputs. |
+| Native W3D resources and factories | [The common source list](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) includes dx8wrapper.cpp. The previous relink fails on D3DX texture factories, file loads, surface blit and filtering. [Texture](../Core/Libraries/Source/WWVegas/WW3D2/texture.h), [surface](../Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.h), [VB](../Core/Libraries/Source/WWVegas/WW3D2/dx8vertexbuffer.h) and [IB](../Core/Libraries/Source/WWVegas/WW3D2/dx8indexbuffer.h) still expose typed DX8 handles or accessors. | Keep factories and native handle operations in the DX8 implementation. Exercise existing DX11 ownership and resource tests against the isolated source graph. Retain the DX8 reference. |
+| Graphics D3DX math | Relink failures identify matrix transpose, multiplication, inversion, scale and translation in [water](../Core/GameEngineDevice/Source/W3DDevice/GameClient/Water/W3DWater.cpp), [tree rendering](../Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DTreeBuffer.cpp) and [shader setup](../Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DShaderManager.cpp). [TerrainTex](../Core/GameEngineDevice/Source/W3DDevice/GameClient/TerrainTex.cpp) contains further source-level D3DX uses. | Isolate retained DX8-only paths. Use existing neutral matrix code for required shared rendering paths after checking layout, order and visual parity. Re-audit the complete link graph. |
+| Bezier math in SIM | [BezierSegment](../Core/GameEngine/Source/Common/Bezier/BezierSegment.cpp) and [BezFwdIterator](../Core/GameEngine/Source/Common/Bezier/BezFwdIterator.cpp) still use the legacy path on the GFX branch. The separate SIM commit 9af3b30e680784c5455a993f3d448c4554399e24 provides the tested opt-in SimVec4 path. The earlier scalar replacement differed in 82,506 of 250,000 original cases. | Coordinate the shared SIMD contract and integration with SIM, RNG and NET. Preserve independent review and rollback. Mixed-LAN evidence is below. |
+| Both editors and DX8-only tools | Experimental World Builders have a DX11 framebuffer and GDI labels. Shared source/link dependencies remain. The build files for W3DView and max2w3d still depend on d3d8lib and sit outside the four-output clean-build gate. | Check both experimental editors and their optional target dependencies. Keep DX8 tools in the 13f disposition inventory. |
+| Stock pass and asset coverage | The experimental branch has native camera filters, reflected sea, cursors, cube/volume texture ownership and low-LOD terrain. Earlier audit entries document the older candidate. Required runtime cases remain open for stock assets, map-specific water, and both editors. | Check targeted pass parity on matched data and record any remaining legacy call sites independently of SDK-link blockers. |
+
+Previous DX11 runtime checks for both games and both editors did not load d3d8.dll. Their successful builds still used the SDK and static d3dx8.lib. For 13e.2f, record clean configure, compile and link results for generalsv-dx11, generalszh-dx11, WorldBuilderV-dx11 and WorldBuilderZH-dx11. Confirm normal render/preview and the expected imports on all four. Keep separate DX8 builds for rollback and comparison. Get separate authorization before 13f.
 
 ## GeForce GTX 650 texture stages
 
@@ -749,14 +776,44 @@ The owner accepted the Release Zero Hour build in Contra Invasion. The hardware 
 
 The GTX 650 skirmish recorded five deferred vertex allocation failures (0x80070057). The deferred mesh queue can aggregate more vertices than the 65,535-element limit checked by StreamingBuffer::Create. The short local replay comparison did not reproduce the diagnostic with either EXE. The queued count and cause of those five failures remain to be verified before closing combined graphics acceptance.
 
-## GFX 13e.3 acceptance
+## Mixed LAN SIM evidence
+
+PASS for the tested mixed pair in Contra Invasion. Both clients used DX11 with the GTX 650 shader fix. Intel ran the SimVec4 candidate without an FPS cap. AMD ran the D3DX8 reference with a 60 FPS cap. The owner reported no desync in the 11-minute match on [inv] Whiteout. The two replay recordings agree at all 205 common checks from tick 105 to 20505. All four headless runs on Intel finished with exit 0 and no CRC mismatch messages. Each run reported the second containing its final recorded command.
+
+| Replay | Header duration | Final headless marker on both EXEs | SHA-256 |
+| --- | --- | --- | --- |
+| Intel | 11:27 | 11:26/11:27 | 206EB823F4422616F038D729283D56A667BE47845C7B1EDC00C47BE6DA902E01 |
+| AMD | 11:25 | 11:23/11:25 | 7CC5391AB287EDBAE72C2F0AF1B8306A2BD57C3286745FA7E4CD03DD8F62159F |
+
+The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier .big1 load comparison reproduced the pair. Record the resolved asset set and align it for final acceptance and profiling. The mixed test and captured CRCs cover compatibility for the tested pair. Same-candidate LAN verification, SDK independence and measured FPS parity remain separate gates. The owner observed DX11 FPS drops relative to DX8 during the match. The observation has no matched frame-time capture yet.
+
+Artifacts are under GFX13e2-SDKSeparation/SIM-D3DX8-x86/LAN-GTX650/live-lan in the project backups. The Intel recording pc1.rep is the 13e.3a Whiteout workload. Keep pc2.rep as the second client record and cross-check.
+
+## 13e.3a comparative profiling
+
+1. Compare Win32 Release DX8 and DX11 builds from the same source revision with the same simulation math selection, data, map, save or replay, instrumentation and driver. Run each comparison on one PC. Record the EXE hashes, adapter/driver, effective render resolution, presentation mode, MSAA, filtering, LOD, shadows, VSync and frame-rate limit. Verify settings as applied in each renderer.
+2. Select a light section and a busy section in the Whiteout replay, and keep the existing Contra battle workload as a second workload. Record the start and end simulation ticks and the camera position, angle and zoom. Confirm rendered output parity on those ticks. Use the same playback speed. Measure steady gameplay after loading and the first pause transition, with no fast-forward or results screen in the sampled range.
+3. Reuse the profiler and frame-time tooling already in the branch. Capture paired runs with alternating backend order. Report frame-time p50/p95/p99, CPU render and GPU time, frame count, RAM and VRAM when available, and run-to-run spread. Keep screenshot readback to separately recorded visual runs or apply the same instrumentation cadence to both backends.
+4. Collect the counters below for the same windows. Record unavailable metrics as NOT TESTED or BLOCKED and explain the limitation. Report GTX 650 with the accepted shader workaround active. Keep each hardware configuration in its own matched comparison.
+
+| Area | Measure |
+| --- | --- |
+| Model geometry | CPU preparation, copies, skinning, temporary array allocations and bytes. Count repeated uploads of unchanged model geometry and estimate reuse potential for persistent GPU buffers. |
+| Resource updates | VB/IB Map/Unmap frequency, usage mode, bytes uploaded per frame, resource creations, dynamic stream restarts and allocation failures. |
+| Draw submission | Draw calls and primitives by pass, constant buffer updates and bytes, and requested versus applied shader, state and resource bindings. |
+| Shaders and presentation | CPU and GPU cost by pass where available, fixed-function texture-stage cost, and MSAA resolve or present time. Record which settings and GPU select the GTX 650 shader workaround. |
+| GTX 650 deferred meshes | Capture queued counts, buffer request sizes, HRESULTs and dropped draws. Close the correctness defect in 13e.2g before treating the affected workload as valid for performance comparison. |
+
+The 13e.3b work list comes from repeatable regressions and attribution to measured costs. Keep optimizations focused on the migration. Verify gains against the same pre-change DX11 run and unchanged DX8 reference. Report remaining substantial differences and address them with the architect before accepting 13e.3c.
+
+## 13e.3c combined acceptance
 
 | Gate | Required evidence |
 | --- | --- |
 | Builds and launch | Both game and both World Builder variants. Record the exact commit, target/build settings, EXE hashes, driver and selected backend. Exercise default DX8, explicit DX11 and an unavailable DX11 startup. |
 | Visual compatibility | Match camera, settings, input and game tick for DX8/DX11 screenshots. Cover terrain, shoreline/water, shadows, animated and static meshes, transparency/fog/decals, particles and trails, UI/fonts/minimap and the zoom crossings at 2400 and 3000 in Contra Invasion. Verify both editors open maps unchanged and render waypoints, trigger/boundary overlays, brush previews and wireframe. |
 | Resource lifecycle | Verify resize, minimize/restore, Alt+Tab, fullscreen/window transitions, repeated map loads, shutdown and device removal/recovery or clear failure. Run hardware and WARP smoke. Use DX11 Debug Layer and inspect live objects after shutdown, including the injected failure and restart paths. Record a blocked Debug Layer run separately. |
-| SIM and compatibility | Verify saved-game loading and strict replay playback with matching data. Compare per-tick SIM CRC and RNG state in a diagnostic replay and run a LAN match under battle load with differing render rates. Record the first differing tick and confirm that game data, INI precedence and client settings are comparable. |
-| Performance | Capture comparable light and battle segments at matching logic ticks before the results screen. Report frame-time percentiles, CPU/GPU time, RAM/VRAM and draw counts when measurable. Repeat with alternating order and investigate repeatable regressions outside the measured run-to-run variance. |
+| SIM and compatibility | Verify saved-game loading, strict replay playback and diagnostic SIM CRC/RNG with matched data. After 13e.2f closes, back up each mod EXE outside the mod before installing the final DX11 EXE. Verify identical EXE hashes and aligned effective data. Run a sustained Contra Invasion LAN battle at unlimited and 60 FPS. Record disconnects, desyncs and any first differing tick. Keep both replay files. |
+| Performance | Use the 13e.3a paired comparison to verify 13e.3b results. Assess P95/P99 frame times and repeatable DX11 regressions relative to the unchanged DX8 reference. Record the outcome and any architect-approved exceptions. |
 
 Record PASS, FAIL, BLOCKED or NOT TESTED for each gate and cite the logs. Track pre-existing World Builder Generals exit code `0xC0000374` and Win32 `.big1` alias loading in their own reports. Decide any acceptance exceptions with the architect before progressing to DX8 removal.
