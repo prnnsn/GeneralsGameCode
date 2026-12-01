@@ -832,6 +832,28 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         return false;
     std::puts("Overlapping projected mesh shadows preserve alpha and pixels outside the projection");
 
+    // Two half-intensity maps contribute a quarter-intensity highlight.
+    context.PSSetShaderResources(2, 2, maskViews);
+    context.PSSetSamplers(2, 2, samplers);
+    auto waterStages = cases[1].constants;
+    waterStages.detail = DetailColor::Scale;
+    for (const auto mode : {WaterHighlights::Flat, WaterHighlights::River})
+    {
+        waterStages.water = mode;
+        if (!Check(program.Bind(context, waterStages), "Bind water highlights"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const std::array<unsigned char, 4> expected = mode == WaterHighlights::Flat
+            ? std::array<unsigned char, 4>{40, 20, 64, 67} : std::array<unsigned char, 4>{152, 104, 224, 60};
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{12, 21, expected, 1}, {0, 0, ClearPixel}}, "Water highlights, shroud and river edge"))
+            return false;
+    }
+    context.PSSetShaderResources(2, 2, emptyMaskViews);
+    std::puts("Flat-water shroud and river edge combined with native highlights");
+
     // The signed V channel shifts U through the off-diagonal matrix term.
     const unsigned char bumpPixel[] = {0, 0x81};
     const RenderTextures::Texture2DDesc bumpDesc = {1, 1, 1, WW3D_FORMAT_U8V8};
