@@ -297,9 +297,12 @@ void SortingRendererClass::Insert_Triangles(
 	unsigned short vertex_count,
 	bool billboard_quads)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs() &&
-		Renderer::Try_Queue_Sorted_Triangles(start_index, polygon_count, billboard_quads))
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		if (!Renderer::Try_Queue_Sorted_Triangles(start_index, polygon_count, billboard_quads))
+			Renderer::Draw_Triangles(start_index, polygon_count, min_vertex_index, vertex_count);
 		return;
+	}
 	if (!WW3D::Is_Sorting_Enabled()) {
 		Renderer::Draw_Triangles(start_index,polygon_count,min_vertex_index,vertex_count);
 		return;
