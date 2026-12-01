@@ -208,6 +208,7 @@ void doSkyBoxSet(Bool startDraw)
 #define NOISE_REPEAT_FACTOR ((float)(1.0f/(16.0f)))
 
 
+#ifndef RTS_DX11_GAME
 static Bool wireframeForDebug = 0;
 
 void WaterRenderObjClass::setupJbaWaterShader()
@@ -285,9 +286,7 @@ void WaterRenderObjClass::setupJbaWaterShader()
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_riverWaterPixelShader);
 	}
 }
-
-
-
+#endif
 
 //-------------------------------------------------------------------------------------------------
 /** Destructor. Releases w3d assets. */
@@ -1607,6 +1606,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	switch(m_waterType)
 	{
 		case WATER_TYPE_0_TRANSLUCENT:
@@ -1769,6 +1769,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 
 //	renderWaterMesh();
 //	renderWaterWave();
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1997,6 +1998,7 @@ void WaterRenderObjClass::drawNativeSea(RenderInfoClass &rinfo)
 	Renderer::Set_Color_Write_Mask(oldMask);
 }
 
+#ifndef RTS_DX11_GAME
 void WaterRenderObjClass::drawSea(RenderInfoClass & rinfo)
 {
 	AABoxClass	seaBox;
@@ -2199,7 +2201,7 @@ void WaterRenderObjClass::drawSea(RenderInfoClass & rinfo)
 	}
 
 }
-
+#endif
 
 #define FEATHER_LAYER_COUNT (5.0f)
 #define FEATHER_THICKNESS   (4.0f)
@@ -2634,6 +2636,7 @@ void WaterRenderObjClass::renderWaterMesh()
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	m_vertexBufferD3D->Unlock();
 
 	Renderer::Set_Transform(RenderTransform_World,Transform);	//position the water surface
@@ -2715,7 +2718,7 @@ void WaterRenderObjClass::renderWaterMesh()
 	m_shaderClass.Set_Depth_Mask(oldDepthMask);
 
 	//W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
-
+#endif
 }
 
 inline void WaterRenderObjClass::setGridVertexHeight(Int x, Int y, Real value)
@@ -3180,6 +3183,7 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		drawWaterWithRenderer(rectangleCount * 2, (rectangleCount + 1) * 2, TRUE);
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::Set_Texture(0,m_riverTexture);	//set to blue
 
 	setupJbaWaterShader();
@@ -3211,8 +3215,7 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_ONE );
 
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, cull);
-
-
+#endif
 }
 
 void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Bool river, Bool gridStrip)
@@ -3300,6 +3303,7 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	Renderer::Set_Texture(0, nullptr);
 }
 
+#ifndef RTS_DX11_GAME
 void WaterRenderObjClass::setupFlatWaterShader()
 {
 
@@ -3398,6 +3402,7 @@ void WaterRenderObjClass::setupFlatWaterShader()
 		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_trapezoidWaterPixelShader);
 	}
 }
+#endif
 
 //-------------------------------------------------------------------------------------------------
 //Draw a 4 sided flat water area.
@@ -3635,6 +3640,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 		drawWaterWithRenderer(rectangleCount * 2, uCount * vCount, FALSE);
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	setupFlatWaterShader();// lorenzen sez use the alpha shader
 
 	//If video card supports it and it's enabled, feather the water edge using destination alpha
@@ -3719,6 +3725,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 		}
 	}
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, cull);
+#endif
 }
 
 

@@ -1665,7 +1665,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	}
 
 //#define DEBUG_TEXTURE 1
-#ifdef DEBUG_TEXTURE // Draw the combined texture for debugging. jba. [4/21/2003]
+#if defined(DEBUG_TEXTURE) && !defined(RTS_DX11_GAME) // Draw the combined texture for debugging. jba. [4/21/2003]
 	// Setup the vertex buffer, shader & texture.
 	DX8Wrapper::Set_Shader(detailAlphaShader);
 	DX8Wrapper::Set_Texture(0,m_treeTexture);
@@ -1738,6 +1738,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 		drawNativeTrees(swayFactor);
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::Set_Shader(detailAlphaShader);
 
 	DX8Wrapper::Set_Texture(0,m_treeTexture);
@@ -1829,6 +1830,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
 	DX8Wrapper::Set_Pixel_Shader(0);
 	DX8Wrapper::Invalidate_Cached_Render_States();	//code above mucks around with W3D states so make sure we reset
+#endif
 
 }
 

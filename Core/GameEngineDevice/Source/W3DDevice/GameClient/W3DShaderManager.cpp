@@ -83,6 +83,9 @@ TextureClass *nativeFilterFrame = nullptr;
 TextureClass *nativeCrossFrame = nullptr;
 TextureClass *nativeCrossMask = nullptr;
 FilterModes nativeCrossMode = FM_NULL_MODE;
+constexpr float terrainProjectionScale = float(1 / (63.0 * MAP_XY_FACTOR / 2));
+float cloudXOffset = 0.0f;
+float cloudYOffset = 0.0f;
 
 bool NativeFrameMatchesDisplay(const TextureClass *frame)
 {
@@ -1354,6 +1357,7 @@ Int ScreenMotionBlurFilter::shutdown()
 /*=========      Shroud Shaders	=============================================================*/
 /*===========================================================================================*/
 
+#ifndef RTS_DX11_GAME
 ///Shroud layer rendering shader
 class ShroudTextureShader : public W3DShaderInterface
 {
@@ -1660,21 +1664,14 @@ void MaskTextureShader::reset()
 /*=========      Terrain Shaders	=========================================================*/
 /*===========================================================================================*/
 
-static constexpr float terrainProjectionScale = float(1 / (63.0 * MAP_XY_FACTOR / 2));
-
 ///regular terrain shader that should work on all multi-texture video cards (slowest version)
 class TerrainShader2Stage : public W3DShaderInterface
 {
 public:
-	float m_xOffset;
-	float m_yOffset;
-
 	virtual Int set(Int pass) override;		///<setup shader for the specified rendering pass.
 	virtual Int init() override;			///<perform any one time initialization and validation
 	virtual void reset() override;		///<do any custom resetting necessary to bring W3D in sync.
 
-	void resetCloud();
-	void updateCloud();
 	void updateNoise1 (D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate=true);	///<generate the uv coordinates for Noise1 (i.e clouds)
 	void updateNoise2 (D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate=true);	///<generate the uv coordinates for Noise2 (i.e lightmap)
 } terrainShader2Stage;
@@ -1745,7 +1742,8 @@ W3DShaderInterface *FlatTerrainShaderList[]=
 
 Int TerrainShader2Stage::init()
 {
-	resetCloud();
+	cloudXOffset = 0.0f;
+	cloudYOffset = 0.0f;
 
 	//no special device validation needed - anything in our min spec should handle this.
 
@@ -1776,30 +1774,11 @@ void TerrainShader2Stage::reset()
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU|1);
 }
 
-void TerrainShader2Stage::resetCloud()
-{
-	m_xOffset = 0;
-	m_yOffset = 0;
-}
-
-void TerrainShader2Stage::updateCloud()
-{
-	const float frame_time = WW3D::Get_Logic_Frame_Time_Seconds();
-	constexpr float slideXPerSecond = -0.02f;
-	constexpr float slideYPerSecond = 1.50f * slideXPerSecond;
-	m_xOffset += slideXPerSecond * frame_time;
-	m_yOffset += slideYPerSecond * frame_time;
-
-	// This moves offsets towards zero when smaller -1.0 or larger 1.0
-	m_xOffset -= (Int)m_xOffset;
-	m_yOffset -= (Int)m_yOffset;
-}
-
 void TerrainShader2Stage::updateNoise1(D3DXMATRIX *destMatrix,D3DXMATRIX *curViewInverse, Bool doUpdate)
 {
 	updateNoise2(destMatrix, curViewInverse, doUpdate);
 	D3DXMATRIX offset;
-	D3DXMatrixTranslation(&offset, m_xOffset, m_yOffset,0);
+	D3DXMatrixTranslation(&offset, cloudXOffset, cloudYOffset,0);
 	*destMatrix *= offset;
 }
 
@@ -2755,6 +2734,7 @@ W3DFilterInterface **MasterFilterList[]=
 	ScreenCrossFadeFilterList,
 	nullptr
 };
+#endif
 
 // W3DShaderManager::W3DShaderManager =========================================
 /** Constructor - just clears some variables */
@@ -2791,7 +2771,8 @@ void W3DShaderManager::init()
 	// This table owns DX8 shader programs and native render targets.
 	if (!Renderer::Supports_Legacy_Shader_Programs())
 	{
-		terrainShader2Stage.resetCloud();
+		cloudXOffset = 0.0f;
+		cloudYOffset = 0.0f;
 		if (TheDisplay)
 		{
 			W3DFilters[FT_VIEW_DEFAULT] = &screenDefaultFilter;
@@ -2802,6 +2783,7 @@ void W3DShaderManager::init()
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	int i,j;
 
 	D3DSURFACE_DESC desc;
@@ -2878,6 +2860,7 @@ void W3DShaderManager::init()
 	}
 
 	DEBUG_LOG(("ShaderManager ChipsetID %d", res));
+#endif
 }
 
 // W3DShaderManager::shutdown =======================================================
@@ -2925,14 +2908,22 @@ bool W3DShaderManager::getTerrainTextureProjections(Matrix4x4 &cloud, Matrix4x4 
 	worldToTexture[1][1] = terrainProjectionScale;
 	lightMap = worldToTexture * inverseView;
 	cloud = lightMap;
-	cloud[0][3] += terrainShader2Stage.m_xOffset;
-	cloud[1][3] += terrainShader2Stage.m_yOffset;
+	cloud[0][3] += cloudXOffset;
+	cloud[1][3] += cloudYOffset;
 	return true;
 }
 
 void W3DShaderManager::updateCloud()
 {
-	terrainShader2Stage.updateCloud();
+	const float frame_time = WW3D::Get_Logic_Frame_Time_Seconds();
+	constexpr float slideXPerSecond = -0.02f;
+	constexpr float slideYPerSecond = 1.50f * slideXPerSecond;
+	cloudXOffset += slideXPerSecond * frame_time;
+	cloudYOffset += slideYPerSecond * frame_time;
+
+	// Wrap offsets toward zero once they cross either end of the texture.
+	cloudXOffset -= (Int)cloudXOffset;
+	cloudYOffset -= (Int)cloudYOffset;
 }
 
 // W3DShaderManager::getShaderPasses =======================================================
@@ -3456,6 +3447,7 @@ Real W3DShaderManager::GetCPUBenchTime()
 }
 
 
+#ifndef RTS_DX11_GAME
 // W3DShaderManager::setShroudTex =======================================================
 /** Puts the shroud texture into a texture stage.
  */
@@ -4002,8 +3994,4 @@ void FlatTerrainShaderPixelShader::reset()
 
 	DX8Wrapper::Invalidate_Cached_Render_States();
 }
-
-
-
-
-
+#endif
