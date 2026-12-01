@@ -581,6 +581,38 @@ Artifacts are under `Backups/GFX13e3-ModelProjectedShadows-20261201-135107Z`. Th
 
 The masks are cached across animation frames until orientation or the light position changes. Terrain is the receiver in this package. Mesh receivers, stencil and volume shadows, performance with many rotating casters, the DX11 Debug Layer and device recreation require separate validation.
 
+## Combined Zero Hour shadow and heat candidate
+
+Code candidate `807f703c5a2f3d1f2b07122ff74d8fd08563d7e3`, tree `57e9ead452ad8c07d578a75ea67c4da02b02a4ab`, branch `graphics/gfx-13e2-game-dx11`. The branch also contains the owner-accepted terrain projection.
+
+| Commit | Change |
+| --- | --- |
+| `7d81d9cd4` | Streams the existing W3D shadow volumes through the DX11 fixed-function pipeline, then darkens the scene with the stencil count. The quad preserves destination alpha. |
+| `199b07282` | Uses the existing stencil ordering for behind-building markers. The color pass uses the player stencil values and preserves destination alpha. |
+| `694e5c4ba` | Applies generated shadow masks to opaque and alpha-tested mesh receivers at matching scene depth. The stencil test preserves behind-building markers. |
+| `807f703c5` | Retains the W3D heat geometry and opacity. DX11 copies or resolves scene color into a single-sample GPU texture, and draws from it with the original vertex opacity. |
+
+| Verification | Result |
+| --- | --- |
+| Win32 Release | Built experimental Zero Hour DX11, both default DX8 games and both DX8 World Builders. CTest passed both suites with 588 total cases. |
+| Headless replay and CRC | Both backends reached the reference markers for Contra (04:49/04:49) and the two LAN recordings (00:23/00:23 and 00:25/00:26). Six runs exited with code 0 and zero CRC mismatches. |
+| DX11 rendered Contra replay | Zone 24 at 800×600 and MSAA 2×. At replay 00:01.15 the base cast a volume shadow with `UseShadowVolumes = yes`. At pixel (303, 286) RGB was (63, 42, 21) with volumes and (127, 80, 35) with volumes disabled. |
+| DX11 rendered stock replays | The Tournament B reference displayed volume shadows. The previously accepted projection fixture still displayed the Command Center silhouette. Its sampled dark pixel matched the accepted build at (136, 133, 122). |
+| Manual candidate acceptance | Pending in Contra Invasion. The pilot replay smoke establishes scene presentation and the 3D shadow toggle. Behind-building markers, shadows on mesh receivers and the visible heat effect require targeted checks. |
+| Lifecycle and performance | DX11 Debug Layer unavailable on this machine. Fullscreen, extended play, save/load, live LAN with DX11, frame-time comparison and live-object inspection are pending for this candidate. |
+
+`Compare-Contra-DX11.cmd` is in `Backups/GFX13e3-ShadowCandidate-20261201-143812Z`. Option 1 opens the DX11 candidate with the installed Contra Invasion game data. Option 2 opens the new DX8 reference with the same data. The optional argument `fullscreen` uses the saved fullscreen preference. The mod's installed `generals.exe` retains SHA-256 `A36C81BA2233A5BD77DCFFDC3D686CE9A966898CD22235A88C2B0F7C9B2109AD`. The game files and formats are unchanged.
+
+### Contra Invasion manual checks
+
+1. On Nova Beach, select USA - Air Force. With 3D Shadows and Behind Buildings on, move a vehicle behind the USA Command Center and out the other side. Check that the player-colored marker is visible only while the unit is hidden. Compare the structure and unit shadows during pan, zoom and rotation. Toggle the two settings independently and verify the corresponding effects.
+2. Build the Supply Center and Levitation pad. Order an F-16 XL from the Levitation pad. With Heat Effects on, fly over visible terrain and check the distortion behind the aircraft. Toggle Heat Effects and compare the same view. Reload the map and repeat after Alt+Tab.
+3. For the broader comparison, run the same Contra scene in both backends with the same settings. Cross the existing zoom checkpoints at 2400 and 3000, then check shoreline, fog, terrain marks, particles and the HUD. Test save/load and a LAN battle with known FPS limits on both PCs. Measure frame times on the same heavy section of the replay before the result screen.
+
+For source rollback, revert `807f703c5`, `694e5c4ba`, `199b07282` and `7d81d9cd4` in that order. The SHA-256 values for the experimental and reference executables are `32E5ED89101ECFFBF00BB667D436663A02D7AC8F957BBD34167057AFA202DBED` and `20BE4413883E5E15024172AB45D09321BA588477416A5D38695DE97AD466DB76`. The backup directory includes the build, replay and capture logs.
+
+The translated depth-pass volume inherits the legacy camera-inside-volume limitation. Transparent mesh receivers and general per-polygon mesh sorting are still open. The dedicated DX8 shader-water path and experimental DX11 coverage for base Generals and World Builder remain separate. The DX8 default and the separate 13f decision continue to apply.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
