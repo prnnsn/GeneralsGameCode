@@ -37,6 +37,58 @@ TextureClass *Renderer::Create_Render_Target_Texture(int width, int height, WW3D
     return texture;
 }
 
+bool Renderer::Copy_Current_Color_To_Texture(TextureClass *&texture)
+{
+    auto &device = RendererDevice();
+    const auto &active = device.ActiveTargets();
+    if (!device.IsRenderThread() || !active.color || !device.ImmediateContext() ||
+        FAILED(device.DeviceStatus()))
+        return false;
+
+    D3D11_TEXTURE2D_DESC source{};
+    active.color->GetDesc(&source);
+    ComPtr<ID3D11Texture2D> copy;
+    D3D11_TEXTURE2D_DESC saved{};
+    if (texture && SUCCEEDED(DX11Textures::GetW3DTexture2D(*texture, copy)))
+        copy->GetDesc(&saved);
+    if (!copy || saved.Width != source.Width || saved.Height != source.Height || saved.Format != source.Format)
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = source.Width;
+        desc.Height = source.Height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = source.Format;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        ComPtr<ID3D11Texture2D> next;
+        HRESULT result = device.NativeDevice()->CreateTexture2D(&desc, nullptr, next.GetAddressOf());
+        ComPtr<ID3D11ShaderResourceView> sampled;
+        if (SUCCEEDED(result))
+            result = device.NativeDevice()->CreateShaderResourceView(next.Get(), nullptr, sampled.GetAddressOf());
+        if (!ReportRendererResult(result, "allocate DX11 sampled color copy"))
+            return false;
+
+        auto *replacement = new TextureClass(desc.Width, desc.Height, MIP_LEVELS_1, TextureClass::POOL_DEFAULT);
+        RenderTextures::ResidentTexture resident(RenderTextures::TextureBackend::DX11, sampled.Detach(), ReleaseSampledTarget);
+        replacement->Adopt_Loaded_2D(std::move(resident), {desc.Width, desc.Height, 1, WW3D_FORMAT_A8R8G8B8});
+        REF_PTR_RELEASE(texture);
+        texture = replacement;
+        copy = std::move(next);
+    }
+    else if (active.color.Get() == copy.Get())
+        return false;
+
+    auto &context = *device.ImmediateContext();
+    if (source.SampleDesc.Count > 1)
+        context.ResolveSubresource(copy.Get(), 0, active.color.Get(), 0, source.Format);
+    else
+        context.CopySubresourceRegion(copy.Get(), 0, 0, 0, 0, active.color.Get(), 0, nullptr);
+    return ReportRendererResult(device.DeviceStatus(), "copy DX11 scene color for distortion");
+}
+
 void Renderer::Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget)
 {
     auto &device = RendererDevice();

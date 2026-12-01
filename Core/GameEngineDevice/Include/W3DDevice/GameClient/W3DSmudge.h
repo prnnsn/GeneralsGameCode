@@ -57,6 +57,6 @@ private:
 
 	TextureClass *m_backgroundTexture = nullptr;
 	IndexBufferClass *m_indexBuffer = nullptr;
-	Int m_backBufferWidth;
-	Int m_backBufferHeight;
+	Int m_backBufferWidth = 0;
+	Int m_backBufferHeight = 0;
 };

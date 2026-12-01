@@ -32,7 +32,7 @@ enum class DetailColor : std::uint32_t
     ModulateAlphaAddColor = 12
 };
 enum class DetailAlpha : std::uint32_t { Keep = 0, Select = 1, Scale = 2, AddSmooth = 3 };
-enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5, DiffuseWithTextureAlpha = 6 };
+enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2X = 3, Diffuse = 4, Grayscale = 5, DiffuseWithTextureAlpha = 6, ScaleWithDiffuseAlpha = 7 };
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 enum class MeshShroudMode : std::uint32_t { Disabled = 0, Modulate = 1, Blend = 2 };
 
@@ -393,6 +393,7 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
         if (primaryMode == 2) current = float4(first.rgb + input.diffuse.rgb, first.a * input.diffuse.a);
         if (primaryMode == 3) current = float4(2.0 * first.rgb * input.diffuse.rgb, first.a * input.diffuse.a);
         if (primaryMode == 6) current = float4(input.diffuse.rgb, first.a * input.diffuse.a);
+        if (primaryMode == 7) current = float4(first.rgb * input.diffuse.rgb, input.diffuse.a);
         if (primaryMode == 5)
         {
             // Legacy disabled button color uses MULTIPLYADD followed by DOTPRODUCT3.

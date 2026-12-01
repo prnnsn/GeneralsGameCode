@@ -601,6 +601,20 @@ SurfaceClass * Renderer::Get_Back_Buffer_Surface()
     return DX8Wrapper::_Get_D3D_Device8() ? DX8Wrapper::_Get_DX8_Back_Buffer() : nullptr;
 }
 
+bool Renderer::Copy_Current_Color_To_Texture(TextureClass *&texture)
+{
+    if (!texture)
+        return false;
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(Get_Back_Buffer_Surface());
+    const auto destination = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(texture->Get_Surface_Level());
+    if (!source || !destination)
+        return false;
+    SurfaceClass::SurfaceDescription desc;
+    source->Get_Description(desc);
+    destination->Copy(0, 0, 0, 0, desc.Width, desc.Height, &*source);
+    return true;
+}
+
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format)
 {

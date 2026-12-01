@@ -43,6 +43,8 @@
 #include "WW3D2/camera.h"
 #include "WW3D2/sortingrenderer.h"
 
+#include <vector>
+
 
 SmudgeManager *TheSmudgeManager=nullptr;
 
@@ -81,21 +83,19 @@ static_assert(SMUDGE_DRAW_SIZE * 5 < 0x10000, "Vertex index exceeds 16-bit limit
 void W3DSmudgeManager::ReAcquireResources()
 {
 	ReleaseResources();
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
-
-	SurfaceClass *surface=Renderer::Get_Back_Buffer_Surface();
-	if (!surface)
-		return;
-	SurfaceClass::SurfaceDescription surface_desc;
-
-	surface->Get_Description(surface_desc);
-	REF_PTR_RELEASE(surface);
-
-	m_backgroundTexture = MSGNEW("TextureClass") TextureClass(surface_desc.Width,surface_desc.Height,surface_desc.Format,MIP_LEVELS_1,TextureClass::POOL_DEFAULT, true);
-
-	m_backBufferWidth = surface_desc.Width;
-	m_backBufferHeight = surface_desc.Height;
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		SurfaceClass *surface = Renderer::Get_Back_Buffer_Surface();
+		if (!surface)
+			return;
+		SurfaceClass::SurfaceDescription desc;
+		surface->Get_Description(desc);
+		REF_PTR_RELEASE(surface);
+		m_backgroundTexture = MSGNEW("TextureClass") TextureClass(desc.Width, desc.Height, desc.Format,
+			MIP_LEVELS_1, TextureClass::POOL_DEFAULT, true);
+		m_backBufferWidth = desc.Width;
+		m_backBufferHeight = desc.Height;
+	}
 
 	const RenderBuffers::BufferDesc indices = { RenderBuffers::Role::Index, RenderBuffers::Storage::Gpu,
 		RenderBuffers::Update::Rewritable, RenderBuffers::Recreation::Regenerate,
@@ -218,6 +218,9 @@ error:
 
 Bool W3DSmudgeManager::testHardwareSupport()
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+		return m_indexBuffer != nullptr;
+
 	if (m_hardwareSupportStatus == SMUDGE_SUPPORT_UNKNOWN)
 	{
 		//we have not done the test yet.
@@ -327,7 +330,8 @@ Bool W3DSmudgeManager::testHardwareSupport()
 
 void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 {
-	if (!m_indexBuffer || !m_backgroundTexture)
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (!m_indexBuffer || (legacy && !m_backgroundTexture))
 	{
 		m_smudgeCountLastFrame = 0;
 		return;
@@ -345,21 +349,16 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 		return;
 	}
 
-	SurfaceClass *backBuffer = Renderer::Get_Back_Buffer_Surface();
-
-	if (!backBuffer)
-		return;
-
-	SurfaceClass *background=m_backgroundTexture->Get_Surface_Level();
-
-	if (!background)
+	int width = m_backBufferWidth;
+	int height = m_backBufferHeight;
+	if (!legacy)
 	{
-		REF_PTR_RELEASE(backBuffer);
-		return;
+		int bits;
+		bool windowed;
+		Renderer::Get_Render_Target_Resolution(width, height, bits, windowed);
 	}
-
-	SurfaceClass::SurfaceDescription surface_desc;
-	backBuffer->Get_Description(surface_desc);
+	if (width <= 0 || height <= 0)
+		return;
 
 	CameraClass &camera=rinfo.Camera;
 	Vector3 vsVert;
@@ -382,8 +381,8 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 	camera.Get_View_Matrix(&view);
 	camera.Get_Projection_Matrix(&proj);
 
-	Real texClampX = (Real)TheTacticalView->getWidth()/(Real)surface_desc.Width;
-	Real texClampY = (Real)TheTacticalView->getHeight()/(Real)surface_desc.Height;
+	Real texClampX = (Real)TheTacticalView->getWidth()/width;
+	Real texClampY = (Real)TheTacticalView->getHeight()/height;
 
 	Real texScaleX = texClampX*0.5f;
 	Real texScaleY = texClampY*0.5f;
@@ -454,18 +453,10 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 
 	m_smudgeCountLastFrame = count;
 
-	if (!count)
-	{
-		REF_PTR_RELEASE(background);
-		REF_PTR_RELEASE(backBuffer);
-		return;	//nothing to render.
-	}
-
-	//Copy the area of backbuffer occupied by smudges into an alternate buffer.
-	background->Copy(0,0,0,0,surface_desc.Width,surface_desc.Height,backBuffer);
-
-	REF_PTR_RELEASE(background);
-	REF_PTR_RELEASE(backBuffer);
+	// TheSuperHackers @feature Sample the already rendered scene on the GPU
+	// when drawing heat distortion through DX11.
+	if (!count || !Renderer::Copy_Current_Color_To_Texture(m_backgroundTexture))
+		return;
 
 	Matrix4x4 identity(true);
 	Renderer::Set_Transform(RenderTransform_World,identity);
@@ -476,6 +467,7 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 	Renderer::Set_Shader(ShaderClass::_PresetAlphaShader);
 
 	Renderer::Set_Texture(0,m_backgroundTexture);
+	Renderer::Set_Passthrough_Coordinates(0, 0);
 	//Need these states in case texture is non-power-of-2
 	Renderer::Set_Texture_Address_U(0, Renderer::TextureAddress::Clamp);
 	Renderer::Set_Texture_Address_V(0, Renderer::TextureAddress::Clamp);
@@ -494,6 +486,7 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 	Int smudgesRemaining=count;
 	setIt=m_usedSmudgeSetList.begin();	//first smudge set that needs rendering.
 	SmudgeDeque::iterator smudgeIt = (*setIt)->getUsedSmudgeList().begin();	//first smudge that needs rendering.
+	std::vector<VertexFormatXYZNDUV2> staged;
 
 	while (smudgesRemaining)	//keep drawing smudges until we run out.
 	{
@@ -505,10 +498,9 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 
 		Int smudgesInRenderBatch=0;
 
-		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,count*5);	//allocate 5 verts per smudge.
+		staged.resize(count * 5);
 		{
-			DynamicVBAccessClass::WriteLockClass lock(&vb_access);
-			VertexFormatXYZNDUV2* verts=lock.Get_Formatted_Vertex_Array();
+			auto *verts = staged.data();
 
 			while (setIt != m_usedSmudgeSetList.end())
 			{
@@ -561,9 +553,13 @@ void W3DSmudgeManager::render(RenderInfoClass &rinfo)
 		}
 
 flushSmudges:
+		if (!smudgesInRenderBatch)
+			break;
+		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type, smudgesInRenderBatch * 5);
+		if (!Renderer::Upload_Dynamic_Vertices(vb_access, staged.data(), sizeof(VertexFormatXYZNDUV2)))
+			break;
 		Renderer::Set_Vertex_Buffer(vb_access);
-
-		Renderer::Draw_Triangles(0,smudgesInRenderBatch*4, 0, smudgesInRenderBatch*5);
+		Renderer::Draw_Triangles(0, smudgesInRenderBatch * 4, 0, smudgesInRenderBatch * 5);
 
 //Debug Code which draws outline around smudge
 /*		DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_FILLMODE,D3DFILL_WIREFRAME);
@@ -577,7 +573,13 @@ flushSmudges:
 		smudgesRemaining -= smudgesInRenderBatch;
 	}
 
-	Renderer::Set_Color_Operation(0, Renderer::TextureOperation::Modulate);
+	if (legacy)
+		Renderer::Set_Color_Operation(0, Renderer::TextureOperation::Modulate);
 	Renderer::Set_Alpha_Operation(0, Renderer::TextureOperation::Modulate);
+	if (!legacy)
+	{
+		Renderer::Set_Texture(0, nullptr);
+		rinfo.Camera.Apply();
+	}
 
 }

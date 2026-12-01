@@ -376,16 +376,21 @@ void Renderer::Invalidate_Mesh_Cache()
     Clear_Pending_Mesh_Deletes();
 }
 
-// The standalone DX8 fixed-function and smudge paths are gated at their entry
-// points. The DX11 draw path takes the shader descriptor through Set_Shader.
+// Most DX11 draws take the stage descriptor through Set_Shader.
 void Renderer::Set_Color_Operation(unsigned, TextureOperation, TextureStageWrite)
 {
     ReportRendererResult(E_NOTIMPL, "set legacy DX11 color-stage operation");
 }
 
-void Renderer::Set_Alpha_Operation(unsigned, TextureOperation, TextureStageWrite)
+void Renderer::Set_Alpha_Operation(unsigned stage, TextureOperation op, TextureStageWrite)
 {
-    ReportRendererResult(E_NOTIMPL, "set legacy DX11 alpha-stage operation");
+    auto &primary = RendererDevice().World().stages.primary;
+    if (stage == 0 && op == TextureOperation::SelectArg2 && primary == PrimaryColor::Scale)
+        primary = PrimaryColor::ScaleWithDiffuseAlpha;
+    else if (stage == 0 && op == TextureOperation::Modulate && primary == PrimaryColor::ScaleWithDiffuseAlpha)
+        primary = PrimaryColor::Scale;
+    else
+        ReportRendererResult(E_NOTIMPL, "set legacy DX11 alpha-stage operation");
 }
 
 void Renderer::Set_Color_Argument1(unsigned, TextureArgument, TextureStageWrite)
