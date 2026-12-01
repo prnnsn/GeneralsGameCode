@@ -1422,6 +1422,15 @@ void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
 }
+void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform)
+{
+    Matrix4x4 projected = transform;
+    projected[2] = transform[3];
+    DX8Wrapper::Set_Transform(static_cast<D3DTRANSFORMSTATETYPE>(D3DTS_TEXTURE0 + stage), projected);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_PROJECTED | D3DTTFF_COUNT3);
+}
+
 void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                   const Matrix4x4 & transform)
 {

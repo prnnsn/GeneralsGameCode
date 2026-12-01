@@ -736,6 +736,20 @@ bool TexProjectClass::Compute_Texture
 		*/
 		Configure_Camera(context->Camera);
 
+		if (!Renderer::Supports_Legacy_Shader_Programs() && context->RenderType == SpecialRenderInfoClass::RENDER_SHADOW)
+		{
+			Renderer::Clear(true, true, Vector3(1.0f, 1.0f, 1.0f));
+			context->Camera.Apply();
+			Renderer::Set_Fill_Mode(Renderer::FillMode::Solid);
+			const auto channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+			Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+			model->Special_Render(*context);
+			Renderer::Set_Color_Write_Mask(channels);
+			Renderer::Set_Texture(0, nullptr);
+			Renderer::Restore_Default_Render_Target();
+			return true;
+		}
+
 		/*
 		** Render the object
 		*/

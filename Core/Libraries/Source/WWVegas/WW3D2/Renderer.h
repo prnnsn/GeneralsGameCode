@@ -329,6 +329,7 @@ public:
     static void Set_Alpha_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform);
     static void Set_Camera_Space_Texture_Coordinates(unsigned stage);
+    static void Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform);
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
     static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                     const Matrix4x4 & transform);

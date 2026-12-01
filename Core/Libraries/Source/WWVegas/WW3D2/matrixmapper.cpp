@@ -38,6 +38,7 @@
 
 #include "matrixmapper.h"
 #include "dx8wrapper.h"
+#include "Renderer.h"
 
 
 MatrixMapperClass::MatrixMapperClass(int stage) :
@@ -154,12 +155,7 @@ void MatrixMapperClass::Apply(int uv_array_index)
 		/*
 		** Perspective projection
 		*/
-		m[0]=ViewToPixel[0];
-		m[1]=ViewToPixel[1];
-		m[2]=ViewToPixel[3];
-		DX8Wrapper::Set_Transform((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0 + Stage),m);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_PROJECTED|D3DTTFF_COUNT3);
+		Renderer::Set_Projected_Texture_Coordinates(Stage, ViewToPixel);
 		break;
 	case DEPTH_GRADIENT:
 		/*

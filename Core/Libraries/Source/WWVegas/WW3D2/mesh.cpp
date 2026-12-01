@@ -705,6 +705,14 @@ void MeshClass::Special_Render(SpecialRenderInfoClass & rinfo)
 		return;
 	}
 
+	if (rinfo.RenderType == SpecialRenderInfoClass::RENDER_SHADOW && !Renderer::Supports_Legacy_Shader_Programs())
+	{
+		rinfo.Push_Override_Flags(RenderInfoClass::RINFO_OVERRIDE_SHADOW_RENDERING);
+		Renderer::Try_Draw_Mesh(*this, rinfo);
+		rinfo.Pop_Override_Flags();
+		return;
+	}
+
 	if (rinfo.RenderType == SpecialRenderInfoClass::RENDER_VIS) {
 
 		WWASSERT(rinfo.VisRasterizer != nullptr);

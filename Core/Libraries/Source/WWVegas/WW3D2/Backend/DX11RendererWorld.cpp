@@ -90,6 +90,8 @@ void StoreCoordinates(unsigned stage, UVSource source, UVTransformMode mode, con
         {
             uv->u[i] = (*matrix)[0][i];
             uv->v[i] = (*matrix)[1][i];
+            if (mode == UVTransformMode::Projected)
+                uv->q[i] = (*matrix)[3][i];
         }
     }
 }
@@ -317,6 +319,11 @@ void Renderer::Set_Affine_Texture_Coordinates(unsigned stage, unsigned index, co
 void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
 {
     StoreCoordinates(stage, UVSource::ViewPosition, UVTransformMode::Affine, nullptr);
+}
+
+void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 &transform)
+{
+    StoreCoordinates(stage, UVSource::ViewPosition, UVTransformMode::Projected, &transform);
 }
 
 void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source, const Matrix4x4 &transform)
