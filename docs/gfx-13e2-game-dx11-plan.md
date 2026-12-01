@@ -798,7 +798,7 @@ The tested source matches d2c1fbcc0f7467df504085ff01e58c6f5b3bb37b. Executables 
 | GPU resource stand | The existing buffer and texture stand passes on hardware and WARP. It verifies texture updates and readback, BC1/2/3, legacy formats, cube faces and mips, volume slices and resource recreation. |
 | Replays | Six headless runs with both backends exit 0 with zero reported CRC mismatches. The Contra fixture reaches 04:49/04:49. The LAN recordings reach their previous markers 00:23/00:23 and 00:25/00:26. |
 | Runtime | Contra renders a textured world frame and Generals starts. Both DX11 editors open Tournament Desert fixtures. All four processes load d3d11.dll without d3d8.dll. Contra was closed by the harness after frame capture. The Zero Hour editor exits normally. Generals World Builder reproduces its existing 0xC0000374 shutdown defect. |
-| Owner visual comparison | Pending in Contra Invasion. Compare UI and world textures on the same shoreline map and after loading a second map in the same process. |
+| Owner visual comparison | The owner confirmed the requested Contra Invasion checks on both DX8 and DX11. The requested scope covered menu textures, world textures on matched data and loading a second map in the same process. |
 
 The GFX13e2f-TextureFactories backup contains the paired Compare-Contra.cmd launcher, EXE hashes, native resource logs, replay results, capture and isolated links. It launches the separate EXEs against the installed mod data. The DX11 Zero Hour EXE SHA-256 is 34C530849543718CE13E26DA589B295353E89752777DAA40F2F26F0912581B74.
 
