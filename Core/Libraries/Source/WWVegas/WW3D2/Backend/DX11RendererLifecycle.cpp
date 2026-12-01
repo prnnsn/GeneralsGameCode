@@ -4,6 +4,7 @@
 #include "WW3D2/boxrobj.h"
 #include "WW3D2/pointgr.h"
 #include "WW3D2/rddesc.h"
+#include "WW3D2/render2d.h"
 #include "WW3D2/shattersystem.h"
 #include "WW3D2/textureloader.h"
 #include "WW3D2/vertmaterial.h"
@@ -207,6 +208,7 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
         return Report(result.code, result.failedOperation);
     }
     state.adapter = adapter;
+    Render2DClass::Set_Screen_Resolution(RectClass(0, 0, static_cast<float>(width), static_cast<float>(height)));
     if (firstSelection)
     {
         BoxRenderObjClass::Init();
