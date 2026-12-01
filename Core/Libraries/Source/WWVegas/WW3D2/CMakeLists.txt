@@ -164,6 +164,7 @@ set(WW3D2_SRC
     render2dsentence.cpp
     render2dsentence.h
     RenderBuffer.h
+    RenderColor.h
     RenderShaderOutput.h
     Renderer.h
     RenderTexture.cpp

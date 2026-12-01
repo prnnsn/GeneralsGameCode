@@ -44,7 +44,7 @@
 #include "WWLib/Vector.h"
 #include "WWMath/vp.h"
 #include "WWMath/matrix4.h"
-#include "dx8wrapper.h"
+#include "RenderColor.h"
 #include "Renderer.h"
 #include "RenderBuffer.h"
 #include "dx8vertexbuffer.h"
@@ -566,7 +566,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			const FVFInfoClass& fvfinfo=PointVerts.FVF_Info();
 
 			// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
-			const unsigned defaultColor = current_diffuse ? 0u : DX8Wrapper::Convert_Color_Clamp(
+			const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 				Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 			const Vector4 *lastDiffuse = nullptr;
 			unsigned lastColor = defaultColor;
@@ -581,7 +581,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 				if (current_diffuse) {
 					const Vector4 *diffuse = &VertexDiffuse[i];
 					if (!lastDiffuse || std::memcmp(diffuse, lastDiffuse, sizeof(Vector4)) != 0) {
-						lastColor = DX8Wrapper::Convert_Color_Clamp(*diffuse);
+						lastColor = RenderColor::Convert_Color_Clamp(*diffuse);
 						lastDiffuse = diffuse;
 					}
 					*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset()) = lastColor;
@@ -1480,7 +1480,7 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 
 
 				// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
-				const unsigned defaultColor = current_diffuse ? 0u : DX8Wrapper::Convert_Color_Clamp(
+				const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 					Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 				const Vector4 *lastDiffuse = nullptr;
 				unsigned lastColor = defaultColor;
@@ -1496,7 +1496,7 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 					if (current_diffuse) {
 						const Vector4 *diffuse = &VertexDiffuse[i];
 						if (!lastDiffuse || std::memcmp(diffuse, lastDiffuse, sizeof(Vector4)) != 0) {
-							lastColor = DX8Wrapper::Convert_Color_Clamp(*diffuse);
+							lastColor = RenderColor::Convert_Color_Clamp(*diffuse);
 							lastDiffuse = diffuse;
 						}
 						*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset()) = lastColor;

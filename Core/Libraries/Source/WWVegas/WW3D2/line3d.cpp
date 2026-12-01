@@ -38,7 +38,8 @@
 #include "WWDebug/wwdebug.h"
 #include "ww3d.h"
 #include "rinfo.h"
-#include "dx8wrapper.h"
+#include "RenderBuffer.h"
+#include "RenderColor.h"
 #include "Renderer.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
@@ -182,7 +183,7 @@ void Line3DClass::Render(RenderInfoClass & rinfo)
 		const FVFInfoClass &fi=vb.FVF_Info();
 		unsigned char *vb=(unsigned char*)Lock.Get_Formatted_Vertex_Array();
 		int i;
-		unsigned int color=DX8Wrapper::Convert_Color(Color);
+		unsigned int color=RenderColor::Convert_Color(Color);
 
 		for (i=0; i<8; i++)
 		{
