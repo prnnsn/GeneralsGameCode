@@ -573,7 +573,7 @@ Run option 1 in `Compare-GroundDecals.cmd` for the experimental build and option
 | DX8 replay regression | The Contra reference replay and both sides of the short LAN replay reached their reference markers with zero CRC mismatches. |
 | DX11 stock skirmish and replay | The USA Command Center projected its silhouette onto the snow in Tournament B. The final candidate confirmed the effect in the recorded scene at 00:01.15 with MSAA 2×. At pixel (232, 198) the color was (136, 133, 122) with 2D shadows enabled, and (226, 222, 204) with them disabled. The prior DX11 build also measured (226, 222, 204) with shadows enabled. |
 | DX8 fixture comparison | The same recorded scene opened on both the previous and current DX8 builds. Neither showed the Command Center projection at the observed camera position. DX8/DX11 visual parity for this fixture remains unconfirmed. |
-| Owner test | Pending. Check terrain projection on the Command Center and on the Humvee as it moves and turns. Check zoom, a different map and the 2D Shadows option. |
+| Owner test | PASS for code candidate `b21f95113`. The owner completed and accepted the model-projected terrain shadow test. |
 
 The stock object INIs inspected contained no `SHADOW_PROJECTION` entries. The isolated `Test-ModelProjection.big` overrides only the `Shadow` value of `AmericaCommandCenter` and `AmericaVehicleHumvee` in copies of the original INI files. `Compare-ModelProjectedShadows.cmd` supplies this fixture to both renderers via `-mod`. Use Tournament B, base USA, and the War Factory to order the Humvee. Enable 2D Shadows. Remove the launch argument to run with stock data.
 
