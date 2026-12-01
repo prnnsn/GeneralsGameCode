@@ -663,7 +663,7 @@ The package follows the [architect's issue update](https://github.com/prnnsn/Gen
 
 Builds, `manifest.json` with EXE hashes, comparison launcher and logs are under project backup `GFX13e2fg-20261201-161355Z`. The comparison launcher starts each executable from the backup with the mod as the working directory. It supports a second argument with an absolute mod directory. The working mod's production executable retains its recorded SHA-256.
 
-### Residual DX8 dependencies
+### Residual DX8 dependencies at the first combined build
 
 - Stock scripted viewport filters in `W3DShaderManager.cpp` are still gated by the legacy initialization table. This affects monochrome/color-tinted view, radial motion blur and circular or framebuffer mask cross-fades. The specialized game wireframe/alpha-mask scene pass still has DX8 state writes. The editor's regular wireframe uses the shared polygon-mode path.
 - The legacy type 2 reflected sea references wave shaders and bump patches. It has no DX11 port. Its bump-asset loading is already disabled in the shared legacy source and Contra's active setting uses type 0. Type 3 deformation needs a fixture that actually enables the grid in play.
@@ -679,6 +679,26 @@ Builds, `manifest.json` with EXE hashes, comparison launcher and logs are under 
 | Display and resource lifecycle | Switch resolution in windowed and fullscreen presentation, Alt+Tab, load another map, save and load a match, and exit. Confirm input, HUD and F12 JPEG / Ctrl+F12 PNG. Record repeatable DX8/DX11 frame-time differences separately. |
 | World Builder Generals and Zero Hour | Open an edition-appropriate copy of `Tournament Desert.map`. Verify terrain, object and brush preview, waypoints, trigger boundaries and the standard 3D wireframe toggle. Save a copy, reopen it and exit the editor normally. |
 | Live LAN in Contra Invasion | Run the same DX11 build and matching data on both PCs under battle load. Reuse an unlimited/60 FPS split. Record duration, any disconnect or desync, and both replay files. Test mixed DX8/DX11 with the ordinary compatibility checks if needed. |
+
+## GFX 13e.2f/g camera filters and reflected sea
+
+Win32 Release candidate `d0635cd0a55582d8bb1733846972b344e9d04b78`, tree `d9a12253d461d73b1ec7e455b6da2bc79398427f`. Two changes on `graphics/gfx-13e2-game-dx11` form this acceptance package.
+
+- `f578dd5d8` connects the scripted monochrome and red/green tint, radial blur and camera-pan blur, and the circular and projected framebuffer mask cross-fades. The DX11 compositor uses the existing 2D triangle stream and resolves multisampled scene color before sampling. The fade and blur run the existing game-side timing and camera code. The projected mask renders world geometry to a separate color and depth target. Its alpha blends the retained view over the normal scene. The debug wireframe view can serve as the first frame of the transition. Input, HUD, and replay commands keep their existing paths.
+- `d0635cd0a` connects `WaterType = 2` to the 256×256 reflection target, mirrored camera, per-vertex screen projection and animated signed U8V8 height differences from the existing `caust##.tga` frames. The sky quad and patch buffers are backend-owned. A missing caustic frame uses the same reflection without UV displacement. The original `wave.vso` and `wave.pso` bytecodes establish the projection and blend formulas. The color filter uses the original `monochrome.pso` coefficients.
+
+The [BIG filesystem](../Core/GameEngine/Source/Common/System/BIGFileSystem.cpp) loads the original Generals archives referenced by the installed game alongside the Zero Hour archives. Those archives supply the original caustics and `exmask_g` mask in the local setup. Screens that request a circle or framebuffer transition require this mask. The mask path exits the effect when the resource is missing. Contra's active INI selects `WaterType = 0`. The two sea diagnostics use isolated stock fixtures with type 2 to exercise the other path. No runtime configuration or archive changes are required for ordinary play in Contra.
+
+| Check | Evidence |
+| --- | --- |
+| Release builds and unit tests | Both games and both editors link on DX11 and DX8. Both CTest executables pass all 294 cases each. |
+| GPU pixel checks | Hardware and WARP pass screen-space reflection coordinates, viewport copy alpha, tint, circular mask and framebuffer mask, plus the existing signed U8V8 and resource tests. |
+| Camera-filter runtime | A separate diagnostic build invokes the ordinary filter setup during replay playback in stock Generals and Contra Invasion. Copy layers for pan blur, the red tint, and both transition masks submit and produce captured frames. The standalone GPU checks cover the compositing formula. Full scripted timing and visual comparisons remain part of manual acceptance. |
+| Reflected-sea runtime | Original Generals and Zero Hour fixtures reach the type-2 branch with a loaded caustic frame. The final uninstrumented Generals build also captures a frame with type 2 enabled in the fixture. The high test-water elevation makes the draw visible and differs from normal map authoring. |
+| Replay compatibility | Both release Zero Hour executables complete all three replay runs with zero CRC mismatch messages. Markers are `04:49/04:49`, `00:23/00:23`, and `00:25/00:26`. |
+| Debug and manual acceptance | The DX11 Debug Layer is unavailable on the test PC. Full mod acceptance, a live LAN match, and frame-time measurements remain open. |
+
+Artifacts, SHA-256 values, and logs are under project backup `GFX13e2fg-FiltersSea-20261201-165712Z`. Launch `Compare-Contra-DX11.cmd` from that directory. Option 1 uses the final experimental executable and option 2 uses the reference DX8 executable. The same candidate binary and game data are required on both LAN clients. Revert `d0635cd0a` before `f578dd5d8` to roll the package back.
 
 ## GFX 13e.3 acceptance
 
