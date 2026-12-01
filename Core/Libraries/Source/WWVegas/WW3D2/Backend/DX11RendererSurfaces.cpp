@@ -71,8 +71,9 @@ void Renderer::Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceCl
 SurfaceClass *Renderer::Get_Back_Buffer_Surface()
 {
     const auto &device = DX11Backend::RendererDevice();
-    auto *back = device.BackBuffer();
-    return back ? DX11Textures::MakeW3DMipSurface(device, *back, 0, WW3D_FORMAT_A8R8G8B8) : nullptr;
+    if (!DX11Backend::ReportRendererResult(device.ResolveBackBuffer(), "resolve DX11 back buffer for readback"))
+        return nullptr;
+    return DX11Textures::MakeW3DMipSurface(device, *device.BackBuffer(), 0, WW3D_FORMAT_A8R8G8B8);
 }
 
 SurfaceClass *Renderer::Get_Texture_2D_Mip_Surface(const TextureClass &texture, unsigned mip)

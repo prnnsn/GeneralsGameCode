@@ -444,6 +444,140 @@ static HRESULT VerifyWorldDraw(DX11Backend::Device &device)
     return device.Clear(black, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
 }
 
+static HRESULT VerifyResolvedTriangle(DX11Backend::Device &device)
+{
+    const float black[] = {0, 0, 0, 1};
+    HRESULT result = device.BeginFrame();
+    if (SUCCEEDED(result))
+        result = device.Clear(black, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
+    if (FAILED(result))
+        return result;
+
+    const Vector2 positions[] = {{-0.75f, 0.75f}, {0.75f, 0.75f}, {-0.75f, -0.75f}};
+    const Vector2 uv[] = {{0, 0}, {0, 0}, {0, 0}};
+    const unsigned long colors[] = {0xffffffff, 0xffffffff, 0xffffffff};
+    const unsigned short indices[] = {0, 1, 2};
+    const Render2DTriangles triangle = {positions, uv, colors, indices, 3, 3, 0.5f};
+    const RenderViewport viewport = {0, 0, device.Width(), device.Height(), 0, 1};
+    ShaderClass shader = Render2DClass::Get_Default_Shader();
+    shader.Set_Texturing(ShaderClass::TEXTURING_DISABLE);
+    shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+    result = device.Draw2D(triangle, viewport, shader, nullptr, false);
+    if (FAILED(result))
+        return result;
+
+    RenderReadback::Image frame;
+    result = device.ReadBackBuffer(frame);
+    if (FAILED(result))
+        return result;
+    if (frame.format != WW3D_FORMAT_A8R8G8B8 || frame.width != device.Width() || frame.height != device.Height())
+        return E_FAIL;
+
+    unsigned blackPixels = 0, whitePixels = 0, edgePixels = 0;
+    for (unsigned y = 0; y < frame.height; ++y)
+    {
+        const auto *row = frame.bytes.data() + std::size_t(y) * frame.rowPitch;
+        for (unsigned x = 0; x < frame.width; ++x)
+        {
+            const unsigned channel = row[4 * x];
+            blackPixels += channel == 0;
+            whitePixels += channel == 255;
+            edgePixels += channel > 0 && channel < 255;
+        }
+    }
+    std::printf("DX11 MSAA %ux at %ux%u: %u resolved edge pixels\n",
+                device.SampleCount(), frame.width, frame.height, edgePixels);
+    return blackPixels && whitePixels && (edgePixels > 0) == (device.SampleCount() > 1) ? S_OK : E_FAIL;
+}
+
+static HRESULT VerifySampleCounts(const DX11Backend::Device &device, unsigned active, unsigned present)
+{
+    if (!device.ActiveTargets().color || !device.ActiveTargets().depth || !device.BackBuffer())
+        return E_FAIL;
+    D3D11_TEXTURE2D_DESC color = {}, depth = {}, swap = {};
+    device.ActiveTargets().color->GetDesc(&color);
+    device.ActiveTargets().depth->GetDesc(&depth);
+    device.BackBuffer()->GetDesc(&swap);
+    return color.SampleDesc.Count == active && depth.SampleDesc.Count == active &&
+        color.SampleDesc.Quality == depth.SampleDesc.Quality && swap.SampleDesc.Count == present ? S_OK : E_FAIL;
+}
+
+static HRESULT VerifyMSAATargetSwitchAndResize(DX11Backend::Device &device, UINT width, UINT height)
+{
+    ComPtr<ID3D11Texture2D> texture;
+    HRESULT result = DX11Targets::CreateColor(*device.NativeDevice(), {width, height, WW3D_FORMAT_A8R8G8B8, 1}, texture);
+    if (FAILED(result))
+        return result;
+    const unsigned samples = device.SampleCount();
+    if (samples > 1 && device.SetTarget(*texture.Get(), device.ActiveTargets().depth.Get()) != E_INVALIDARG)
+        return E_FAIL;
+    result = device.SetTarget(*texture.Get());
+    if (FAILED(result) || device.IsRenderingToBackBuffer() || FAILED(VerifySampleCounts(device, 1, 1)))
+        return E_FAIL;
+    const float red[] = {1, 0, 0, 1};
+    result = device.Clear(red, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
+    if (FAILED(result))
+        return result;
+    result = device.RestoreDefaultTarget();
+    if (FAILED(result) || !device.IsRenderingToBackBuffer() || FAILED(VerifySampleCounts(device, samples, 1)))
+        return E_FAIL;
+
+    RenderReadback::Image frame;
+    result = device.ReadBackBuffer(frame);
+    if (FAILED(result))
+        return result;
+    if (frame.bytes[2] != 0)
+        return E_FAIL;
+
+    // Holding a DXGI buffer reference makes ResizeBuffers reject the resize.
+    ComPtr<ID3D11Texture2D> held = device.BackBuffer();
+    if (device.Resize(width + 16, height + 8).code != DXGI_ERROR_INVALID_CALL ||
+        device.Width() != width || device.Height() != height || FAILED(VerifySampleCounts(device, samples, 1)))
+        return E_FAIL;
+    result = VerifyResolvedTriangle(device);
+    if (FAILED(result))
+        return result;
+    held.Reset();
+
+    result = device.Resize(width + 16, height + 8).code;
+    if (FAILED(result) || device.Width() != width + 16 || device.Height() != height + 8 ||
+        FAILED(VerifySampleCounts(device, samples, 1)))
+        return E_FAIL;
+    return VerifyResolvedTriangle(device);
+}
+
+static HRESULT VerifyWindowMSAA(HWND window, bool warp)
+{
+    constexpr UINT width = 64, height = 64;
+    constexpr unsigned modes[] = {0, 2, 4, 8};
+    for (unsigned requested : modes)
+    {
+        DX11Backend::Device device;
+        const auto initialized = device.Initialize(window, width, height, warp, false, requested);
+        if (FAILED(initialized.code))
+        {
+            StartupFailure(initialized.failedOperation, initialized.code);
+            return initialized.code;
+        }
+        const unsigned samples = device.SampleCount();
+        std::printf("DX11 MSAA request %ux, active %ux\n", requested, samples);
+        if ((samples != 1 && samples != 2 && samples != 4 && samples != 8) ||
+            (samples > 1 && samples > requested) || FAILED(VerifySampleCounts(device, samples, 1)))
+            return E_FAIL;
+        HRESULT result = VerifyResolvedTriangle(device);
+        if (SUCCEEDED(result) && (requested == 0 || requested == 4))
+            result = VerifyMSAATargetSwitchAndResize(device, width, height);
+        if (FAILED(result))
+            return result;
+        result = device.Present(0);
+        if (result != S_OK)
+            return FAILED(result) ? result : E_FAIL;
+    }
+
+    std::puts("DX11 window MSAA resolve, offscreen isolation, resize and rollback passed");
+    return S_OK;
+}
+
 int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *legacyDDS)
 {
     RECT client = {};
@@ -494,7 +628,13 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     if (result != S_OK)
         return StartupFailure(injectFailure ? "injected failure before Present" : "Present", result);
 
+    const auto featureLevel = device.FeatureLevel();
+    device.Shutdown();
+    result = VerifyWindowMSAA(window, warp);
+    if (FAILED(result))
+        return StartupFailure("verify DX11 window multisampling", result);
+
     std::printf("DX11 startup check passed (feature level 0x%x, Present S_OK)\n",
-                static_cast<unsigned int>(device.FeatureLevel()));
+                static_cast<unsigned int>(featureLevel));
     return 0;
 }

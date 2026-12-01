@@ -8,15 +8,24 @@
 
 namespace DX11Backend
 {
-static DeviceInitResult CreateDefaultTargets(DX11Presentation::DeviceSwapChain &gpu, DX11Targets::TargetSet &targets)
+using Microsoft::WRL::ComPtr;
+
+static DeviceInitResult AcquireBackBuffer(DX11Presentation::DeviceSwapChain &gpu, unsigned samples,
+    DX11Targets::TargetSet &targets, ComPtr<ID3D11Texture2D> &presentBuffer)
 {
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    ComPtr<ID3D11Texture2D> backBuffer;
     HRESULT result = gpu.swap_chain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
     if (FAILED(result))
         return {result, "get swap-chain buffer"};
 
-    result = DX11Targets::CreateBackBufferTargets(*gpu.device.Get(), *backBuffer.Get(), targets);
-    return {result, FAILED(result) ? "create color and depth targets" : nullptr};
+    if (samples == 1)
+    {
+        result = DX11Targets::Attach(*gpu.device.Get(), *backBuffer.Get(), *targets.depth.Get(), targets);
+        if (FAILED(result))
+            return {result, "attach swap-chain color and depth"};
+    }
+    presentBuffer = std::move(backBuffer);
+    return {S_OK, nullptr};
 }
 
 Device::Device() = default;
@@ -26,7 +35,7 @@ Device::~Device()
     Shutdown();
 }
 
-DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool warp, bool debug)
+DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool warp, bool debug, unsigned requestedSamples)
 {
     if (gpu.device)
         return {E_UNEXPECTED, "initialize an open device"};
@@ -44,26 +53,33 @@ DeviceInitResult Device::Initialize(HWND window, UINT width, UINT height, bool w
     if (FAILED(result))
         return {result, "disable DXGI fullscreen hotkey"};
 
+    const unsigned nextSamples = DX11Targets::SelectWindowSamples(*nextGpu.device.Get(), requestedSamples);
     DX11Targets::TargetSet nextTargets;
-    const auto created = CreateDefaultTargets(nextGpu, nextTargets);
-    if (FAILED(created.code))
-        return created;
+    result = DX11Targets::CreateWindowTargets(*nextGpu.device.Get(), width, height, nextSamples, nextTargets);
+    if (FAILED(result))
+        return {result, "create DX11 window targets"};
+    ComPtr<ID3D11Texture2D> nextBackBuffer;
+    const auto acquired = AcquireBackBuffer(nextGpu, nextSamples, nextTargets, nextBackBuffer);
+    if (FAILED(acquired.code))
+        return acquired;
 
     std::unique_ptr<DX11States::Cache> nextCache(new (std::nothrow) DX11States::Cache(*nextGpu.device.Get()));
     if (!nextCache)
         return {E_OUTOFMEMORY, "create DX11 state cache"};
 
     gpu = std::move(nextGpu);
+    presentBuffer = std::move(nextBackBuffer);
     targets = std::move(nextTargets);
     stateCache = std::move(nextCache);
+    samples = nextSamples;
     renderThread = GetCurrentThreadId();
     return {S_OK, nullptr};
 }
 
 DeviceInitResult Device::Resize(UINT width, UINT height)
 {
-    if (!gpu.device)
-        return {E_UNEXPECTED, "resize a closed DX11 device"};
+    if (!IsRenderThread() || !gpu.device)
+        return {E_UNEXPECTED, "resize an open DX11 device on its render thread"};
     if (!width || !height || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         return {E_INVALIDARG, "validate DX11 back-buffer dimensions"};
 
@@ -75,17 +91,33 @@ DeviceInitResult Device::Resize(UINT width, UINT height)
     if (offscreen.rtv)
         return {DXGI_ERROR_INVALID_CALL, "resize while rendering to a texture"};
 
+    DX11Targets::TargetSet nextTargets, oldTargets;
+    HRESULT result = DX11Targets::CreateWindowTargets(*gpu.device.Get(), width, height, samples, nextTargets);
+    if (FAILED(result))
+        return {result, "allocate resized DX11 window targets"};
+
+    // Retain independent resources for rollback. DXGI requires releasing every
+    // reference to the swap-chain buffer before ResizeBuffers.
+    if (samples > 1)
+        oldTargets = std::move(targets);
+    else
+        oldTargets.depth = targets.depth;
     gpu.context->ClearState();
     targets = {};
+    presentBuffer.Reset();
     gpu.context->Flush();
-    const HRESULT result = gpu.swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    result = gpu.swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
     if (FAILED(result))
     {
         // DXGI still owns the original buffers if it rejected the resize.
-        CreateDefaultTargets(gpu, targets);
+        if (oldTargets.depth && SUCCEEDED(AcquireBackBuffer(gpu, samples, oldTargets, presentBuffer).code))
+            targets = std::move(oldTargets);
         return {result, "resize swap-chain buffers"};
     }
-    return CreateDefaultTargets(gpu, targets);
+    const auto acquired = AcquireBackBuffer(gpu, samples, nextTargets, presentBuffer);
+    if (SUCCEEDED(acquired.code))
+        targets = std::move(nextTargets);
+    return acquired;
 }
 
 void Device::Shutdown()
@@ -102,11 +134,13 @@ void Device::Shutdown()
     offscreen = {};
     implicitDepth.Reset();
     targets = {};
+    presentBuffer.Reset();
     gpu.swap_chain.Reset();
     if (gpu.context)
         gpu.context->Flush();
     gpu = {};
     renderThread = 0;
+    samples = 1;
 }
 
 HRESULT Device::DeviceStatus() const
@@ -116,7 +150,7 @@ HRESULT Device::DeviceStatus() const
     const HRESULT result = gpu.device->GetDeviceRemovedReason();
     if (FAILED(result))
         return result;
-    return targets.rtv && targets.dsv ? S_OK : E_UNEXPECTED;
+    return presentBuffer && targets.rtv && targets.dsv ? S_OK : E_UNEXPECTED;
 }
 
 HRESULT Device::BeginFrame()
@@ -143,13 +177,14 @@ HRESULT Device::SetTarget(ID3D11Texture2D &color, ID3D11Texture2D *depth)
 
     D3D11_TEXTURE2D_DESC desc = {};
     color.GetDesc(&desc);
-    if (&color == targets.color.Get() || !(desc.BindFlags & D3D11_BIND_RENDER_TARGET))
+    if (&color == targets.color.Get() || &color == BackBuffer() || desc.SampleDesc.Count != 1 ||
+        !(desc.BindFlags & D3D11_BIND_RENDER_TARGET))
         return E_INVALIDARG;
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D> nextDepth;
     if (!depth)
     {
-        if (desc.Width == Width() && desc.Height == Height())
+        if (samples == 1 && desc.Width == Width() && desc.Height == Height())
             depth = targets.depth.Get();
         else
         {
@@ -243,9 +278,21 @@ HRESULT Device::SetViewport(const RenderViewport &viewport) const
 
 HRESULT Device::Present(UINT syncInterval)
 {
-    const HRESULT status = DeviceStatus();
+    const HRESULT status = ResolveBackBuffer();
     if (FAILED(status))
         return status;
     return gpu.swap_chain->Present(syncInterval, 0);
+}
+
+HRESULT Device::ResolveBackBuffer() const
+{
+    if (!IsRenderThread())
+        return E_UNEXPECTED;
+    const HRESULT status = DeviceStatus();
+    if (FAILED(status))
+        return status;
+    if (samples > 1)
+        gpu.context->ResolveSubresource(presentBuffer.Get(), 0, targets.color.Get(), 0, DX11Presentation::BackBufferFormat);
+    return S_OK;
 }
 }

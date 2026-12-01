@@ -118,14 +118,3 @@ int Renderer::Get_Texture_Bitdepth()
 {
     return 32;
 }
-
-void Renderer::Set_MSAA_Samples(unsigned samples)
-{
-    if (samples)
-        ReportRendererResult(E_NOTIMPL, "multisampling on DX11 game targets");
-}
-
-unsigned Renderer::Get_MSAA_Samples()
-{
-    return 0;
-}

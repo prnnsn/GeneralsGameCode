@@ -4,10 +4,8 @@
 
 HRESULT DX11Backend::Device::ReadBackBuffer(RenderReadback::Image &image) const
 {
-    if (!IsRenderThread())
-        return E_UNEXPECTED;
-    const HRESULT status = DeviceStatus();
+    const HRESULT status = ResolveBackBuffer();
     if (FAILED(status))
         return status;
-    return DX11Textures::ReadSurfaceRegion(*ImmediateContext(), *targets.color.Get(), 0, {0, 0, Width(), Height()}, image);
+    return DX11Textures::ReadSurfaceRegion(*ImmediateContext(), *BackBuffer(), 0, {0, 0, Width(), Height()}, image);
 }

@@ -79,7 +79,8 @@ public:
     Device(const Device &) = delete;
     Device &operator=(const Device &) = delete;
 
-    DeviceInitResult Initialize(HWND window, UINT width, UINT height, bool warp = false, bool debug = false);
+    DeviceInitResult Initialize(HWND window, UINT width, UINT height, bool warp = false, bool debug = false,
+                                unsigned requestedSamples = 0);
     DeviceInitResult Resize(UINT width, UINT height);
     void Shutdown();
 
@@ -94,6 +95,7 @@ public:
                       unsigned minVertex, unsigned vertexCount);
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);
     HRESULT Present(UINT syncInterval);
+    HRESULT ResolveBackBuffer() const;
     HRESULT ReadBackBuffer(RenderReadback::Image &image) const;
     DrawnTextures TakeDrawnTextures() { const auto frame = drawnTextures; drawnTextures = {}; return frame; }
 
@@ -102,8 +104,10 @@ public:
     bool IsRenderThread() const { return renderThread == GetCurrentThreadId(); }
     UINT Width() const { return static_cast<UINT>(targets.viewport.Width); }
     UINT Height() const { return static_cast<UINT>(targets.viewport.Height); }
+    unsigned SampleCount() const { return samples; }
+    bool IsRenderingToBackBuffer() const { return !offscreen.rtv; }
     const DX11Targets::TargetSet &ActiveTargets() const { return offscreen.rtv ? offscreen : targets; }
-    ID3D11Texture2D *BackBuffer() const { return targets.color.Get(); }
+    ID3D11Texture2D *BackBuffer() const { return presentBuffer.Get(); }
     // Native access stays inside the DX11 implementation. Both pointers are
     // borrowed until Shutdown.
     ID3D11Device *NativeDevice() const { return gpu.device.Get(); }
@@ -115,10 +119,12 @@ private:
     friend class DX11Textures::LoadDevice;
 
     DX11Presentation::DeviceSwapChain gpu;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> presentBuffer;
     DX11Targets::TargetSet targets;
     DX11Targets::TargetSet offscreen;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> implicitDepth;
     DWORD renderThread = 0;
+    unsigned samples = 1;
     mutable RenderTextures::ResidentTexture missingTexture;
     mutable RenderTextures::Texture2DDesc missingDesc = {};
     std::unique_ptr<DX11States::Cache> stateCache;

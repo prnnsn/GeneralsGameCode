@@ -27,6 +27,7 @@ struct RendererState
     DWORD thread = 0;
     int adapter = -1;
     int interval = 0;
+    unsigned requestedSamples = 0;
     HRESULT lastResult = E_UNEXPECTED;
     bool reportedUI = false;
     bool reportedWorldAndUI = false;
@@ -126,6 +127,7 @@ void Renderer::Shutdown()
     state.thread = 0;
     state.adapter = -1;
     state.interval = 0;
+    state.requestedSamples = 0;
     state.lastResult = E_UNEXPECTED;
     state.reportedUI = state.reportedWorldAndUI = false;
     state.worldAndUIFrames = 0;
@@ -199,7 +201,7 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
 
     const bool firstSelection = state.adapter < 0;
     const auto result = !firstSelection ? state.device.Resize(width, height) :
-        state.device.Initialize(state.window, width, height, adapter == 1);
+        state.device.Initialize(state.window, width, height, adapter == 1, false, state.requestedSamples);
     if (FAILED(result.code))
     {
         if (changeWindow)
@@ -211,6 +213,8 @@ bool Renderer::Set_Render_Device(int adapter, int width, int height, int bits, i
     Render2DClass::Set_Screen_Resolution(RectClass(0, 0, static_cast<float>(width), static_cast<float>(height)));
     if (firstSelection)
     {
+        std::fprintf(stderr, "DX11 Renderer: MSAA request %ux, active %ux (1x means disabled)\n",
+                     state.requestedSamples, state.device.SampleCount());
         BoxRenderObjClass::Init();
         VertexMaterialClass::Init();
         PointGroupClass::_Init();
@@ -254,6 +258,19 @@ bool Renderer::Is_Windowed() { return true; }
 bool Renderer::Is_Device_Ready() { return state.device.DeviceStatus() == S_OK; }
 bool Renderer::Prepare_Frame() { return Is_Render_Thread() && !IsIconic(state.window) && Is_Device_Ready(); }
 int Renderer::Get_Swap_Interval() { return state.interval; }
+
+void Renderer::Set_MSAA_Samples(unsigned samples)
+{
+    state.requestedSamples = samples == 2 || samples == 4 || samples == 8 ? samples : 0;
+}
+
+unsigned Renderer::Get_MSAA_Samples()
+{
+    if (state.adapter < 0)
+        return state.requestedSamples;
+    const unsigned samples = state.device.SampleCount();
+    return samples > 1 ? samples : 0;
+}
 
 void Renderer::Set_Swap_Interval(int interval)
 {

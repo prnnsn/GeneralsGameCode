@@ -13,7 +13,7 @@ HRESULT Create(HWND window, UINT width, UINT height, bool warp, bool debug, Devi
     DXGI_SWAP_CHAIN_DESC desc = {};
     desc.BufferDesc.Width = width;
     desc.BufferDesc.Height = height;
-    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BufferDesc.Format = BackBufferFormat;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = 1;

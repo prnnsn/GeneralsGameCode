@@ -6,6 +6,8 @@
 
 namespace DX11Presentation
 {
+inline constexpr DXGI_FORMAT BackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+
 struct DeviceSwapChain
 {
     Microsoft::WRL::ComPtr<ID3D11Device> device;

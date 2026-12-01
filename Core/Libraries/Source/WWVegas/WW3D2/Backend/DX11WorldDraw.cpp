@@ -91,7 +91,7 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
     constants.fog.mode = world.fogEnabled ? world.shaderFog : DX11FixedFunction::FogMode::Disabled;
     const HRESULT submitted = worldPass->Submit(*ImmediateContext(), geometry, world.layout, kind, offsets, topology,
                                                 primitives, minVertex, vertexCount, constants, stages);
-    if (submitted == S_OK && stages.primary != DX11FixedFunction::PrimaryColor::Diffuse && active.color.Get() == BackBuffer())
+    if (submitted == S_OK && stages.primary != DX11FixedFunction::PrimaryColor::Diffuse && IsRenderingToBackBuffer())
         drawnTextures.world = true;
     return submitted;
 }
