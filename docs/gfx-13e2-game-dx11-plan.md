@@ -850,7 +850,7 @@ The Release artifacts use source tree c0a92ca890601aec540834e3fbab5861f580a043.
 | Win32 Release | Both games and both editors link in DX8 and DX11. The two DX8 CTest suites pass all 294 tests each. |
 | Replays and runtime | Six headless runs reach their reference markers with exit 0 and zero reported CRC mismatches. Contra renders a DX11 world frame and Generals starts. Both DX11 editors open Tournament Desert, and the Generals editor reproduces the existing 0xC0000374 shutdown defect. |
 | Sampled frame parity | All 474,240 pixels below the top 46 rows match the previous DX11 candidate at the sampled Contra replay frame. The excluded region contains the performance and timing overlay. |
-| Owner visual comparison | Pending in Contra Invasion. Compare in-game text and tooltips, then open a second match in the same process and check text and dynamic geometry on both backends. |
+| Owner visual comparison | The owner confirmed both Contra Invasion builds. In-game text and tooltips remained visible in the second match in the same process. |
 
 The GFX13e2f-W3DPch backup contains the builds, SHA-256 manifests, replay and runtime logs, include audit, SDK-free compile probe and Compare-Contra.cmd launcher. DX11 Zero Hour SHA-256 is 0115102B4A97CC595F83D925B2A341E0D3D8DB80AD4A186266436F864F9D293B.
 
