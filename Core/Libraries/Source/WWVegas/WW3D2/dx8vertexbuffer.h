@@ -131,7 +131,7 @@ class DynamicVBAccessClass
 	friend SortingRendererClass;
 	friend class Renderer;
 
-	const FVFInfoClass& FVFInfo;
+	const FVFInfoClass FVFInfo;
 	unsigned Type;
 	unsigned short VertexCount;
 	unsigned short VertexBufferOffset;

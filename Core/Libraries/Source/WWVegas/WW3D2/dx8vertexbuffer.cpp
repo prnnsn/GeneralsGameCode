@@ -731,7 +731,7 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vec
 DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned short vertex_count_)
 	:
 	Type(t),
-	FVFInfo(_DynamicFVFInfo),
+	FVFInfo(fvf == dynamic_fvf_type || Renderer::Supports_Legacy_Shader_Programs() ? _DynamicFVFInfo : FVFInfoClass(fvf)),
 	VertexCount(vertex_count_),
 	VertexBuffer(nullptr)
 {
