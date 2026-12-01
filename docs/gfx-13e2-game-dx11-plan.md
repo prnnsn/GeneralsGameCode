@@ -700,6 +700,29 @@ The [BIG filesystem](../Core/GameEngine/Source/Common/System/BIGFileSystem.cpp) 
 
 Artifacts, SHA-256 values, and logs are under project backup `GFX13e2fg-FiltersSea-20261201-165712Z`. Launch `Compare-Contra-DX11.cmd` from that directory. Option 1 uses the final experimental executable and option 2 uses the reference DX8 executable. The same candidate binary and game data are required on both LAN clients. Revert `d0635cd0a` before `f578dd5d8` to roll the package back.
 
+## GFX 13e.2 DX8 boundary audit
+
+Tested Win32 Release code at 24a3b729f87a48b60e4092c71405d155a5baf892, tree 8d63c4f7e5f7cb25e88215d46894f65bcee64831, branch graphics/gfx-13e2-game-dx11.
+
+- 01dad4248 preserves the INI cursor mode and submits authored TGA frames through the DX11 2D triangle stream with the existing hotspot and animation cadence. If the art is absent, the game uses the Win32 cursor. When the game draws the authored cursor, its position and animation update at the presentation rate.
+- afce8642c routes legacy DDS cubes and volumes through W3D foreground and background loading and native resource ownership. The path accepts the original packed RGB and DXT formats and preserves face, slice, and mip order. Malformed files use a dimension-matched placeholder. The standard material shader still expects 2D coordinates. The original-game and Contra archives examined contain no cube or volume DDS assets. The runtime load check uses generated DXT1 files in a private BIG with no INI changes. DX10 extended DDS, partial cubemaps, and custom material sampling are outside this compatibility check.
+- 24a3b729f covers the shared low-detail terrain renderer, including tile geometry, per-tile mip chains and projected cloud, light map, and shroud textures. It keeps the legacy shader path for the DX8 reference. The Contra diagnostic forced TERRAIN_LOD_MIN and captured the textured terrain and HUD. The normal medium-LOD scenario and low-LOD editor overlays were not exercised.
+
+| Check | Result |
+| --- | --- |
+| Release builds | Both games and both editors link in each backend configuration. The DX8 CTest run passes both suites, 294 cases per executable. |
+| GPU smoke | Hardware and WARP pass. Includes exact cube face and mip readback, volume slice pitches, malformed DDS rejection, and backing resource replacement. |
+| Contra diagnostic | The normal W3D asset manager loaded a 4x4 cube and a 4x4x2 volume and published a native fallback for a missing volume. Both TGA cursor animation frames were submitted with hotspot offset (2, 3) and a frame capture verifies the cursor pixels and low-LOD terrain. The final candidate excludes the diagnostic hooks and assets. |
+| Final rendered runs | Contra, stock Zero Hour, and stock Generals presented textured world and HUD. Both experimental World Builders opened Tournament Desert. The Zero Hour editor closed with code 0. The Generals editor reproduced the previously recorded exit defect 0xC0000374. |
+| DLL inspection | All four experimental EXEs import d3d11.dll. None imports d3d8.dll. No d3d8.dll module was loaded in the three rendered game runs or two World Builder runs. The games' DINPUT8.dll import provides DirectInput. |
+| Replay compatibility | Both Zero Hour EXEs finished all three replay runs with exit 0 and zero CRC mismatch messages. Markers were 04:49/04:49, 00:23/00:23, and 00:25/00:26. |
+
+### DX8 removal gate
+
+The tested DX11 processes run without the D3D8 graphics runtime. Source and SDK removal remains blocked. DX8Backend.cpp is selected independently, while [the common W3D target](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still compiles dx8wrapper.cpp and shared texture, surface, vertex and index buffer sources retain native D3D8 types. The four DX11 link commands still include static d3dx8.lib and their compilation uses D3D8 SDK headers. The generated link evidence is in dx11-link-graph.json. Separate these dependencies from the four DX11 targets and verify a clean build with the D3D8 graphics SDK absent before marking the backend ready to remove.
+
+The owner's combined visual acceptance and live LAN run remain pending until the DX8 removal readiness gate. The DX11 Debug Layer is unavailable on the test PC and the full device lifecycle check remains open. The pre-existing Generals World Builder exit defect stays separate. Reverse the terrain, spatial DDS, and cursor commits in that order to roll back this package. The comparison launcher, binaries, SHA-256 manifest, captures, and logs are under project backup GFX13e2-DX8Boundary-20261201-174005Z.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
