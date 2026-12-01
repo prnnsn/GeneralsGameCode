@@ -68,6 +68,8 @@
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 
+#include <vector>
+
 
 
 #define MIPMAP_BUMP_TEXTURE
@@ -1222,6 +1224,10 @@ void WaterRenderObjClass::enableWaterGrid(Bool state)
 		SAFE_RELEASE(m_vertexBufferD3D);
 		SAFE_RELEASE(m_indexBufferD3D);
 
+		// DX11 stages the current CPU grid when drawing.
+		if (!Renderer::Supports_Legacy_Shader_Programs())
+			return;
+
 		//Create new grid data
 		if (FAILED(generateIndexBuffer(m_gridCellsX+1,m_gridCellsY+1)))
 			return;
@@ -1578,7 +1584,11 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 	if (!Renderer::Supports_Legacy_Shader_Programs())
 	{
 		if (m_waterType == WATER_TYPE_0_TRANSLUCENT || m_waterType == WATER_TYPE_3_GRIDMESH)
+		{
 			renderWater();
+			if (!m_drawingRiver || m_disableRiver)
+				renderWaterMesh();
+		}
 		// TheSuperHackers @feature Keep the shore and sky passes in the same scene order.
 		renderSkyBox();
 		if (m_waterTrackSystem && TheTerrainRenderObject)
@@ -2247,8 +2257,9 @@ void WaterRenderObjClass::renderSkyBody(Matrix3D *mat)
 void WaterRenderObjClass::renderWaterMesh()
 {
 
-	if (!m_doWaterGrid)
-		return;	//the water grid is disabled.
+	if (!m_doWaterGrid || !m_meshData)
+		return;
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
 
 	//According to Nvidia there's a D3D bug that happens if you don't start with a
 	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.
@@ -2302,7 +2313,16 @@ void WaterRenderObjClass::renderWaterMesh()
 #endif
 
 	MaterMeshVertexFormat *vb;
-	if (m_vertexBufferD3DOffset < m_numVertices)
+	std::vector<MaterMeshVertexFormat> stagedVertices;
+	if (!legacy)
+	{
+		// A strip row contains two vertices per column and uses 16-bit indices.
+		if (mx < 2 || my < 2 || mx > 32767 || my > 65535 / mx)
+			return;
+		stagedVertices.resize(mx * my);
+		vb = stagedVertices.data();
+	}
+	else if (m_vertexBufferD3DOffset < m_numVertices)
 	{
 		//we have room in current VB, append new verts
 		if(m_vertexBufferD3D->Lock(m_vertexBufferD3DOffset*sizeof(MaterMeshVertexFormat),mx*my*sizeof(MaterMeshVertexFormat),(unsigned char**)&vb,D3DLOCK_NOOVERWRITE) != D3D_OK)
@@ -2377,6 +2397,44 @@ void WaterRenderObjClass::renderWaterMesh()
 			vb++;
 			pData++;
 		}
+	}
+
+	if (!legacy)
+	{
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		DynamicVBAccessClass vertexAccess(BUFFER_TYPE_DYNAMIC_DX8, WATER_MESH_FVF, static_cast<unsigned short>(mx * my));
+		if (!Renderer::Upload_Dynamic_Vertices(vertexAccess, stagedVertices.data(), sizeof(MaterMeshVertexFormat)))
+			return;
+		Renderer::Set_Vertex_Buffer(vertexAccess);
+		std::vector<UnsignedShort> indices;
+		const Int rowsPerBatch = 65535 / (2 * mx + 2);
+		for (Int start = 0; start < my - 1;)
+		{
+			const Int rows = std::min(my - 1 - start, std::max(rowsPerBatch, 1));
+			indices.clear();
+			indices.reserve(rows * (2 * mx + 2) - 2);
+			for (Int y = start; y < start + rows; ++y)
+			{
+				if (y != start)
+				{
+					indices.push_back(indices.back());
+					indices.push_back(static_cast<UnsignedShort>((y + 1) * mx));
+				}
+				for (Int x = 0; x < mx; ++x)
+				{
+					indices.push_back(static_cast<UnsignedShort>((y + 1) * mx + x));
+					indices.push_back(static_cast<UnsignedShort>(y * mx + x));
+				}
+			}
+			DynamicIBAccessClass indexAccess(static_cast<unsigned short>(indices.size()));
+			if (Renderer::Upload_Dynamic_Indices(indexAccess, indices.data()))
+			{
+				Renderer::Set_Index_Buffer(indexAccess, 0);
+				drawWaterWithRenderer(static_cast<Int>(indices.size()) - 2, mx * my, FALSE, TRUE);
+			}
+			start += rows;
+		}
+		return;
 	}
 
 	m_vertexBufferD3D->Unlock();
@@ -2960,7 +3018,7 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 
 }
 
-void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Bool river)
+void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Bool river, Bool gridStrip)
 {
 	if (!m_riverTexture)
 		return;
@@ -3005,7 +3063,7 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	// TheSuperHackers @feature The terrain writes shoreline opacity into destination
 	// alpha before water is drawn. Preserve it for later water polygons.
 	Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
-	if (!river && Renderer::Get_Back_Buffer_Format() == WW3D_FORMAT_A8R8G8B8 &&
+	if (!gridStrip && !river && Renderer::Get_Back_Buffer_Format() == WW3D_FORMAT_A8R8G8B8 &&
 		TheGlobalData->m_showSoftWaterEdge && TheWaterTransparency->m_transparentWaterDepth != 0)
 	{
 		Renderer::Set_Source_Blend(Renderer::BlendFactor::DestAlpha);
@@ -3015,7 +3073,10 @@ void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Boo
 	else if (river && additive)
 		Renderer::Set_Source_Blend(Renderer::BlendFactor::SrcAlpha);
 
-	Renderer::Draw_Triangles(0, triangles, 0, vertices);
+	if (gridStrip)
+		Renderer::Draw_Strip(0, triangles, 0, vertices);
+	else
+		Renderer::Draw_Triangles(0, triangles, 0, vertices);
 	Renderer::Set_Color_Write_Mask(previousMask);
 	Renderer::Set_Passthrough_Coordinates(1, 0);
 	Renderer::Set_Texture(1, nullptr);
