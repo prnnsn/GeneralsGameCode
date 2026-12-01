@@ -1564,10 +1564,25 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		return;
 	}
 
+	const auto renderSkyBox = [&]()
+	{
+		if (m_skyBox && TheGlobalData && TheGlobalData->m_drawSkyBox)
+		{
+			Vector3 position = rinfo.Camera.Get_Position();
+			position.Z = TheGlobalData->m_skyBoxPositionZ;
+			m_skyBox->Set_Position(position);
+			m_skyBox->Render(rinfo);
+		}
+	};
+
 	if (!Renderer::Supports_Legacy_Shader_Programs())
 	{
 		if (m_waterType == WATER_TYPE_0_TRANSLUCENT || m_waterType == WATER_TYPE_3_GRIDMESH)
 			renderWater();
+		// TheSuperHackers @feature Keep the shore and sky passes in the same scene order.
+		renderSkyBox();
+		if (m_waterTrackSystem && TheTerrainRenderObject)
+			m_waterTrackSystem->flush(rinfo);
 		return;
 	}
 
@@ -1721,14 +1736,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 			break;
 	}
 
-	if (TheGlobalData && TheGlobalData->m_drawSkyBox)
-	{
-		//center skybox around camera
-		Vector3 pos=rinfo.Camera.Get_Position();
-		pos.Z = TheGlobalData->m_skyBoxPositionZ;
-		m_skyBox->Set_Position(pos);
-		m_skyBox->Render(rinfo);
-	}
+	renderSkyBox();
 
 	//Clean up after any pixel shaders.
 	//Force render state apply so that the null texture gets applied to D3D, thus releasing shroud reference count.

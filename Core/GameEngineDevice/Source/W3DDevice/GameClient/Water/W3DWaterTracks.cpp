@@ -64,6 +64,7 @@
 #include "WW3D2/assetmgr.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/ScopedTerrainDecalDepthBias.h"
 
 //number of vertex pages allocated - allows double buffering of vertex updates.
 //while one is being rendered, another is being updated.  Improves HW parallelism.
@@ -304,13 +305,26 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	// TheSuperHackers @tweak The wave movement time step is now decoupled from the render update.
 	m_elapsedMs += TheFramePacer->getLogicTimeStepMilliseconds();
 
+	// TheSuperHackers @feature Share the original wave animation with DX11.
+	if (!vertexBuffer)
+	{
+		static_assert(WATER_STRIP_X == 2 && WATER_STRIP_Y == 2);
+		VertexFormatXYZDUV1 wave[4];
+		const unsigned short strip[] = {2, 0, 3, 1};
+		buildWaveVertices(wave);
+		DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZDUV1, 4);
+		DynamicIBAccessClass indices(BUFFER_TYPE_DYNAMIC_DX8, 4);
+		if (Renderer::Upload_Dynamic_Vertices(vertices, wave, sizeof(wave[0])) &&
+			Renderer::Upload_Dynamic_Indices(indices, strip))
+		{
+			Renderer::Set_Vertex_Buffer(vertices);
+			Renderer::Set_Index_Buffer(indices, 0);
+			Renderer::Draw_Strip(0, 2, 0, 4);
+		}
+		return batchStart;
+	}
+
 	VertexFormatXYZDUV1 *vb;
-	Vector2	waveTailOrigin,waveFrontOrigin;
-	Real	ooWaveDirLen=1.0f/m_waveDir.Length();	//one over length
-	Real	waterHeight;
-	Real	waveAlpha;
-	Real	widthFrac;
-	Real	heightFrac;
 
 	if (batchStart < (WATER_VB_PAGES*WATER_STRIP_X*WATER_STRIP_Y-m_x*m_y))
 	{
@@ -325,6 +339,27 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 			return batchStart;
 		batchStart=0;	//reset start of page to first vertex
 	}
+
+	buildWaveVertices(vb);
+
+	vertexBuffer->Get_DX8_Vertex_Buffer()->Unlock();
+
+	Int idxCount=(m_y-1)*(m_x*2+2) - 2;	//index count
+
+	DX8Wrapper::Set_Index_Buffer(TheWaterTracksRenderSystem->m_indexBuffer,batchStart);
+	DX8Wrapper::Draw_Strip(0,idxCount-2,0,m_x*m_y);	//there are always n-2 primitives for n index strip.
+
+	return batchStart+m_x*m_y;	//return new offset into unused area of vertex buffer
+}
+
+void WaterTracksObj::buildWaveVertices(VertexFormatXYZDUV1 *vb)
+{
+	Vector2 waveTailOrigin, waveFrontOrigin;
+	const Real ooWaveDirLen = 1.0f / m_waveDir.Length();
+	Real waterHeight;
+	Real waveAlpha;
+	Real widthFrac;
+	Real heightFrac;
 
 	//Adjust wave position in a non-linear way so that it slows down as it hits the target.  Using 1/4 sine wave
 	//seems to work okay since it maxes out at 1.0 at our final position.
@@ -481,15 +516,6 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 		vb->u1=1.0f;
 	vb->v1=1.0f;
 	vb++;
-
-	vertexBuffer->Get_DX8_Vertex_Buffer()->Unlock();
-
-	Int idxCount=(m_y-1)*(m_x*2+2) - 2;	//index count
-
-	DX8Wrapper::Set_Index_Buffer(TheWaterTracksRenderSystem->m_indexBuffer,batchStart);
-	DX8Wrapper::Draw_Strip(0,idxCount-2,0,m_x*m_y);	//there are always n-2 primitives for n index strip.
-
-	return batchStart+m_x*m_y;	//return new offset into unused area of vertex buffer
 }
 
 //=============================================================================
@@ -866,7 +892,8 @@ void setFPMode();
 //=============================================================================
 void WaterTracksRenderSystem::flush(RenderInfoClass & rinfo)
 {
-	if (!m_vertexBuffer || !m_indexBuffer)
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (legacy && (!m_vertexBuffer || !m_indexBuffer))
 		return;
 /** @todo: Optimize system by drawing tracks as triangle strips and use dynamic vertex buffer access.
 May also try rendering all tracks with one call to W3D/D3D by grouping them by texture.
@@ -886,6 +913,39 @@ Try improving the fit to vertical surfaces like cliffs.
 
 	if (!m_usedModules || ShaderClass::Is_Backface_Culling_Inverted())
 		return;	//don't render track marks in reflections.
+
+	if (!legacy)
+	{
+		Renderer::Set_World_Identity();
+		Renderer::Set_Material(m_vertexMaterialClass);
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+		Renderer::Set_Texture(1, nullptr);
+		auto shader = m_shaderClass;
+		Matrix4x4 projection;
+		auto *shroud = TheTerrainRenderObject ? TheTerrainRenderObject->getProjectedShroud(projection) : nullptr;
+		if (shroud)
+		{
+			shader.Set_Post_Detail_Color_Func(shroud->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+				ShaderClass::DETAILCOLOR_BLEND : ShaderClass::DETAILCOLOR_SCALE);
+			Renderer::Set_Texture(1, shroud);
+			Renderer::Set_Affine_Texture_Coordinates(1, 0, projection);
+			Renderer::Set_Camera_Space_Texture_Coordinates(1);
+		}
+		Renderer::Set_Shader(shader);
+		const auto channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+		Renderer::Set_Color_Write_Mask(channels & Renderer::ColorWriteRGB);
+		const ScopedTerrainDecalDepthBias bias(8);
+		for (auto *wave = m_usedModules; wave; wave = wave->m_nextSystem)
+		{
+			Renderer::Set_Texture(0, wave->m_stageZeroTexture);
+			wave->render(nullptr, 0);
+		}
+		Renderer::Set_Texture(0, nullptr);
+		Renderer::Set_Texture(1, nullptr);
+		Renderer::Set_Passthrough_Coordinates(1, 0);
+		Renderer::Set_Color_Write_Mask(channels);
+		return;
+	}
 
 	//According to Nvidia there's a D3D bug that happens if you don't start with a
 	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.

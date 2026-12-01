@@ -24,6 +24,8 @@
 
 #pragma once
 
+struct VertexFormatXYZDUV1;
+
 enum waveType CPP_11(: Int);	//forward reference
 
 /// Custom render object that draws animated tracks/waves on the water.
@@ -49,6 +51,7 @@ public:
 	void init( Real width, const Vector2 &start, const Vector2 &end, const Char *texturename);	///<allocate W3D resources and set size
 	Int	update(Int msElapsed);	///< update animation state
 	Int render(DX8VertexBufferClass	*vertexBuffer, Int batchStart);	///<draw this object
+	void buildWaveVertices(VertexFormatXYZDUV1 *vertices);
 
 protected:
 	TextureClass *m_stageZeroTexture;	///<primary texture
