@@ -753,12 +753,12 @@ The isolation changes at c16d2a8da24b811779b5d861ec1c84baa1ab1bbe remove the D3D
 
 ## Residual DX8 dependency register
 
-The current candidate 2d2d67c02 removes the DX8 wrapper from both DX11 W3D precompiled headers. SDK-independent W3D vertex metadata and the native DX11 target are already in the branch. The four executable links still include d3dx8.lib. The separate no-d3dx8.lib links at d2c1fbcc0 identify the remaining Bezier symbol. Game and editor configuration still fetches the legacy SDK. Evidence for the current package is under GFX13e2f-W3DPch in the project backups.
+The current candidate 520b18117 removes legacy includes from common W3D color, bitmap, material and geometry code. The resulting DX11 graph has 26 Generals W3D objects and 27 Zero Hour W3D objects that still see legacy SDK headers. The four executable links still include d3dx8.lib. The separate no-d3dx8.lib links at d2c1fbcc0 identify the remaining Bezier symbol. Game and editor configuration still fetches the legacy SDK. Evidence for the current package is under GFX13e2f-W3DSourceBoundary in the project backups.
 
 | Dependency | Current evidence | Closure |
 | --- | --- | --- |
 | SDK provisioning and transitive target usage | [cmake/dx8.cmake](../cmake/dx8.cmake) separates SDK headers and the legacy support libraries from the D3D8 import library. The four DX11 links omit d3d8.lib. WWMath, WWLib and WWDebug compile without the SDK include path. The [root CMake file](../CMakeLists.txt) still includes the SDK for the W3D headers and the Bezier implementation. | Isolate remaining types and the SIM dependency before making SDK provisioning conditional. Verify all four DX11 outputs in an empty build tree with the SDK absent. |
-| Native W3D resources and factories | At d2c1fbcc0, all four DX11 relinks without d3dx8.lib have zero graphics D3DX dependencies. At b69b977c2, the native DX11 target and the shared FVF implementation compile without the legacy headers. [The common source list](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still includes dx8wrapper.cpp. [Texture](../Core/Libraries/Source/WWVegas/WW3D2/texture.h), [surface](../Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.h), [VB](../Core/Libraries/Source/WWVegas/WW3D2/dx8vertexbuffer.h) and [IB](../Core/Libraries/Source/WWVegas/WW3D2/dx8indexbuffer.h) still expose typed DX8 handles or accessors. | Both DX11 W3D precompiled headers now compile without the DX8 SDK. Migrate the remaining file-local legacy resource, state and draw code. |
+| Native W3D resources and factories | At d2c1fbcc0, all four DX11 relinks without d3dx8.lib have zero graphics D3DX dependencies. At b69b977c2, the native DX11 target and the shared FVF implementation compile without the legacy headers. [The common source list](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still includes dx8wrapper.cpp. [Texture](../Core/Libraries/Source/WWVegas/WW3D2/texture.h), [surface](../Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.h), [VB](../Core/Libraries/Source/WWVegas/WW3D2/dx8vertexbuffer.h) and [IB](../Core/Libraries/Source/WWVegas/WW3D2/dx8indexbuffer.h) still expose typed DX8 handles or accessors. | Both DX11 W3D PCHs compile without the DX8 SDK, and the color/material package removes 20 and 21 additional SDK dependencies for Generals and Zero Hour. Migrate remaining texture, surface and buffer ownership plus legacy state and draw code. |
 | Graphics D3DX matrix calls | At 04c3dc031, all six DX11 object files for water, trees and shader setup have zero undefined D3DXMatrix symbols. The four isolated relinks without d3dx8.lib confirm their absence. D3DX references in TerrainTex.cpp are inside inactive historical blocks. | The owner accepted the focused Contra comparison. Reflected sea still needs a dedicated WaterType 2 comparison. See [the verified slice](#13e2f-isolate-dx8-matrix-callers). |
 | Bezier math in SIM | [BezierSegment](../Core/GameEngine/Source/Common/Bezier/BezierSegment.cpp) and [BezFwdIterator](../Core/GameEngine/Source/Common/Bezier/BezFwdIterator.cpp) still use the legacy path on the GFX branch. The separate SIM commit 9af3b30e680784c5455a993f3d448c4554399e24 provides the tested opt-in SimVec4 path. The earlier scalar replacement differed in 82,506 of 250,000 original cases. | Coordinate the shared SIMD contract and integration with SIM, RNG and NET. Preserve independent review and rollback. Mixed-LAN evidence is below. |
 | Both editors and DX8-only tools | Experimental World Builders have a DX11 framebuffer and GDI labels. Shared source/link dependencies remain. The build files for W3DView and max2w3d still depend on d3d8lib and sit outside the four-output clean-build gate. | Check both experimental editors and their optional target dependencies. Keep DX8 tools in the 13f disposition inventory. |
@@ -853,6 +853,25 @@ The Release artifacts use source tree c0a92ca890601aec540834e3fbab5861f580a043.
 | Owner visual comparison | The owner confirmed both Contra Invasion builds. In-game text and tooltips remained visible in the second match in the same process. |
 
 The GFX13e2f-W3DPch backup contains the builds, SHA-256 manifests, replay and runtime logs, include audit, SDK-free compile probe and Compare-Contra.cmd launcher. DX11 Zero Hour SHA-256 is 0115102B4A97CC595F83D925B2A341E0D3D8DB80AD4A186266436F864F9D293B.
+
+### 13e.2f isolate W3D color, material and geometry code
+
+- a6eda9ca8fd849abceb6e1dcbfed87edd4c77c10 removes unused wrapper includes from matrix, line, streak and particle sources.
+- 5c432c803918e039789d48e46d157992b77680db moves DX8 material-pass binding to the DX8 renderer implementation.
+- 520b1811749b07ff83724bdc445d1c95d5de5f2a extracts the existing ARGB conversion and clamping code into RenderColor.h. It keeps both the modern and legacy MSVC implementations and updates the W3D callers. Both mesh material loaders query legacy N-patch support only in the DX8 build. The DX11 material mapper checks remain active.
+
+The Release artifacts use source tree 593793c964ee71c4600eb240763254526fa7a357. Revert the three commits in reverse order to roll back the package.
+
+| Check | Result |
+| --- | --- |
+| SDK-free source compilation | The actual DX11 dependency graph drops from 46 to 26 Generals W3D objects and from 48 to 27 Zero Hour W3D objects with legacy SDK headers. Both PCHs and all 41 newly isolated compilations pass with the DX8 SDK path and BUILD_WITH_D3D8 removed. |
+| ARGB parity | The reference probe compares packing, unpacking and clamping against the previous wrapper code. All five operations match on 1,000,000 generated and two boundary cases in both optimized and unoptimized MSVC runs. |
+| Win32 Release | Both games and both editors link in DX8 and DX11. The two DX8 CTest suites pass all 294 tests each. |
+| Replay and runtime | Six headless runs reach their reference markers with exit 0 and zero reported CRC mismatches. Contra renders a world frame, Generals starts and both DX11 editors open Tournament Desert. The Generals editor reproduces the existing 0xC0000374 shutdown defect. |
+| Sampled frame parity | All 474,240 pixels below the top 46 rows match the previous DX11 candidate at the sampled Contra replay frame. The excluded region contains the performance and timing overlay. |
+| Owner visual comparison | Pending in Contra Invasion. Compare team colors, textures and alpha in the same scene on DX8 and DX11. Include smoke, flashes and trails during combat. |
+
+The GFX13e2f-W3DSourceBoundary backup contains the builds, SHA-256 manifests, SDK-free compile probe, ARGB parity probe, replay and runtime logs and Compare-Contra.cmd launcher. DX11 Zero Hour SHA-256 is F69AEAF286160D22425347A4EAA4832E2F840C29AA371EBE41547411DCD387CA.
 
 ## GeForce GTX 650 texture stages
 
