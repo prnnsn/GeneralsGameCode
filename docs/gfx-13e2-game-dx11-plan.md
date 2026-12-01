@@ -412,6 +412,24 @@ The experimental Zero Hour game uses a borderless window for `-fullscreen` and a
 
 Launch from the stock Zero Hour test runtime with `-useCwd -fullscreen -quickstart -noshellmap`. To roll back, run the previously accepted windowed MSAA executable or revert the source commit above and rebuild the experimental target.
 
+## Experimental game device-loss handling
+
+Win32 Release candidate `c0aee6d24f83efdd96302393946f421eaef60805` on `graphics/gfx-13e2-game-dx11`. Experimental EXE SHA-256 `CF67EDCBB67F4E793990BC8AE0AFE6B7DE887582B911E3DE840B49D5DA4B3BFD`. The artifact and test logs are in `Backups/GFX13e2-DeviceLoss-20261201-093359Z`.
+
+The DX11 renderer latches the first device-loss failure and logs the failed operation, its HRESULT and the driver removal reason. Zero Hour exits the game loop, cancels remaining rendered replay playback and releases game and GPU resources before showing the restart dialog. The process returns code 1. This is orderly termination. Device recreation within the same process, automatic backend switching and recovery of an active match are outside this implementation. The experiment adds no game data or preference formats. [D3D11 removal reason](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-getdeviceremovedreason)
+
+| Check | Result |
+| --- | --- |
+| Synthetic reset in fullscreen stock replay 3 | PASS. DX11 logged a successful presentation with textured world and UI, then received the synthetic `DXGI_ERROR_DEVICE_RESET` from the present path. The error dialog showed `0x887A0007` once. Closing it ended the process with code 1 and created no crash dump for its PID. The hardware device stayed active during the test. |
+| Fresh ordinary game launch | PASS. The same candidate presented the stock shell and closed with code 0 when launched without fault injection. |
+| Hardware and WARP startup diagnostics | PASS. The existing target, MSAA, readback and resize rollback checks passed. The separate injected startup failure returned code 1 and both subsequent fresh runs passed. |
+| Standard DX8 | PASS. Both games and both World Builders build. Both CTest suites pass, 588 GoogleTest cases total. The installed Contra EXE hash matches the preceding package. |
+| D3D11 Debug Layer and live objects | BLOCKED. The experimental game accepts `RTS_DX11_DEBUG_LAYER=1` and logs the layer status. If enabled, shutdown requests a detailed live-object report in the debugger after releasing the context and device-owned resources. The local runtime reports the SDK layer unavailable. The same requested run presents and shuts down without the layer. |
+| Genuine device removal or driver reset | NOT TESTED. The synthetic reset exercises the game boundary and orderly shutdown. It does not exercise hardware invalidation or resource release on a physically removed device. |
+| Owner test | Pending. Run two short stock skirmishes in the same process, then exit normally. In a separate launch set `RTS_DX11_TEST_DEVICE_REMOVAL=world`, start a stock skirmish and confirm that the first world presentation is followed by the restart dialog and exit code 1. Unset the variable before launching again. |
+
+For a shell-only synthetic reset, set `RTS_DX11_TEST_DEVICE_REMOVAL=1`. The `world` value waits for a successful present with textured world and UI. Both values simulate a failing HRESULT in the experimental executable and can be used without changing system graphics settings. For rollback, run the accepted fullscreen executable or revert the source commit above and rebuild the experimental target. [D3D11 live-object report](https://learn.microsoft.com/en-us/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11debug-reportlivedeviceobjects)
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
