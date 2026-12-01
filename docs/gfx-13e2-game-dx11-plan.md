@@ -361,6 +361,18 @@ The opt-in build uses `-DRTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL=ON -DRTS_BUILD_ZER
 
 The DX11 candidate covers windowed single-sample rendering. The first-match path lacks full support for the DX8 shadow and occlusion passes, fog of war, water and shoreline, tracks, terrain decals, roads, bridges, trees, heat distortion, terrain noise and three-way terrain blends, and per-polygon transparency sorting. UI text and visual parity, fullscreen, production resource lifecycle, performance, mod and LAN testing remain 13e.3 gates. Logs and captured frames are under project backup `Backups/GFX13e2-WorldDraw-20261201-071951Z`. The tested mod EXE retains its previous SHA-256 `A36C81BA2233A5BD77DCFFDC3D686CE9A966898CD22235A88C2B0F7C9B2109AD`. For source rollback, revert the four source commits above in reverse order. To run the local DX8 reference, use the normal `generalszh.exe` with the same stock game data directory.
 
+## Text and terrain shroud follow-up
+
+The owner confirmed the first DX11 gameplay check and reported missing text and fog of war. The follow-up candidate `ffa8dc11364f276b9ab34a3f6119dd61eed4dee1` is Win32 Release with EXE SHA-256 `FD1DF9EAE94A50E611C5E638D0638FCEA61F2F96D20D2A15F43296AB52FC90AE`.
+
+- `2dfb9d1b492b1c58a31b91d9f421f8c143228aaf` publishes W3D screen dimensions after successful DX11 device selection and resize. The font texture already contained valid glyph alpha. The missing initial dimensions made the sentence geometry non-finite. Cyrillic menu labels, replay HUD and the skirmish results were visible after the fix.
+- `84d3c51009fa39ec7675444308f078910384bfd2` projects the existing shroud texture onto the terrain using the same cell dimensions, offsets and border texels as DX8. The terrain-only pass preserves the depth buffer and restores ordinary texture coordinates. Unit visibility rules, renderer-independent shroud data and game file formats are unchanged. Terrain shroud was visible on “Альпийский штурм (2)” around the revealed player base, including after camera zoom. Re-exploration and shading on props near the boundary remain visual acceptance cases.
+- `ffa8dc11364f276b9ab34a3f6119dd61eed4dee1` routes `Line3DClass` through the active renderer. The prior skirmish crashed in `DX8Wrapper::Set_Vertex_Buffer` during combat. The new candidate reached the stock skirmish results screen against a standard AI after more than ten minutes of game time and closed normally. The DX11 log contains successful presentations plus the expected unsupported MSAA notice.
+
+Both games and both World Builders built in the default configuration, and both CTest suites passed all 588 GoogleTest cases. The new DX11 EXE and logs are in `Backups/GFX13e2-WorldDraw-20261201-071951Z/font-shroud-candidate`. The previous DX11 EXE remains in the adjacent `candidate-shell` directory and the installed Contra DX8 EXE retains its previous hash. For source rollback revert these three commits in reverse order.
+
+The current DX11 game uses single-sample color and depth. MSAA requires supported sample-count selection for both formats, multisampled scene targets, a resolve into the single-sample back buffer, and checks for resize and screenshots. Test it as a separate step after the text and terrain shroud candidate is accepted.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
