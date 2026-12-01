@@ -70,7 +70,7 @@ texture of the desired height and mip level. */
 //=============================================================================
 TerrainTextureClass::TerrainTextureClass(int height) :
 	TextureClass(TEXTURE_WIDTH, height,
-		WW3D_FORMAT_A1R5G5B5, Renderer::Supports_Legacy_Shader_Programs() ? MIP_LEVELS_3 : MIP_LEVELS_1 )
+		WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_3 )
 {
 }
 
@@ -96,6 +96,29 @@ TerrainTextureClass::TerrainTextureClass(int height, int width) :
 //=============================================================================
 int TerrainTextureClass::update(WorldHeightMap *htMap)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		const unsigned width = Get_Width();
+		const unsigned height = Get_Height();
+		if (width < TEXTURE_WIDTH || !height)
+			return 0;
+
+		auto atlas = Renderer::Create_Load_Texture_2D(width, height, WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_3);
+		unsigned char *pixels[MIP_LEVELS_3] = {};
+		unsigned pitch[MIP_LEVELS_3] = {};
+		const unsigned levels = Renderer::Map_Texture_2D_Mips(atlas, pixels, pitch, MIP_LEVELS_3);
+		bool published = false;
+		if (levels == MIP_LEVELS_3)
+		{
+			for (unsigned level = 0; level < levels; ++level)
+				writeAtlas(*htMap, pixels[level], pitch[level], level);
+			if (Renderer::Unmap_Texture_2D_Mips(atlas, pixels, pitch, levels))
+				published = Renderer::Apply_Load_Texture_2D(*this, atlas, true);
+		}
+		Renderer::Release_Texture_2D(atlas);
+		return published ? height : 0;
+	}
+
 	Renderer::TextureMipWrite write;
 	if (!write.Try_Begin(*this, 0))
 		return 0;
@@ -104,90 +127,8 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 	if (size.width < TEXTURE_WIDTH)
 		return 0;
 
-	Int tilePixelExtent = TILE_PIXEL_EXTENT;
-	Int tilesPerRow = size.width/(2*TILE_PIXEL_EXTENT+TILE_OFFSET);
-	tilesPerRow *= 2;
-//	Int numRows = size.height/(tilePixelExtent+TILE_OFFSET);
-#ifdef RTS_DEBUG
-	//DEBUG_ASSERTCRASH(tilesPerRow*numRows >= htMap->m_numBitmapTiles, ("Too many tiles."));
-	DEBUG_ASSERTCRASH((Int)size.width >= tilePixelExtent*tilesPerRow, ("Bitmap too small."));
-#endif
-	if (mapped.format == WW3D_FORMAT_A1R5G5B5) {
-#if 0
-		UnsignedInt cellX, cellY;
-		for (cellX = 0; cellX < size.width; cellX++) {
-			for (cellY = 0; cellY < size.height; cellY++) {
-				UnsignedByte *pBGR = mapped.data+(cellY*size.width+cellX)*2;
-				*((Short*)pBGR) = (((255-2*cellY)>>3)<<10) + ((4*cellX)>>4);
-			}
-		}
-#endif
-		Int tileNdx;
-		Int pixelBytes = 2;
-		for (tileNdx=0; tileNdx < htMap->m_numBitmapTiles; tileNdx++) {
-			TileData *pTile = htMap->getSourceTile(tileNdx);
-			if (!pTile) continue;
-			ICoord2D position = pTile->m_tileLocationInTexture;
-			if (position.x<=0) continue; // all real tile offsets start at 2.  jba.
-
-			Int i,j;
-			for (j=0; j<tilePixelExtent; j++) {
-				UnsignedByte *pBGR = pTile->getRGBDataForWidth(tilePixelExtent);
-				pBGR += (tilePixelExtent-1-j)*TILE_BYTES_PER_PIXEL*tilePixelExtent; // invert to match.
-				Int row = position.y+j;
-				UnsignedByte *pBGRX = mapped.data +
-							row * mapped.pitch;
-
-				Int column = position.x;
-				pBGRX += column*pixelBytes;
-				for (i=0; i<tilePixelExtent; i++) {
-					*((Short*)pBGRX) = 0x8000 + ((pBGR[2]>>3)<<10) + ((pBGR[1]>>3)<<5) + (pBGR[0]>>3);
-					pBGRX +=pixelBytes;
-					pBGR +=TILE_BYTES_PER_PIXEL;
-				}
-			}
-		}
-		// Now draw the 4 pixel border around each tile class.
-		Int texClass;
-		for (texClass=0; texClass<htMap->m_numTextureClasses; texClass++) {
-			Int width = htMap->m_textureClasses[texClass].width;
-			ICoord2D origin = htMap->m_textureClasses[texClass].positionInTexture;
-			if (origin.x<=0) continue;
-			width *= TILE_PIXEL_EXTENT;
-			// Duplicate 4 columns of pixels before and after.
-			Int j;
-			for (j=0; j<width; j++) {
-				Int row = origin.y+j;
-				UnsignedByte *pBGRX = mapped.data +
-							row * mapped.pitch;
-
-				Int column = origin.x;
-				pBGRX += column*pixelBytes;
-				// copy before
-				memcpy(pBGRX-(4)*pixelBytes, pBGRX+(width-4)*pixelBytes, 4*pixelBytes);
-				// copy after
-				memcpy(pBGRX+(width*pixelBytes), pBGRX, 4*pixelBytes);
-			}
-
-			// Duplicate 4 rows of pixels before and after.
-			for (j=0; j<4; j++) {
-				// copy before.
-				Int row = origin.y-j-1;
-				UnsignedByte *pBGRX = mapped.data +
-							row * mapped.pitch;
-				UnsignedByte *target = pBGRX+(origin.x-4)*pixelBytes;
-				memcpy(target, target+width * mapped.pitch, (width+8)*pixelBytes);
-				// copy after.
-				row = origin.y+j;
-				pBGRX = mapped.data +
-							row * mapped.pitch;
-				target = pBGRX+(origin.x-4)*pixelBytes;
-				memcpy(target+width * mapped.pitch, target, (width+8)*pixelBytes);
-			}
-
-		}
-
-	}
+	if (mapped.format == WW3D_FORMAT_A1R5G5B5)
+		writeAtlas(*htMap, mapped.data, mapped.pitch, 0);
 	const unsigned height = size.height;
 	if (!write.Finish())
 		return 0;
@@ -198,6 +139,62 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 			legacy->SetLOD(WW3D::Get_Texture_Reduction());
 	}
 	return height;
+}
+
+void TerrainTextureClass::writeAtlas(WorldHeightMap &htMap, unsigned char *pixels, unsigned pitch, unsigned level)
+{
+	const Int tileExtent = TILE_PIXEL_EXTENT >> level;
+	const Int border = (TILE_OFFSET / 2) >> level;
+	const Int pixelBytes = sizeof(UnsignedShort);
+
+	for (Int tileIndex = 0; tileIndex < htMap.m_numBitmapTiles; ++tileIndex)
+	{
+		auto *tile = htMap.getSourceTile(tileIndex);
+		if (!tile || tile->m_tileLocationInTexture.x <= 0)
+			continue;
+
+		const Int x = tile->m_tileLocationInTexture.x >> level;
+		const Int y = tile->m_tileLocationInTexture.y >> level;
+		const auto *source = tile->getRGBDataForWidth(tileExtent);
+		for (Int row = 0; row < tileExtent; ++row)
+		{
+			const auto *rgb = source + (tileExtent - 1 - row) * tileExtent * TILE_BYTES_PER_PIXEL;
+			auto *dest = reinterpret_cast<UnsignedShort *>(pixels + (y + row) * pitch + x * pixelBytes);
+			for (Int column = 0; column < tileExtent; ++column, rgb += TILE_BYTES_PER_PIXEL)
+				dest[column] = 0x8000 | ((rgb[2] >> 3) << 10) | ((rgb[1] >> 3) << 5) | (rgb[0] >> 3);
+		}
+	}
+
+	// TheSuperHackers @bugfix Each atlas mip preserves this class's wrapping
+	// gutter. Four texels at level zero leave one texel at level two.
+	for (Int textureClass = 0; textureClass < htMap.m_numTextureClasses; ++textureClass)
+	{
+		const auto &entry = htMap.m_textureClasses[textureClass];
+		if (entry.positionInTexture.x <= 0)
+			continue;
+		const Int extent = entry.width * tileExtent;
+		const Int x = entry.positionInTexture.x >> level;
+		const Int y = entry.positionInTexture.y >> level;
+		const Int borderBytes = border * pixelBytes;
+		const Int classBytes = extent * pixelBytes;
+		auto *origin = pixels + y * pitch + x * pixelBytes;
+
+		for (Int row = 0; row < extent; ++row)
+		{
+			auto *dest = origin + row * pitch;
+			memcpy(dest - borderBytes, dest + classBytes - borderBytes, borderBytes);
+			memcpy(dest + classBytes, dest, borderBytes);
+		}
+
+		auto *top = origin - borderBytes;
+		auto *bottom = top + extent * pitch;
+		for (Int row = 0; row < border; ++row)
+		{
+			auto *before = top - (row + 1) * pitch;
+			memcpy(before, before + extent * pitch, classBytes + 2 * borderBytes);
+			memcpy(bottom + row * pitch, top + row * pitch, classBytes + 2 * borderBytes);
+		}
+	}
 }
 
 #if 0 // old version.

@@ -1922,7 +1922,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point;
 		Renderer::Set_Texture_Min_Filter(0, filter);
 		Renderer::Set_Texture_Mag_Filter(0, filter);
-		Renderer::Set_Texture_Mip_Filter(0, Renderer::TextureFilter::None);
+		Renderer::Set_Texture_Mip_Filter(0, TheGlobalData->m_trilinearTerrainTex ?
+			Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
 		Renderer::Set_Index_Buffer(m_indexBuffer, 0);
 		const auto oldMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
 		Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
