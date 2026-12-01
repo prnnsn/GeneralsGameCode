@@ -4,12 +4,15 @@
 #include "WW3D2/Backend/DX11Texture2D.h"
 #include "WW3D2/Backend/DX11TextureFormat.h"
 #include "WW3D2/Backend/DX11TextureLoadDevice.h"
+#include "WW3D2/Backend/DX11W3DSurface.h"
 #include "WW3D2/Backend/DX11W3DTexture.h"
 #include "WW3D2/RenderReadback.h"
 #include "WW3D2/ddsfile.h"
 #include "WW3D2/missingtexture.h"
 #include "WW3D2/render2d.h"
 #include "WW3D2/texture.h"
+#include "WWLib/ref_ptr.h"
+#include "WWMath/vector2i.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -304,6 +307,78 @@ static HRESULT CheckStockDDS(const DX11Backend::Device &device, const char *path
     return S_OK;
 }
 
+static HRESULT VerifyW3DTargets(DX11Backend::Device &device)
+{
+    auto &gpu = *device.NativeDevice();
+    constexpr auto format = WW3D_FORMAT_A8R8G8B8;
+    constexpr unsigned width = 17, height = 11;
+    ComPtr<ID3D11Texture2D> target, wrongDepth;
+    HRESULT result = DX11Targets::CreateColor(gpu, {width, height, format, 1}, target);
+    if (SUCCEEDED(result))
+        result = DX11Targets::CreateDepth(gpu, {width, height + 1, WW3D_ZFORMAT_D24S8, 1}, wrongDepth);
+    if (FAILED(result))
+        return result;
+
+    ComPtr<ID3D11ShaderResourceView> sampled;
+    result = gpu.CreateShaderResourceView(target.Get(), nullptr, sampled.GetAddressOf());
+    if (FAILED(result))
+        return result;
+    auto *srv = sampled.Get();
+    device.ImmediateContext()->PSSetShaderResources(0, 1, &srv);
+    if (device.SetTarget(*target.Get(), wrongDepth.Get()) != E_INVALIDARG ||
+        device.ActiveTargets().color.Get() != device.BackBuffer())
+        return E_FAIL;
+    result = device.SetTarget(*target.Get());
+    if (FAILED(result))
+        return result;
+    ComPtr<ID3D11ShaderResourceView> bound;
+    device.ImmediateContext()->PSGetShaderResources(0, 1, bound.GetAddressOf());
+    if (bound || device.ActiveTargets().color.Get() != target.Get() ||
+        device.ActiveTargets().viewport.Width != width || device.ActiveTargets().viewport.Height != height)
+        return E_FAIL;
+
+    const float color[] = {1, 0, 0, 1};
+    result = device.Clear(color, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
+    if (SUCCEEDED(result))
+        result = device.RestoreDefaultTarget();
+    if (FAILED(result))
+        return result;
+
+    auto surface = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(DX11Textures::MakeW3DMipSurface(device, *target.Get(), 0, format));
+    if (!surface.Peek() || DX11Textures::MakeW3DMipSurface(device, *target.Get(), 1, format))
+        return E_FAIL;
+
+    const Vector2i start(1, 1), end(2, 2);
+    int pitch;
+    auto *pixel = static_cast<unsigned char *>(surface->Lock(&pitch, start, end));
+    constexpr unsigned char red[] = {0, 0, 255, 255}, blue[] = {255, 0, 0, 255};
+    if (!pixel || pitch != sizeof(red) || std::memcmp(pixel, red, sizeof(red)) != 0)
+        return E_FAIL;
+    std::memcpy(pixel, blue, sizeof(blue));
+    if (!surface->Try_Unlock())
+        return E_FAIL;
+
+    const auto *pixels = static_cast<const unsigned char *>(surface->Lock_Read_Only(&pitch));
+    if (!pixels || std::memcmp(pixels, red, sizeof(red)) != 0 ||
+        std::memcmp(pixels + pitch + sizeof(red), blue, sizeof(blue)) != 0 || !surface->Try_Unlock())
+        return E_FAIL;
+
+    ComPtr<ID3D11Texture2D> blank;
+    result = DX11Textures::CreateBlankTexture2D(gpu, {4, 4, 3, format}, blank);
+    if (FAILED(result))
+        return result;
+    surface = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(DX11Textures::MakeW3DMipSurface(device, *blank.Get(), 2, format));
+    if (!surface.Peek())
+        return E_FAIL;
+    pixels = static_cast<const unsigned char *>(surface->Lock_Read_Only(&pitch));
+    constexpr unsigned char zero[] = {0, 0, 0, 0};
+    if (!pixels || pitch != sizeof(zero) || std::memcmp(pixels, zero, sizeof(zero)) != 0 || !surface->Try_Unlock())
+        return E_FAIL;
+
+    std::puts("DX11 offscreen targets, rejected depth, surface region write and procedural mips passed");
+    return S_OK;
+}
+
 int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *legacyDDS)
 {
     RECT client = {};
@@ -328,6 +403,10 @@ int RunDX11StartupCheck(HWND window, bool warp, bool injectFailure, const char *
     result = device.Clear(clearColor, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
     if (FAILED(result))
         return StartupFailure("clear targets", result);
+
+    result = VerifyW3DTargets(device);
+    if (FAILED(result))
+        return StartupFailure("verify DX11 targets and W3D surface writes", result);
 
     result = CheckW3DTexture(device);
     if (FAILED(result))
