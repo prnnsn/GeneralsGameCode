@@ -45,6 +45,15 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         if (semantic == Semantic::TexCoord)
             ++uvCount;
     }
+    const auto needsNormal = [](const DX11FixedFunction::TextureCoordinateTransform &mapping)
+    {
+        return mapping.mode != DX11FixedFunction::UVTransformMode::Disabled &&
+            (mapping.source == DX11FixedFunction::UVSource::ViewNormal ||
+             mapping.source == DX11FixedFunction::UVSource::ViewReflection);
+    };
+    const auto &coordinates = world.constants.coordinates;
+    const bool usesNormals = world.lighting || needsNormal(coordinates.primary) || needsNormal(coordinates.detail);
+
     WorldLayout kind;
     if (transformed && diffuse && world.layout.count == 2)
         kind = WorldLayout::ScreenColor;
@@ -52,7 +61,7 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         kind = WorldLayout::Position;
     else if (diffuse && normal && uvCount == 1 && world.treeVertices)
         kind = WorldLayout::Tree;
-    else if (diffuse && normal && uvCount == 2 && world.lighting)
+    else if (diffuse && normal && uvCount == 2 && usesNormals)
         kind = WorldLayout::LitColorUV2;
     else if (!diffuse && normal && uvCount == 1)
         kind = WorldLayout::LitUV;
@@ -97,6 +106,7 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
         stages.shroud = DX11FixedFunction::MeshShroudMode::Disabled;
     stages.alphaTest = world.alphaEnabled ? world.alphaCompare : DX11FixedFunction::AlphaTest::Disabled;
     auto constants = world.constants;
+    constants.lights.lightingEnabled = world.lighting;
     if (kind == WorldLayout::ScreenColor)
     {
         UINT count = 1;

@@ -118,7 +118,7 @@ struct alignas(16) LightingConstants
     std::uint32_t normalizeNormals;
     std::uint32_t useVertexDiffuse;
     std::uint32_t localViewer = 1;
-    std::uint32_t padding = 0;
+    std::uint32_t lightingEnabled = 1;
 };
 static_assert(sizeof(LightingConstants) == 256);
 
@@ -313,6 +313,7 @@ cbuffer Lighting : register(b3)
     uint normalizeNormals;
     uint useVertexDiffuse;
     uint localViewer;
+    uint lightingEnabled;
 };
 VertexOutput TransformLitVertex(float3 position, float4 diffuse, float2 uv, float2 detailUV, float3 normal,
                                 bool hasVertexDiffuse)
@@ -321,6 +322,7 @@ VertexOutput TransformLitVertex(float3 position, float4 diffuse, float2 uv, floa
     const float lengthSquared = dot(normalVS, normalVS);
     if (normalizeNormals && lengthSquared > 0.0) normalVS *= rsqrt(lengthSquared);
     VertexOutput result = TransformVertex(position, diffuse, uv, detailUV, normalVS, localViewer != 0);
+    if (!lightingEnabled) return result;
 
     float3 lightDiffuse = 0.0;
     [unroll] for (uint i = 0; i < 4; ++i)
