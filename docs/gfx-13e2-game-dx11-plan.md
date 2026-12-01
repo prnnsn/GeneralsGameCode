@@ -315,6 +315,30 @@ For manual acceptance, load the same Contra skirmish with `TextureFilter = Bilin
 
 The owner accepted the installed Contra DX8 build after running Nova Beach with bilinear filtering and 8× anisotropic filtering. Neither run showed flickering or missing textures. The original options were restored to `TextureFilter = Bilinear` and `AnisotropyLevel = 2`.
 
+## Grouped 13e.2 candidate
+
+The candidate continues from `13a11dee1584a01387c10de74ad9fbe79c383ed0` on `graphics/gfx-13e2-game-dx11`. Fork main was `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` at synchronization. The grouped development decision is recorded on [issue #125](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7292653133).
+
+| Package | Implemented and checked | Remaining dependencies |
+| --- | --- | --- |
+| A. Resources and device | `c510dc7d9072f0bff404b12d32b8bab01a8676e9` attaches DX11 color and matching D24S8 depth transactionally. `077d92c3bcd4f33161da10a829d829726c87fc36` connects sampled render targets, procedural 2D textures, back-buffer and uncompressed mip surfaces, and partial writes. `62277cd1c13de109dd57a6c8c35885be9db5e336` exercises these paths. | Legacy file-backed and dimension-created `SurfaceClass` constructors, differing-format or scaled copies, and explicit W3D `ZTextureClass` remain native DX8 routes. The experimental DX11 targets use 32-bit color with one sample. The W3D texture loader and material preset lifetimes still need integration with normal DX11 startup. |
+| B. World geometry and states | `90146b84b02efe1713efc04ef8b33a6f21074163` binds depth, stencil, blend, write masks and rasterizer through the device state cache. `1df44660e3a0e524315c38540d7c52001e775371` connects the existing W3D rewritable-buffer entry points to DX11 and retains untouched ranges. | Dynamic and mesh VB/IB ownership, layout selection and indexed submission. Apply world/view/projection, material, light, fog, alpha and texture-stage configuration to the existing DX11 shaders. Route texture and draw commands through the selected backend, including the terrain and shadow call sites. |
+| C. First game frame | The exclusive archive probe now reports 51 unresolved `Renderer` symbols, down from 93. The link still fails. | Finish the renderer link and audit direct DX8 references reached from `WinMain`, `GameMain`, W3D and map initialization. Enable a separately named Zero Hour DX11 build only after it links. Check that normal game startup loads and presents a textured scene and interface through W3D. |
+
+The A sources built both games and both World Builders in Win32 Release. CTest passed 588 cases and all three strict replay runs completed without CRC mismatches. The DX11 startup diagnostic passed on hardware and WARP, with rejection of a mismatched depth resource, output/read alias handling, restoration of the back buffer, an in-place surface region write and a zero-initialized lower mip. The lifecycle and resource standalones also passed on both drivers. Evidence is in `Backups/GFX13e2-PackageA-20261201-064930Z` under the project root.
+
+For B, the exclusive archive and matching standalones were built at both checkpoints. Both drivers passed native state inspection, resource checks and byte-for-byte readback of rewritten vertex and index ranges. The checks include rejection of deferred-context writes and preservation of the previously submitted contents. The combined manual DX8 check, the complete B runtime and the first game frame remain untested. Evidence and decorated link symbols are in `Backups/GFX13e2-PackageB-Pipeline-20261201-065641Z` and `Backups/GFX13e2-PackageB-Buffers-20261201-070128Z`. The previous accepted Contra EXE is the installed build.
+
+### Combined validation matrix
+
+| Checkpoint | Automated or local verification | Manual acceptance |
+| --- | --- | --- |
+| A resources | Hardware and WARP target allocation, attachment, invalid depth and rollback, mip mapping and copy, device restart. Preserve existing replay and format checks. | Cover shared DX8 water, projected shadows, radar and texture reload in the combined run. |
+| B world draw | Actual indexed drawing from immutable, rewritable and streaming W3D buffers. Compare pixels for transforms, UV, material/fog, texture filtering, alpha, depth/stencil and render-target switches. Run on hardware and WARP. | Cover terrain, shoreline, shadows, static and animated geometry, particles, the interface and both zoom thresholds in the combined run. |
+| C first frame | Exclusive game link and separate DX11 executable. Record backend and HRESULT, reach `GameMain`, load a Zero Hour skirmish and present its first frame with map and interface. Check restart and renderer creation failure. | Run the combined comparison against DX8 with matching settings and assets. Apply the 13e.3 acceptance gates below before preparing an integration into main. |
+
+Source rollback proceeds from C to B to A. Within this candidate, revert the B buffers commit, B state commit, A diagnostic, A W3D resources and A device attachments in that order. Maintain the accepted DX8 reference for gameplay comparisons. Device API details are documented in [D3D11 output merger binding](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-omsetrendertargets).
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
