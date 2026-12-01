@@ -268,8 +268,8 @@ target_sources(corei_ww3d2_dx8 INTERFACE Backend/DX8Backend.cpp)
 target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
 
 if(WIN32 AND NOT IS_VS6_BUILD)
-    add_library(corei_ww3d2_dx11_runtime INTERFACE)
-    target_sources(corei_ww3d2_dx11_runtime INTERFACE
+    add_library(core_ww3d2_dx11_native STATIC EXCLUDE_FROM_ALL)
+    target_sources(core_ww3d2_dx11_native PRIVATE
         Backend/DX11Backend.cpp
         Backend/DX11FixedFunctionProgram.cpp
         Backend/DX11FixedFunctionStates.cpp
@@ -277,20 +277,27 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11ImmutableBuffer.cpp
         Backend/DX11IndexedDraw.cpp
         Backend/DX11InputLayout.cpp
-        Backend/DX11Render2D.cpp
         Backend/DX11RenderTargets.cpp
         Backend/DX11RewritableBuffer.cpp
         Backend/DX11StreamingBuffer.cpp
         Backend/DX11SurfaceReadback.cpp
         Backend/DX11SwapChain.cpp
         Backend/DX11Texture2D.cpp
-        Backend/DX11TextureLoadDevice.cpp
         Backend/DX11TextureSubresources.cpp
-        Backend/DX11W3DTexture.cpp
-        Backend/DX11W3DSurface.cpp
         Backend/DX11WorldDraw.cpp
     )
-    target_link_libraries(corei_ww3d2_dx11_runtime INTERFACE d3d11 d3dcompiler dxgi)
+    target_include_directories(core_ww3d2_dx11_native PRIVATE ..)
+    target_compile_definitions(core_ww3d2_dx11_native PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(core_ww3d2_dx11_native PRIVATE core_config d3d11 d3dcompiler dxgi)
+
+    add_library(corei_ww3d2_dx11_runtime INTERFACE)
+    target_sources(corei_ww3d2_dx11_runtime INTERFACE
+        Backend/DX11Render2D.cpp
+        Backend/DX11TextureLoadDevice.cpp
+        Backend/DX11W3DTexture.cpp
+        Backend/DX11W3DSurface.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx11_runtime INTERFACE core_ww3d2_dx11_native)
 
     # Select this together with the common W3D library when the DX11-only link closes.
     add_library(corei_ww3d2_dx11 INTERFACE)
