@@ -4,7 +4,7 @@ Owner decision: 2026-11-27. Follow [AGENTS.md](../AGENTS.md) and the existing co
 This is a planning snapshot, not a claim that untested features work. Refresh main, PRs and profiles before choosing work.
 Baseline main for original snapshot: `f01d1eb38654cdcef3eefbf750f7f1d7ed911d80`; delivery audit: `669bdff725182da2b279bc8f7787a55ddab2f837`.
 C/R = relative engineering complexity / regression risk (1–5), not measurements.
-Current integration baseline: `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` (#148, 2026-11-30). Active next stage: 13e.2; game backend remains DX8. #124/#125 are the live acceptance registers.
+Current integration baseline: `d28c36b2bec4c86b8e8b8c08fc18cf40e03dd0ab` (#148, 2026-11-30). Active stage: 13e.2f/g; main remains DX8 default. The separate experimental Zero Hour DX11 game is playable in the working branch. #124/#125 are the live acceptance registers.
 
 Owner priority revision 2026-11-30, coordinated by MAIN #146: #124 → #125 (validated full DX11 transition, including 13e.3) → #128 (complete SIM/render separation and measured performance/stability acceptance) → #127 (optional visual upgrades). The previously approved early backend-independent same-thread presentation lane remains permitted without displacing GFX13. GFX13f remains a separate owner/MAIN decision. No optional visual effect may start solely because DX11 is available.
 
@@ -106,11 +106,11 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 | 13d.2 | DX11 depth/stencil, rasterizer, blend and sampler states; cache by full descriptors, preserve legacy pass order | 4/4 |
 | 13e.1 | Bring up terrain, meshes, particles, decals, shadows, water, UI, fonts/minimap and editor features incrementally | 5/5 |
 | 13e.2 | Explicit backend selection/build integration, fallback or clear startup error, resize/fullscreen, device removal, legacy asset tests | 4/4 |
-| 13e.3 | Compatibility and performance gate: both game/editor variants, replay/save/network CRC and RNG, matching screenshots, frame-time/CPU/GPU captures, and stable extended zoom | 4/4 |
+| 13e.3a–c | Matched profiling, measured migration-regression fixes, and final compatibility/performance acceptance | 4/4 |
 
 #148 integrated the implemented 13c.1, 13c.2a–k + sRGB, 13d shader/state slices, and first 13e.1 consumer package. A standalone device test is not a playable backend. Keep all residual resource, shader/state and game/editor acceptance gates open. Avoid promising DX11 FPS improvements or feature parity before 13e.3. Do not ship a partially migrated backend as the default. DX11 work may use Reforged as a reference, but its D3D9-era semantics and resource paths need explicit adaptation to our DX8 baseline. Check source/license and attribute any borrowed code.
 
-### 13e.2 — next implementation checkpoint (working decomposition, #125)
+### 13e.2 — implementation status and final packets (#125)
 
 | ID | Scope |
 | --- | --- |
@@ -118,11 +118,25 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 | 13e.2b | Backend selection and neutral resource ownership, explicit experimental opt-in |
 | 13e.2c | Game device/context/swap-chain init, clear/present, shutdown and explicit startup error or agreed fallback |
 | 13e.2d | Integrate buffer/texture/surface/target operations with game resource lifetime |
-| 13e.2e | First experimental native DX11 game frame, simple geometry/textures |
+| 13e.2e | First experimental native DX11 game frame — functional milestone reached |
 | 13e.2f | Remaining game/editor render passes and shader/state parity; excluded mesh decals only after validation |
 | 13e.2g | Window/fullscreen/resize/minimize, reset, real device removal/recovery, debug layer/live objects |
 
-All remain open. Preserve DX8 reference; no mixed native handles, default backend switch or full DX8 removal by implication. Group compatible slices by dependencies and test scope rather than creating duplicate Issues. Full 13e.3 acceptance is unchanged.
+**Checkpoint 2026-12-02.** Published working branch `graphics/gfx-13e2-game-dx11` at [337e71222574](https://github.com/prnnsn/GeneralsGameCode/commit/337e7122257458f6e5a0a387e8ce02aee3be825d), 132 commits/153 files, 0 behind main #148. A–C first actual GameMain/W3D frame and stock ZH gameplay reported PASS; 588 CTest and three strict DX8 replays at last code checkpoint, not final DX11 acceptance. Terrain, HUD/fonts/minimap, basic models, shroud, flat/river water, terrain marks/roads/bridges/vegetation, ground and projected terrain shadows implemented in tested scope; MSAA/borderless and synthetic device-loss shutdown reported. Residual passes and lifetime remain open. [Detailed current evidence](https://github.com/prnnsn/GeneralsGameCode/blob/337e7122257458f6e5a0a387e8ce02aee3be825d/docs/gfx-13e2-game-dx11-plan.md); [residual DX8 source audit](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7320417581).
+
+Owner decision [finish all existing graphics passes before next integration](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7315862455): D shadows/occlusion/mesh receivers; E water/reflection/shader/postprocess; F sorting/particles/trails/remaining resource and editor consumers. Reuse common resources/state implementation and connect Generals and both World Builders; close required DX8 native calls/SDK link/import dependencies in DX11 targets. Preserve DX8 reference outside DX11 targets. Related lifecycle 13e.2g in parallel. No premature first-frame merge, no mixed native handles, no implicit default switch. Group compatible slices and shared acceptance, preserve logical commits. No duplicate Issues.
+
+SIM/D3DX8: [local opt-in SimVec4 evidence](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7326291756) reports 8,688 matching diagnostic CRC/RNG ticks, 205 mixed LAN checkpoints and four strict LAN replay runs. Both clients DX11; not a DX8/DX11 comparison. SIM owns contract, default and integration; reported local SIM/GFX commits unavailable for independent source review. Generals strict fixture and full SIM SDK closure pending.
+
+### 13e.3 — final acceptance (owner-approved 2026-12-02)
+
+| ID | Scope / gate |
+| --- | --- |
+| 13e.3a | Matched DX8/DX11 profiles: same PC, data, camera, ticks, resolution, LOD, MSAA, frame cap and replay speed; light and battle segments including ~11-minute Whiteout LAN replay, repeated alternating runs. CPU/GPU time, P50/P95/P99, pacing, draw/state/constant updates, Map/Unmap, streamed bytes, allocations and RAM/VRAM. |
+| 13e.3b | Resolve measured material migration-induced overhead/regressions, particularly mesh residency/repeated geometry uploads and temporary allocations if confirmed. Preserve visual/state/animation and deterministic contracts. Correctness and GTX650 buffer allocation failures remain immediate migration work; no speculative broad rewrite or optional new effects. |
+| 13e.3c | Combined final acceptance: both games and both WB, real mod data, visual pass matrix/extended zoom, resource/lifecycle/debug/live objects, strict replay/save/CRC/RNG and mixed-FPS LAN, repeat matched performance measurements. Report PASS/FAIL/BLOCKED/NOT TESTED; no quantified gain yet. |
+
+[Owner-approved performance completion plan](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7326814022). Next integration after all required passes and combined candidate acceptance, separately authorized; 13e.3c before choosing DX11 default and broader #128 work. 13f remains separate. No builds/tests or merge authorized by the roadmap. 
 
 ## Deferred optimization backlog — measured prerequisites and reassessment
 
@@ -238,6 +252,6 @@ Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordi
 
 #148 integrated B–D (device/resources, states/shaders, first game/editor consumer conversions), not the excluded A/#94. See [source review](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7275255144), [local acceptance](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7278010665), and [merge verification](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7281938388). Reported 4/4 clean Win32 Release targets, 294/294 tests per game, functional hardware/WARP standalone probes, 9,957 matching diagnostic replay ticks, 153 common LAN CRC checkpoints, mixed LAN and editor overlays. Older replay failures on both revisions, incomplete visual/replay/live RNG/GPU coverage, existing archive enumeration/WB exit defects, unavailable debug layer and native gameplay DX11 remain explicit limitations. No FPS gain established.
 
-The owner authorized a one-time accelerated merge despite GenCI failure; see #148 and #149. Do not label failed/cancelled/skipped CI jobs PASS. #149 continues independently. DX8 is still active; next focus is 13e.2, not more implementation of the accepted B–D slices. #124/#125 stay open through their respective acceptance gates. Preserve all working branches and existing independent reviews. No builds, CI, packaging, merges or branch deletions without separate owner permission.
+The owner authorized a one-time accelerated merge despite GenCI failure; see #148 and #149. Do not label failed/cancelled/skipped CI jobs PASS. #149 continues independently. DX8 is still the main default; next focus is remaining 13e.2f/g and 13e.3a–c, not reimplementation of accepted foundations. #124/#125 stay open through their respective acceptance gates. Preserve all working branches and existing independent reviews. No builds, CI, packaging, merges or branch deletions without separate owner permission.
 
 Early #128 work is an explicitly permitted parallel lane, not a prerequisite for #124/#125; it becomes the next primary priority after validated DX11. The full removal of DX8 (proposed GFX 13f) is a decision gate after compatible DX11, including dependency audit, both editors, failure/recovery and compatibility tests; do not schedule removal as an approved implementation before owner/MAIN agreement. No builds, compilation, packaging or automatic merges without explicit owner permission. Remote implementation remains candidate code, with independent review and local validation; no upstream automated submissions. Record branch, scope, files, risks, actual tests and next local step before each handoff.
