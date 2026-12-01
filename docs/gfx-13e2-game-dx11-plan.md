@@ -371,6 +371,8 @@ The owner confirmed the first DX11 gameplay check and reported missing text and 
 
 Both games and both World Builders built in the default configuration, and both CTest suites passed all 588 GoogleTest cases. The new DX11 EXE and logs are in `Backups/GFX13e2-WorldDraw-20261201-071951Z/font-shroud-candidate`. The previous DX11 EXE remains in the adjacent `candidate-shell` directory and the installed Contra DX8 EXE retains its previous hash. For source rollback revert these three commits in reverse order.
 
+The owner confirmed that the manual checks passed for the DX11 follow-up candidate `ffa8dc11364f276b9ab34a3f6119dd61eed4dee1`.
+
 The current DX11 game uses single-sample color and depth. MSAA requires supported sample-count selection for both formats, multisampled scene targets, a resolve into the single-sample back buffer, and checks for resize and screenshots. Test it as a separate step after the text and terrain shroud candidate is accepted.
 
 ## GFX 13e.3 acceptance
