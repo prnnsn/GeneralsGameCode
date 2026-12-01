@@ -160,6 +160,84 @@ static bool VerifySamplerBindings()
     return true;
 }
 
+static bool VerifyPipelineBindings()
+{
+    using DX11Backend::LastRendererResult;
+    using Compare = Renderer::Compare;
+    using StencilOp = Renderer::StencilOp;
+    using Factor = Renderer::BlendFactor;
+    using Mode = Renderer::StateWrite;
+
+    Renderer::Set_Depth_Test(true);
+    Renderer::Set_Depth_Write(false);
+    Renderer::Set_Depth_Compare(Compare::GreaterEqual);
+    Renderer::Set_Stencil_Enable(true);
+    Renderer::Set_Stencil_Compare(Compare::NotEqual);
+    Renderer::Set_Stencil_Read_Mask(0x24);
+    Renderer::Set_Stencil_Write_Mask(0x42);
+    Renderer::Set_Stencil_Fail(StencilOp::Zero);
+    Renderer::Set_Stencil_Depth_Fail(StencilOp::IncrementWrap);
+    Renderer::Set_Stencil_Pass(StencilOp::Replace);
+    Renderer::Set_Blend_Enable(true);
+    Renderer::Set_Source_Blend(Factor::SrcAlpha);
+    Renderer::Set_Destination_Blend(Factor::InvSrcAlpha);
+    Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+    Renderer::Set_Cull(Renderer::Cull::Clockwise);
+    Renderer::Set_Fill_Mode(Renderer::FillMode::Wireframe);
+    Renderer::Set_Fill_Mode(Renderer::FillMode::Point);
+    if (LastRendererResult() != E_NOTIMPL || !Renderer::Supports_Color_Write_Mask() ||
+        Renderer::Get_Color_Write_Mask(0) != Renderer::ColorWriteRGB)
+        return false;
+    Renderer::Set_Stencil_Reference(7, Mode::Immediate);
+    if (LastRendererResult() != S_OK)
+        return false;
+
+    auto &context = *DX11Backend::RendererDevice().ImmediateContext();
+    ComPtr<ID3D11DepthStencilState> depth;
+    ComPtr<ID3D11BlendState> blend;
+    ComPtr<ID3D11RasterizerState> raster;
+    UINT reference = 0, sampleMask = 0;
+    FLOAT factors[4] = {};
+    context.OMGetDepthStencilState(depth.GetAddressOf(), &reference);
+    context.OMGetBlendState(blend.GetAddressOf(), factors, &sampleMask);
+    context.RSGetState(raster.GetAddressOf());
+    if (!depth || !blend || !raster || reference != 7)
+        return false;
+
+    D3D11_DEPTH_STENCIL_DESC depthDesc = {};
+    D3D11_BLEND_DESC blendDesc = {};
+    D3D11_RASTERIZER_DESC rasterDesc = {};
+    depth->GetDesc(&depthDesc);
+    blend->GetDesc(&blendDesc);
+    raster->GetDesc(&rasterDesc);
+    const auto &face = depthDesc.FrontFace;
+    const auto &target = blendDesc.RenderTarget[0];
+    const bool match = depthDesc.DepthEnable && depthDesc.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ZERO &&
+        depthDesc.DepthFunc == D3D11_COMPARISON_GREATER_EQUAL && depthDesc.StencilEnable &&
+        depthDesc.StencilReadMask == 0x24 && depthDesc.StencilWriteMask == 0x42 &&
+        face.StencilFunc == D3D11_COMPARISON_NOT_EQUAL && face.StencilFailOp == D3D11_STENCIL_OP_ZERO &&
+        face.StencilDepthFailOp == D3D11_STENCIL_OP_INCR && face.StencilPassOp == D3D11_STENCIL_OP_REPLACE &&
+        target.BlendEnable && target.SrcBlend == D3D11_BLEND_SRC_ALPHA && target.DestBlend == D3D11_BLEND_INV_SRC_ALPHA &&
+        target.RenderTargetWriteMask == Renderer::ColorWriteRGB && rasterDesc.FillMode == D3D11_FILL_WIREFRAME &&
+        rasterDesc.CullMode == D3D11_CULL_BACK && rasterDesc.FrontCounterClockwise;
+    if (!match)
+    {
+        std::fprintf(stderr, "DX11 pipeline state mismatch: depth=%d write=%u compare=%u stencil=%d masks=%u/%u cull=%u fill=%u blend=%d write mask=%u\n",
+                     depthDesc.DepthEnable, unsigned(depthDesc.DepthWriteMask), unsigned(depthDesc.DepthFunc),
+                     depthDesc.StencilEnable, unsigned(depthDesc.StencilReadMask), unsigned(depthDesc.StencilWriteMask),
+                     unsigned(rasterDesc.CullMode), unsigned(rasterDesc.FillMode), target.BlendEnable,
+                     unsigned(target.RenderTargetWriteMask));
+        return false;
+    }
+
+    Renderer::Set_Depth_Test(false, Mode::Immediate);
+    context.OMGetDepthStencilState(depth.ReleaseAndGetAddressOf(), &reference);
+    if (!depth || LastRendererResult() != S_OK)
+        return false;
+    depth->GetDesc(&depthDesc);
+    return !depthDesc.DepthEnable;
+}
+
 bool VerifyRendererLifecycle(HWND window, bool warp)
 {
     using DX11Backend::LastRendererResult;
@@ -223,6 +301,9 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
                fresh.AddressU == D3D11_TEXTURE_ADDRESS_WRAP, "restore sampler defaults on a fresh device"))
         return false;
 
+    if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states"))
+        return false;
+    std::puts("DX11 fixed-function Renderer states passed: depth, stencil, blend, write mask and rasterizer");
     std::puts("DX11 sampler stages passed: independent state, rejection, resize and fresh device");
     std::puts("DX11 Renderer lifecycle passed: mode selection, resize rollback, minimize/restore and restart");
     return true;

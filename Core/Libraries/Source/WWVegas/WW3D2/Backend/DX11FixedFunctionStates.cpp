@@ -102,15 +102,21 @@ HRESULT Cache::Get(const DepthStencil &state, Microsoft::WRL::ComPtr<ID3D11Depth
 
 HRESULT Cache::Get(Renderer::Cull cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result)
 {
-    return FindOrCreate(rasterizer_, cull, result, [&](ID3D11RasterizerState **out)
+    return Get({cull, Renderer::FillMode::Solid}, result);
+}
+
+HRESULT Cache::Get(const Rasterizer &state, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result)
+{
+    return FindOrCreate(rasterizer_, state, result, [&](ID3D11RasterizerState **out)
     {
         constexpr D3D11_CULL_MODE table[] = {D3D11_CULL_NONE, D3D11_CULL_BACK, D3D11_CULL_BACK};
         D3D11_RASTERIZER_DESC desc = {};
-        desc.FillMode = D3D11_FILL_SOLID;
-        desc.CullMode = Convert(cull, table);
-        if (!desc.CullMode)
+        constexpr D3D11_FILL_MODE fillModes[] = {D3D11_FILL_SOLID, D3D11_FILL_WIREFRAME, {}};
+        desc.FillMode = Convert(state.fill, fillModes);
+        desc.CullMode = Convert(state.cull, table);
+        if (!desc.CullMode || !desc.FillMode)
             return E_INVALIDARG;
-        desc.FrontCounterClockwise = cull == Renderer::Cull::Clockwise;
+        desc.FrontCounterClockwise = state.cull == Renderer::Cull::Clockwise;
         desc.DepthClipEnable = TRUE;
         return device_->CreateRasterizerState(&desc, out);
     });
@@ -189,13 +195,34 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
     });
 }
 
-HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
+HRESULT Cache::Apply(ID3D11DeviceContext &context)
 {
     Microsoft::WRL::ComPtr<ID3D11Device> owner;
     context.GetDevice(owner.GetAddressOf());
     if (owner.Get() != device_.Get() || context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
         return E_INVALIDARG;
 
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> blend;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
+    HRESULT result = Get(requestedPipeline_.depthStencil, depth);
+    if (SUCCEEDED(result))
+        result = Get(requestedPipeline_.blend, blend);
+    if (SUCCEEDED(result))
+        result = Get(requestedPipeline_.rasterizer, rasterizer);
+    if (SUCCEEDED(result))
+        result = ApplySamplers(context);
+    if (FAILED(result))
+        return result;
+
+    context.OMSetDepthStencilState(depth.Get(), requestedPipeline_.stencilReference);
+    context.OMSetBlendState(blend.Get(), nullptr, D3D11_DEFAULT_SAMPLE_MASK);
+    context.RSSetState(rasterizer.Get());
+    return S_OK;
+}
+
+HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
+{
     ID3D11SamplerState *states[Renderer::TextureStageCount];
     for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
     {

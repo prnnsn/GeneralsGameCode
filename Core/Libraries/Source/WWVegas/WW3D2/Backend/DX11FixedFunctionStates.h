@@ -47,6 +47,25 @@ struct Blend
     }
 };
 
+struct Rasterizer
+{
+    Renderer::Cull cull = Renderer::Cull::CounterClockwise;
+    Renderer::FillMode fill = Renderer::FillMode::Solid;
+
+    bool operator<(const Rasterizer &other) const
+    {
+        return std::tie(cull, fill) < std::tie(other.cull, other.fill);
+    }
+};
+
+struct Pipeline
+{
+    DepthStencil depthStencil;
+    Blend blend;
+    Rasterizer rasterizer;
+    unsigned stencilReference = 0;
+};
+
 using Sampler = Renderer::TextureSampler;
 
 // Translates legacy mixed filters into a sampler that D3D11 can create.
@@ -61,12 +80,15 @@ public:
 
     HRESULT Get(const DepthStencil &state, Microsoft::WRL::ComPtr<ID3D11DepthStencilState> &result);
     HRESULT Get(Renderer::Cull cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result);
+    HRESULT Get(const Rasterizer &state, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result);
     HRESULT Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> &result);
     HRESULT Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result);
     Sampler &RequestedSampler(unsigned stage) { return requestedSamplers_[stage]; }
-    HRESULT ApplySamplers(ID3D11DeviceContext &context);
+    Pipeline &RequestedPipeline() { return requestedPipeline_; }
+    HRESULT Apply(ID3D11DeviceContext &context);
 
 private:
+    HRESULT ApplySamplers(ID3D11DeviceContext &context);
     struct SamplerLess
     {
         bool operator()(const Sampler &left, const Sampler &right) const
@@ -78,9 +100,10 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::map<DepthStencil, Microsoft::WRL::ComPtr<ID3D11DepthStencilState>> depthStencil_;
-    std::map<Renderer::Cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState>> rasterizer_;
+    std::map<Rasterizer, Microsoft::WRL::ComPtr<ID3D11RasterizerState>> rasterizer_;
     std::map<Blend, Microsoft::WRL::ComPtr<ID3D11BlendState>> blend_;
     std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>, SamplerLess> sampler_;
     Sampler requestedSamplers_[Renderer::TextureStageCount];
+    Pipeline requestedPipeline_;
 };
 }

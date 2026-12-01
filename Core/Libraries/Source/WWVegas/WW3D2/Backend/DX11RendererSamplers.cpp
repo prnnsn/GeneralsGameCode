@@ -69,12 +69,3 @@ void Renderer::Set_Texture_Max_Anisotropy(unsigned stage, unsigned level)
 {
     SetSamplerValue(stage, &TextureSampler::maxAnisotropy, std::clamp<unsigned>(level, 1, D3D11_MAX_MAXANISOTROPY));
 }
-
-void Renderer::Apply_Render_State_Changes()
-{
-    const auto &device = DX11Backend::RendererDevice();
-    HRESULT result = device.IsRenderThread() ? device.DeviceStatus() : E_UNEXPECTED;
-    if (SUCCEEDED(result))
-        result = device.StateCache().ApplySamplers(*device.ImmediateContext());
-    DX11Backend::ReportRendererResult(result, "apply DX11 sampler states");
-}

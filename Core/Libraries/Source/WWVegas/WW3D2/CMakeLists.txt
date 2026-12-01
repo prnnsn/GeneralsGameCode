@@ -291,6 +291,7 @@ if(WIN32 AND NOT IS_VS6_BUILD)
         Backend/DX11RendererLifecycle.cpp
         Backend/DX11RendererReadback.cpp
         Backend/DX11RendererSamplers.cpp
+        Backend/DX11RendererStates.cpp
         Backend/DX11RendererSurfaces.cpp
         Backend/DX11RendererTargets.cpp
         Backend/DX11RendererTextures.cpp
