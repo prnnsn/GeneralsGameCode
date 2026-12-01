@@ -408,7 +408,7 @@ The experimental Zero Hour game uses a borderless window for `-fullscreen` and a
 | DX11 startup diagnostic | Hardware and WARP pass, including the existing 0/2×/4×/8× MSAA, offscreen isolation and resize rollback cases. The injected startup failure is reported as expected. |
 | Default DX8 | Both games and both World Builders build. Both CTest suites pass, 588 GoogleTest cases total. The installed Contra EXE hash matches its prior value. |
 | Standalone legacy smoke | Blocked at compile time. The existing target omits game renderer header dependencies and shared definitions such as `MAX`, `MIN` and `ARRAY_SIZE`. The fullscreen lifecycle expectations in its source are updated. |
-| Owner acceptance | Pending. Start a skirmish, lower and restore the game resolution in fullscreen, use Alt+Tab and Alt+Enter, and check that HUD buttons, minimap and world selection align with the cursor after each transition. |
+| Owner acceptance | PASS. The owner confirmed the requested in-game test of the fullscreen candidate `8440461d6200a74a3c072c628dfd08da0d1e341f`. |
 
 Launch from the stock Zero Hour test runtime with `-useCwd -fullscreen -quickstart -noshellmap`. To roll back, run the previously accepted windowed MSAA executable or revert the source commit above and rebuild the experimental target.
 
