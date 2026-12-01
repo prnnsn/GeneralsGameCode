@@ -753,12 +753,12 @@ The isolation changes at c16d2a8da24b811779b5d861ec1c84baa1ab1bbe remove the D3D
 
 ## Residual DX8 dependency register
 
-The current candidate 882c5bce6 isolates the D3D8 import library and parts of the DX8 header use. Its links still include d3dx8.lib. The separate no-d3dx8.lib links at d2c1fbcc0 identify the remaining Bezier symbol. A fresh configure without the SDK still stops at FetchContent. Evidence is under GFX13e2f-SdkLinkBoundary and GFX13e2f-TextureFactories in the project backups.
+The current candidate b69b977c2 adds SDK-independent W3D vertex metadata and a native DX11 target built with the Windows SDK. The four executable links still include d3dx8.lib. The separate no-d3dx8.lib links at d2c1fbcc0 identify the remaining Bezier symbol. Game and editor configuration still fetches the legacy SDK. Evidence is under GFX13e2f-W3DVertexBoundary, GFX13e2f-SdkLinkBoundary and GFX13e2f-TextureFactories in the project backups.
 
 | Dependency | Current evidence | Closure |
 | --- | --- | --- |
 | SDK provisioning and transitive target usage | [cmake/dx8.cmake](../cmake/dx8.cmake) separates SDK headers and the legacy support libraries from the D3D8 import library. The four DX11 links omit d3d8.lib. WWMath, WWLib and WWDebug compile without the SDK include path. The [root CMake file](../CMakeLists.txt) still includes the SDK for the W3D headers and the Bezier implementation. | Isolate remaining types and the SIM dependency before making SDK provisioning conditional. Verify all four DX11 outputs in an empty build tree with the SDK absent. |
-| Native W3D resources and factories | At d2c1fbcc0, all four DX11 relinks without d3dx8.lib have zero graphics D3DX dependencies. [The common source list](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still includes dx8wrapper.cpp. [Texture](../Core/Libraries/Source/WWVegas/WW3D2/texture.h), [surface](../Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.h), [VB](../Core/Libraries/Source/WWVegas/WW3D2/dx8vertexbuffer.h) and [IB](../Core/Libraries/Source/WWVegas/WW3D2/dx8indexbuffer.h) still expose typed DX8 handles or accessors. | The owner accepted the focused mod texture comparison. Isolate remaining resource types, including the legacy typed surface paths, from the DX11 build. |
+| Native W3D resources and factories | At d2c1fbcc0, all four DX11 relinks without d3dx8.lib have zero graphics D3DX dependencies. At b69b977c2, the native DX11 target and the shared FVF implementation compile without the legacy headers. [The common source list](../Core/Libraries/Source/WWVegas/WW3D2/CMakeLists.txt) still includes dx8wrapper.cpp. [Texture](../Core/Libraries/Source/WWVegas/WW3D2/texture.h), [surface](../Core/Libraries/Source/WWVegas/WW3D2/surfaceclass.h), [VB](../Core/Libraries/Source/WWVegas/WW3D2/dx8vertexbuffer.h) and [IB](../Core/Libraries/Source/WWVegas/WW3D2/dx8indexbuffer.h) still expose typed DX8 handles or accessors. | The owner accepted the focused mod texture comparison. Remove the remaining W3D precompiled-header and typed-resource dependencies from DX11 consumers. |
 | Graphics D3DX matrix calls | At 04c3dc031, all six DX11 object files for water, trees and shader setup have zero undefined D3DXMatrix symbols. The four isolated relinks without d3dx8.lib confirm their absence. D3DX references in TerrainTex.cpp are inside inactive historical blocks. | The owner accepted the focused Contra comparison. Reflected sea still needs a dedicated WaterType 2 comparison. See [the verified slice](#13e2f-isolate-dx8-matrix-callers). |
 | Bezier math in SIM | [BezierSegment](../Core/GameEngine/Source/Common/Bezier/BezierSegment.cpp) and [BezFwdIterator](../Core/GameEngine/Source/Common/Bezier/BezFwdIterator.cpp) still use the legacy path on the GFX branch. The separate SIM commit 9af3b30e680784c5455a993f3d448c4554399e24 provides the tested opt-in SimVec4 path. The earlier scalar replacement differed in 82,506 of 250,000 original cases. | Coordinate the shared SIMD contract and integration with SIM, RNG and NET. Preserve independent review and rollback. Mixed-LAN evidence is below. |
 | Both editors and DX8-only tools | Experimental World Builders have a DX11 framebuffer and GDI labels. Shared source/link dependencies remain. The build files for W3DView and max2w3d still depend on d3d8lib and sit outside the four-output clean-build gate. | Check both experimental editors and their optional target dependencies. Keep DX8 tools in the 13f disposition inventory. |
@@ -819,6 +819,23 @@ Both builds use the source in tree cb4057af280e4c0f32c941215156005d4e9e1ab2. The
 | Owner visual comparison | The owner confirmed the paired DX8 and DX11 builds in Contra Invasion. Shadows, smoke and trails all looked correct. |
 
 The GFX13e2f-SdkLinkBoundary backup contains the builds, SHA-256 manifests, link and include records, replay logs, DX11 frame and Compare-Contra.cmd launcher. The launcher uses separate executables against the installed mod data. DX11 Zero Hour SHA-256 is 46A7F695EB73FAE5216949C2E958DE5B596C9A0D8B602806DAC9668495237D59.
+
+### 13e.2f isolate W3D vertex metadata and the native DX11 target
+
+- 9ce4d797612e0f68f628d84dd7eff0c4f61bb74b removes the DX8 SDK include from the shared FVF metadata, uses the same legacy bit encodings in both games and makes the DX11 buffer renderer include the vertex and index interfaces directly. The shared water header uses forward declarations for its remaining legacy pointers.
+- b69b977c254c641f1f0eeffcac6464cca4383d98 builds 15 native DX11 sources once in core_ww3d2_dx11_native, outside the W3D precompiled header. The W3D-specific sources still compile with their respective game variants. Revert the two commits in reverse order to roll back the package.
+
+The Release artifacts use source tree 6630e6d0b67dd67e8184838583bf41b68e30928e.
+
+| Check | Result |
+| --- | --- |
+| Native DX11 build | The standalone CMake probe builds core_ww3d2_dx11_native with only the Windows SDK. Ninja compile commands and dependency records contain no DX8 SDK, and the DX8 SDK include path is also absent from the direct compile of dx8fvf.cpp. |
+| FVF parity | The SDK comparison confirms 24 flags, both special vertex declarations and all 32 texture-coordinate encodings. The packed color word remains 32 bits. |
+| Win32 Release | Both games and both editors link in DX8 and DX11. Both DX8 unit test suites pass all 294 tests each. |
+| Replays and runtime | Six headless runs reach their reference markers with exit 0 and zero reported CRC mismatches. Contra reaches a textured DX11 frame, base Generals starts and both DX11 editors open Tournament Desert. Generals World Builder reproduces its existing 0xC0000374 shutdown defect. Adding the final explicit FVF dependency leaves the PE code section identical in all eight outputs. The two delivered Zero Hour EXEs also pass the Contra headless fixture. |
+| Owner visual comparison | Pending in Contra Invasion. Compare building placement overlays, moving and animated models, and geometry after a map change on both backends. |
+
+The GFX13e2f-W3DVertexBoundary backup contains the builds, SHA-256 manifests, native probe commands and dependency records, FVF comparison, runtime capture and Compare-Contra.cmd launcher. The DX11 Zero Hour EXE SHA-256 is D8D706BB26892C7B5A7C216F4DA5B6675A058EE0F234BEB2AFAB5DD0DD05ACF1.
 
 ## GeForce GTX 650 texture stages
 
