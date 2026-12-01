@@ -47,6 +47,7 @@
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "WW3D2/statistics.h"
+#include "WW3D2/Renderer.h"
 #include "Common/Debug.h"
 #include "Common/PerfTimer.h"
 
@@ -82,6 +83,10 @@ void DoShadows(RenderInfoClass & rinfo, Bool stencilPass)
 			if (TheW3DShadowManager->isShadowScene())
 				projectionCount=TheW3DProjectedShadowManager->renderShadows(rinfo);
 	}
+
+	if (stencilPass && TheW3DProjectedShadowManager && TheW3DShadowManager->isShadowScene() &&
+		!Renderer::Supports_Legacy_Shader_Programs())
+		TheW3DProjectedShadowManager->renderNativeMeshReceivers(rinfo);
 
 	if (stencilPass == TRUE && TheW3DVolumetricShadowManager)
 	{
