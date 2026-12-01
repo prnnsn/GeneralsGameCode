@@ -36,6 +36,8 @@ enum class PrimaryColor : std::uint32_t { Select = 0, Scale = 1, Add = 2, Scale2
 enum class AlphaTest : std::uint32_t { Disabled = 0, GreaterEqual = 1, LessEqual = 2 };
 enum class MeshShroudMode : std::uint32_t { Disabled = 0, Modulate = 1, Blend = 2 };
 
+inline constexpr unsigned MeshShadowCount = 8;
+
 // These values are consumed by the constant buffer in the shader below.
 struct alignas(16) TextureStageConstants
 {
@@ -47,8 +49,11 @@ struct alignas(16) TextureStageConstants
     MeshShroudMode shroud = MeshShroudMode::Disabled;
     float outputAlphaScale = 1.0f;
     float outputColorScale = 1.0f;
+    unsigned projectedShadowCount = 0;
+    unsigned shadowPadding[3] = {};
+    float projectedShadows[MeshShadowCount][3][4] = {};
 };
-static_assert(sizeof(TextureStageConstants) == 32);
+static_assert(sizeof(TextureStageConstants) == 48 + MeshShadowCount * 48);
 
 enum class UVSource : std::uint32_t
 {
@@ -170,6 +175,7 @@ struct VertexOutput
     float3 detailUV : TEXCOORD1;
     float fog : TEXCOORD2;
     float2 meshShroudUV : TEXCOORD3;
+    float3 viewPosition : TEXCOORD4;
 };
 float FogFactor(float3 viewPosition)
 {
@@ -215,6 +221,7 @@ VertexOutput TransformVertex(float3 position, float4 diffuse, float2 uv, float2 
                                            localViewer);
     result.fog = FogFactor(viewPosition.xyz);
     result.meshShroudUV = mul(meshShroudCoordinates, viewPosition);
+    result.viewPosition = viewPosition.xyz;
     return result;
 }
 VertexOutput TransformPosition(float3 position : POSITION)
@@ -258,6 +265,7 @@ VertexOutput TransformClipSpace2D(float3 position : POSITION, float4 diffuse : C
     result.detailUV = float3(0.0, 0.0, 1.0);
     result.fog = 1.0;
     result.meshShroudUV = 0.0;
+    result.viewPosition = 0.0;
     return result;
 }
 cbuffer ScreenSpace : register(b4)
@@ -281,6 +289,7 @@ VertexOutput TransformScreenDiffuse(float4 xyzrhw : POSITION, float4 diffuse : C
     result.detailUV = float3(0.0, 0.0, 1.0);
     result.fog = 1.0;
     result.meshShroudUV = 0.0;
+    result.viewPosition = 0.0;
     return result;
 }
 float4 OutputDiffuse(VertexOutput input) : SV_Target0
@@ -340,6 +349,8 @@ Texture2D<float4> detailTexture : register(t1);
 SamplerState detailSampler : register(s1);
 Texture2D<float4> meshShroudTexture : register(t8);
 SamplerState meshShroudSampler : register(s8);
+Texture2D<float4> projectedShadowTextures[8] : register(t9);
+SamplerState projectedShadowSampler : register(s9);
 cbuffer TextureStages : register(b1)
 {
     uint primaryMode;
@@ -350,6 +361,8 @@ cbuffer TextureStages : register(b1)
     uint meshShroudMode;
     float outputAlphaScale;
     float outputColorScale;
+    uint projectedShadowCount;
+    row_major float3x4 projectedShadows[8];
 };
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
@@ -422,6 +435,21 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
     {
         const float4 shroud = meshShroudTexture.Sample(meshShroudSampler, input.meshShroudUV);
         current.rgb = meshShroudMode == 1 ? current.rgb * shroud.rgb : lerp(current.rgb, shroud.rgb, shroud.a);
+    }
+    if (projectedShadowCount)
+    {
+        const float4 position = float4(input.viewPosition, 1.0);
+        [unroll] for (uint shadow = 0; shadow < 8; ++shadow)
+        {
+            if (shadow < projectedShadowCount)
+            {
+                const float3 stq = mul(projectedShadows[shadow], position);
+                const float2 uv = stq.xy / max(stq.z, 1e-6);
+                const float3 mask = projectedShadowTextures[shadow].SampleLevel(projectedShadowSampler, uv, 0).rgb;
+                if (stq.z > 0.0 && all(uv >= 0.0) && all(uv <= 1.0))
+                    current.rgb *= mask;
+            }
+        }
     }
     const float4 fogged = ApplyFog(current, input.fog);
     return float4(fogged.rgb * outputColorScale, fogged.a * outputAlphaScale);

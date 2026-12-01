@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -113,6 +114,89 @@ struct MaterialBatch
 };
 
 constexpr unsigned MaxBatchTriangles = (std::numeric_limits<unsigned short>::max)() / 3;
+constexpr unsigned FirstProjectedShadowSlot = DX11States::ShaderTextureSlots;
+static_assert(FirstProjectedShadowSlot == 9);
+using ShadowTexture = Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>;
+
+struct MeshProjection
+{
+    ShadowTexture texture;
+    Matrix4x4 viewToTexture;
+};
+
+std::unordered_map<const MeshClass *, std::vector<MeshProjection>> meshProjections;
+
+void RegisterMeshProjection(const MeshClass &mesh, const TexProjectClass &projector)
+{
+    auto *texture = projector.Peek_Texture();
+    if (!texture || !WW3D::Is_Texturing_Enabled())
+        return;
+    if (!texture->Is_Initialized())
+        texture->Init();
+    auto *view = static_cast<ID3D11ShaderResourceView *>(texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11));
+    if (!view)
+        return;
+
+    auto &projections = meshProjections[&mesh];
+    if (projections.size() == DX11FixedFunction::MeshShadowCount)
+        return;
+
+    auto *mapper = projector.Peek_Mapper();
+    Matrix4x4 transform;
+    mapper->Calculate_Texture_Matrix(transform);
+    if (mapper->Get_Type() == MatrixMapperClass::ORTHO_PROJECTION)
+        transform[3].Set(0, 0, 0, 1);
+    projections.push_back({ShadowTexture(view), transform});
+}
+
+class MeshShadowBindings
+{
+public:
+    explicit MeshShadowBindings(DX11Backend::Device &device) : device(device) {}
+    ~MeshShadowBindings() { if (bound) Apply(nullptr); }
+
+    void Apply(const MeshClass *mesh)
+    {
+        auto &stages = device.World().stages;
+        stages.projectedShadowCount = 0;
+        const auto projections = meshProjections.find(mesh);
+        if (!bound && projections == meshProjections.end())
+            return;
+
+        ID3D11ShaderResourceView *views[DX11FixedFunction::MeshShadowCount] = {};
+        auto &context = *device.ImmediateContext();
+        if (projections != meshProjections.end())
+        {
+            Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+            Renderer::TextureSampler filter;
+            filter.u = filter.v = Renderer::TextureAddress::Clamp;
+            filter.min = filter.mag = Renderer::TextureFilter::Linear;
+            if (DX11Backend::ReportRendererResult(device.StateCache().Get(filter, sampler), "bind projected shadow sampler"))
+            {
+                auto *state = sampler.Get();
+                context.PSSetSamplers(FirstProjectedShadowSlot, 1, &state);
+                for (const auto &projection : projections->second)
+                {
+                    const unsigned count = stages.projectedShadowCount++;
+                    views[count] = projection.texture.Get();
+                    auto &rows = stages.projectedShadows[count];
+                    for (unsigned col = 0; col < 4; ++col)
+                    {
+                        rows[0][col] = projection.viewToTexture[0][col];
+                        rows[1][col] = projection.viewToTexture[1][col];
+                        rows[2][col] = projection.viewToTexture[3][col];
+                    }
+                }
+            }
+        }
+        context.PSSetShaderResources(FirstProjectedShadowSlot, DX11FixedFunction::MeshShadowCount, views);
+        bound = stages.projectedShadowCount != 0;
+    }
+
+private:
+    DX11Backend::Device &device;
+    bool bound = false;
+};
 
 struct MeshDrawState
 {
@@ -148,6 +232,7 @@ struct MeshDrawState
 struct DeferredBatch
 {
     MeshDrawState state;
+    const MeshClass *shadowReceiver;
     unsigned firstVertex;
     unsigned vertexCount;
 };
@@ -176,7 +261,7 @@ struct DeferredGeometry
 
 bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
                    const std::vector<VertexFormatXYZNDUV2> &vertices, const unsigned short *indices,
-                   unsigned triangles, bool sortByDepth)
+                   unsigned triangles, bool sortByDepth, const MeshClass *shadowReceiver)
 {
     if (geometry.depths.empty())
     {
@@ -198,7 +283,7 @@ bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
         }
     }
     const auto batch = static_cast<unsigned>(deferred.batches.size());
-    deferred.batches.push_back({MeshDrawState(device), geometry.firstVertex, static_cast<unsigned>(vertices.size())});
+    deferred.batches.push_back({MeshDrawState(device), shadowReceiver, geometry.firstVertex, static_cast<unsigned>(vertices.size())});
     for (unsigned i = 0; i < triangles; ++i, indices += 3)
     {
         // Additional-only draws run after depth writers and before the blended meshes.
@@ -222,12 +307,16 @@ void DX11Backend::DiscardDeferredMeshes()
     deferred.vertices.clear();
     deferred.batches.clear();
     deferred.triangles.clear();
+    meshProjections.clear();
 }
 
 void Renderer::Flush_Deferred_Meshes()
 {
     if (deferred.triangles.empty())
+    {
+        meshProjections.clear();
         return;
+    }
 
     auto &device = DX11Backend::RendererDevice();
     if (!device.IsRenderThread() || FAILED(device.DeviceStatus()))
@@ -257,6 +346,7 @@ void Renderer::Flush_Deferred_Meshes()
                      [](const DeferredTriangle &a, const DeferredTriangle &b) { return a.depth < b.depth; });
 
     const MeshDrawState previous(device);
+    MeshShadowBindings shadowBindings(device);
     const auto oldVertices = world.vertices;
     const auto oldIndices = world.indices;
     const auto oldLayout = world.layout;
@@ -287,6 +377,7 @@ void Renderer::Flush_Deferred_Meshes()
         if (Upload_Dynamic_Indices(indexAccess, indices.data()))
         {
             batch.state.Apply(device);
+            shadowBindings.Apply(batch.shadowReceiver);
             Set_Index_Buffer(indexAccess, 0);
             world.vertexOffset = batch.firstVertex;
             Draw_Triangles(0, static_cast<unsigned short>(next - first), 0, static_cast<unsigned short>(batch.vertexCount));
@@ -294,6 +385,7 @@ void Renderer::Flush_Deferred_Meshes()
         first = next;
     }
 
+    shadowBindings.Apply(nullptr);
     previous.Apply(device);
     world.vertices = oldVertices;
     world.indices = oldIndices;
@@ -386,6 +478,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
     Set_Passthrough_Coordinates(1, 1);
     if (receiveShadow)
     {
+        RegisterMeshProjection(mesh, *projector);
         projector->Peek_Mapper()->Apply(0);
         Set_Passthrough_Coordinates(1, 0);
     }
@@ -514,10 +607,14 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 }
                 const auto &pipeline = device.StateCache().RequestedPipeline();
                 const bool delayedPass = extra && additionalOnly;
-                const bool depthSorted = !extra && sortPolygons && pipeline.blend.enabled;
+                const bool alphaReceiver = !shadowDraw && !extra && pipeline.blend.enabled &&
+                    pipeline.blend.source == BlendFactor::SrcAlpha &&
+                    pipeline.blend.destination == BlendFactor::InvSrcAlpha;
+                const bool depthSorted = !extra && pipeline.blend.enabled && (sortPolygons || alphaReceiver);
                 if ((!delayedPass && !depthSorted) || pipeline.depthStencil.stencilTest ||
                     !device.IsRenderingToBackBuffer() ||
-                    !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle, depthSorted))
+                    !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle,
+                                   depthSorted, alphaReceiver ? &mesh : nullptr)
                 {
                     Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
                                    0, static_cast<unsigned short>(vertexCount));
