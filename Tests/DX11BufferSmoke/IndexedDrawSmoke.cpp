@@ -795,6 +795,39 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         !VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
         return false;
 
+    // Overlapping projectors darken only the shaded mesh color. Alpha remains
+    // available for the source-over blend and the projection has finite bounds.
+    const unsigned char maskPixel[] = {128, 128, 128, 255};
+    const RenderTextures::Texture2DDesc maskDesc = {1, 1, 1, WW3D_FORMAT_A8R8G8B8};
+    const DX11Textures::MipSource maskSource = {maskPixel, sizeof(maskPixel), sizeof(maskPixel)};
+    DX11Textures::SampledTexture2D mask;
+    if (!Check(mask.Create(device, maskDesc, &maskSource, 1), "Create projected shadow mask"))
+        return false;
+    ID3D11ShaderResourceView *maskViews[] = {mask.View(), mask.View()};
+    context.PSSetShaderResources(9, 2, maskViews);
+    context.PSSetSamplers(9, 1, &linearState);
+    context.PSSetSamplers(0, 1, samplers);
+    auto projected = cases[0].constants;
+    shadowStages.projectedShadowCount = 2;
+    for (unsigned i = 0; i < shadowStages.projectedShadowCount; ++i)
+    {
+        shadowStages.projectedShadows[i][0][0] = 1.0f;
+        shadowStages.projectedShadows[i][0][3] = 1.0f;
+        shadowStages.projectedShadows[i][1][3] = 0.5f;
+        shadowStages.projectedShadows[i][2][3] = 1.0f;
+    }
+    if (!Check(program.Bind(context, projected), "Bind two projected mesh shadows"))
+        return false;
+    BindClearedTarget(context, pipeline);
+    const bool submitted = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    ID3D11ShaderResourceView *emptyMaskViews[2] = {};
+    context.PSSetShaderResources(9, 2, emptyMaskViews);
+    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+        {{10, 23, {64, 5, 0, 95}, 1, true}, {20, 23, {0, 255, 128, 96}}, {0, 0, ClearPixel}},
+        "Overlapping projected mesh shadows preserve alpha"))
+        return false;
+
     auto unsupported = linearSampler;
     unsupported.min = Renderer::TextureFilter::Anisotropic;
     if (states.Get(unsupported, linear) != E_INVALIDARG || linear.Get() != linearState ||
