@@ -357,16 +357,30 @@ void Renderer::Flush_Deferred_Meshes()
     auto &world = device.World();
     // Upload the retained vertices together. They must survive dynamic buffer DISCARDs
     // caused by any immediate draws submitted before this flush.
-    D3D11_BUFFER_DESC desc{};
-    desc.ByteWidth = static_cast<UINT>(deferred.vertices.size() * sizeof(VertexFormatXYZNDUV2));
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    const D3D11_SUBRESOURCE_DATA data{deferred.vertices.data()};
-    Microsoft::WRL::ComPtr<ID3D11Buffer> vertices;
+    using namespace RenderBuffers;
+    const auto count = static_cast<unsigned>(deferred.vertices.size());
     RenderBuffers::VertexLayout layout;
-    if (!DX11Backend::ReportRendererResult(
-        device.NativeDevice()->CreateBuffer(&desc, &data, vertices.GetAddressOf()), "upload deferred DX11 mesh vertices") ||
-        !DX8VertexLayout::TryDecode(DX8_FVF_XYZNDUV2, sizeof(VertexFormatXYZNDUV2), layout))
+    if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZNDUV2, sizeof(VertexFormatXYZNDUV2), layout))
+    {
+        DX11Backend::DiscardDeferredMeshes();
+        return;
+    }
+    auto &stream = world.deferredVertices;
+    if (!stream || stream->Capacity() < count)
+    {
+        const BufferDesc desc{Role::Vertex, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
+                              count, sizeof(VertexFormatXYZNDUV2), IndexFormat::Absent, layout};
+        auto replacement = std::make_unique<DX11Buffers::StreamingBuffer>();
+        if (!DX11Backend::ReportRendererResult(replacement->Create(*device.NativeDevice(), desc),
+                                               "allocate deferred DX11 vertices"))
+        {
+            DX11Backend::DiscardDeferredMeshes();
+            return;
+        }
+        stream = std::move(replacement);
+    }
+    if (!DX11Backend::ReportRendererResult(stream->Restart(*device.ImmediateContext(), count,
+        deferred.vertices.data(), deferred.vertices.size() * sizeof(VertexFormatXYZNDUV2)), "stream deferred DX11 vertices"))
     {
         DX11Backend::DiscardDeferredMeshes();
         return;
@@ -385,9 +399,9 @@ void Renderer::Flush_Deferred_Meshes()
     const auto oldVertexOffset = world.vertexOffset;
     const auto oldIndexOffset = world.indexOffset;
     const auto oldIndexBase = world.indexBase;
-    world.vertices = vertices;
+    world.vertices = stream->Get();
     world.layout = layout;
-    world.vertexCount = static_cast<unsigned>(deferred.vertices.size());
+    world.vertexCount = count;
 
     std::vector<unsigned short> indices;
     indices.reserve(std::min<size_t>(MaxBatchTriangles, deferred.triangles.size()) * 3);

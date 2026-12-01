@@ -69,7 +69,7 @@ struct WorldDrawState : WorldDrawParameters
     unsigned vertexOffset = 0;
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
-    std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices;
+    std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices, deferredVertices;
     std::vector<VertexFormatXYZNDUV2> sortedVertices;
     std::vector<unsigned short> sortedIndices;
     const void *pendingVertices = nullptr;
