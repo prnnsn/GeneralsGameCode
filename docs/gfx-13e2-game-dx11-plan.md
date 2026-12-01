@@ -394,6 +394,24 @@ The owner confirmed the windowed MSAA manual checks for `2114c905971e419358e1ba6
 
 Track under the GFX 13e.3 visual compatibility gate and issue #125. Reproduce in a fixed scene with matching camera, resolution and game settings on DX8 and DX11. Include camera movement, the existing 2400 and 3000 zoom reference points, and the distance where the effect first appears. Compare bilinear and 8× anisotropic filtering with MSAA off and at 4×. Inspect the terrain atlas mip chain, the sampler bound for each terrain pass and any mip bias or detail-layer contribution before choosing a fix. Acceptance requires reduced distant shimmer while retaining comparable terrain detail at ordinary camera heights.
 
+## Borderless fullscreen game presentation
+
+Win32 Release candidate `8440461d6200a74a3c072c628dfd08da0d1e341f` on `graphics/gfx-13e2-game-dx11`. Experimental EXE SHA-256 `AD355B35E25735C59F4C2CAFD1727D2BB20E86FA2C34CC9AEE37CD8297123FD7`. The executable and local test logs are in `Backups/GFX13e2-Fullscreen-20261201-085541Z`.
+
+The experimental Zero Hour game uses a borderless window for `-fullscreen` and a framed window for `-win`. `Alt+Enter` switches modes on the existing DX11 device and restores the window frame and position on return. The display stays at its desktop mode. The game resolution sets the buffer size and display coordinates, and borderless presentation scales the frame to the monitor. Zero Hour mouse clicks, motion and wheel positions map back to the game resolution. If the aspect ratios differ, the image stretches to fill the screen. The shared Win32 wheel path also decodes signed desktop coordinates. Saved game and preference formats are unchanged. The exclusive DXGI probe returned `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` on the test display. [DXGI fullscreen availability](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-setfullscreenstate)
+
+| Check | Result |
+| --- | --- |
+| Game launch | The stock runtime started with `-fullscreen` and `-win` at 1280×720 with 2× MSAA. Both menu launches exited cleanly. The fullscreen client covered 2560×1440. |
+| Interactive shell | At 1280×720 and 1024×768 the menu accepted clicks, including confirmation of the resolution change. Alt+Enter switched in both directions at 1024×768. After Alt+Tab and reactivation, the options button opened and 2560×1440 could be selected and confirmed. User options were restored byte-for-byte. |
+| Fullscreen game frame | Stock replay 3 presented textured terrain and UI at 1280×720. The captured BMP is 1280×720 and shows terrain, minimap and HUD. The harness stops the replay after 20 seconds. Completion and replay CRC are outside this check. |
+| DX11 startup diagnostic | Hardware and WARP pass, including the existing 0/2×/4×/8× MSAA, offscreen isolation and resize rollback cases. The injected startup failure is reported as expected. |
+| Default DX8 | Both games and both World Builders build. Both CTest suites pass, 588 GoogleTest cases total. The installed Contra EXE hash matches its prior value. |
+| Standalone legacy smoke | Blocked at compile time. The existing target omits game renderer header dependencies and shared definitions such as `MAX`, `MIN` and `ARRAY_SIZE`. The fullscreen lifecycle expectations in its source are updated. |
+| Owner acceptance | Pending. Start a skirmish, lower and restore the game resolution in fullscreen, use Alt+Tab and Alt+Enter, and check that HUD buttons, minimap and world selection align with the cursor after each transition. |
+
+Launch from the stock Zero Hour test runtime with `-useCwd -fullscreen -quickstart -noshellmap`. To roll back, run the previously accepted windowed MSAA executable or revert the source commit above and rebuild the experimental target.
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
