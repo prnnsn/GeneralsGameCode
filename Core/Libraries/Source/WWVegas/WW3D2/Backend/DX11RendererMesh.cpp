@@ -8,6 +8,7 @@
 #include "WW3D2/dx8indexbuffer.h"
 #include "WW3D2/dx8vertexbuffer.h"
 #include "WW3D2/mapper.h"
+#include "WW3D2/matpass.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/matrixmapper.h"
@@ -309,8 +310,10 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
 {
     const auto flags = renderInfo.Current_Override_Flags();
     auto *projector = renderInfo.Texture_Projector;
-    const bool receiveShadow = projector && (flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
-    if (!receiveShadow && (flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY))
+    const bool additionalOnly = flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY;
+    const bool receiveShadow = projector && additionalOnly;
+    const int additionalPasses = renderInfo.Additional_Pass_Count();
+    if (additionalOnly && !receiveShadow && !additionalPasses)
         return true;
 
     const bool castShadow = projector && (flags & RenderInfoClass::RINFO_OVERRIDE_SHADOW_RENDERING);
@@ -360,14 +363,17 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         Set_Material(material);
         material->Release_Ref();
     }
-    const bool sorted = !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE && !renderInfo.shroud_projection;
+    const bool sorted = !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE &&
+        !renderInfo.shroud_projection && !additionalPasses;
     // TheSuperHackers @bugfix Use the W3D scene opacity for placement previews
     // and fades. Static-sort meshes carry the opacity saved at submission.
     const float opacity = castShadow || receiveShadow ? 1.0f :
         std::clamp(sorted ? mesh.Get_Alpha_Override() : renderInfo.alphaOverride, 0.0f, 1.0f);
     if (opacity == 0.0f)
         return true;
-    auto &stages = DX11Backend::RendererDevice().World().stages;
+    auto &device = DX11Backend::RendererDevice();
+    auto &world = device.World();
+    auto &stages = world.stages;
     const auto *userData = mesh.Get_User_Data();
     int userDataType = 0;
     if (userData)
@@ -384,14 +390,20 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         Set_Passthrough_Coordinates(1, 0);
     }
 
-    auto &device = DX11Backend::RendererDevice();
     const bool sortPolygons = !castShadow && !receiveShadow &&
         (model.Get_Flag(MeshGeometryClass::SORT) || (flags & RenderInfoClass::RINFO_OVERRIDE_FORCE_SORTING));
     std::vector<VertexFormatXYZNDUV2> vertices(vertexCount);
     std::vector<unsigned short> indices(std::min(MaxBatchTriangles, polygonCount) * 3);
-    const int passCount = (castShadow || receiveShadow) ? std::min(1, model.Get_Pass_Count()) : model.Get_Pass_Count();
-    for (int pass = 0; pass < passCount; ++pass)
+    const bool shadowDraw = castShadow || receiveShadow;
+    const int basePasses = shadowDraw ? std::min(1, model.Get_Pass_Count()) : additionalOnly ? 0 : model.Get_Pass_Count();
+    const int passCount = basePasses + (shadowDraw ? 0 : additionalPasses);
+    for (int drawPass = 0; drawPass < passCount; ++drawPass)
     {
+        const auto *extra = drawPass < basePasses ? nullptr : renderInfo.Peek_Additional_Pass(drawPass - basePasses);
+        if (drawPass >= basePasses && (!extra || !extra->Peek_Material() ||
+                (mesh.Is_Translucent() && !extra->Is_Enabled_On_Translucent_Meshes())))
+            continue;
+        const int pass = extra ? 0 : drawPass;
         const auto *primaryUV = model.Get_UV_Array(pass, 0);
         const auto *detailUV = model.Get_UV_Array(pass, 1);
         const auto *colors = model.Get_DCG_Array(pass);
@@ -430,8 +442,10 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
 
             for (unsigned triangle = 0; triangle < count;)
             {
-                const auto batch = GetMaterialBatch(model, first + triangle, polygons[first + triangle].I, pass);
-                unsigned end = triangle + 1;
+                const auto batch = extra ? MaterialBatch{extra->Peek_Material(), extra->Peek_Texture(0),
+                    extra->Peek_Texture(1), extra->Peek_Shader()} :
+                    GetMaterialBatch(model, first + triangle, polygons[first + triangle].I, pass);
+                unsigned end = extra ? count : triangle + 1;
                 while (end < count && batch == GetMaterialBatch(model, first + end, polygons[first + end].I, pass))
                     ++end;
                 if (castShadow || receiveShadow)
@@ -472,7 +486,15 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                     ApplyMeshCoordinates(batch.material, 0, 0, uvOverride);
                     ApplyMeshCoordinates(batch.material, 1, 1, uvOverride);
                     auto shader = batch.shader;
-                    if (opacity < 1.0f && shader.Get_Color_Mask() == ShaderClass::COLOR_WRITE_ENABLE)
+                    if (extra)
+                    {
+                        auto &lights = world.constants.lights;
+                        if (renderInfo.materialPassAlphaOverride != 1.0f)
+                            lights.materialDiffuse[3] = renderInfo.materialPassAlphaOverride;
+                        for (unsigned channel = 0; channel < 3; ++channel)
+                            lights.materialEmissive[channel] *= renderInfo.materialPassEmissiveOverride;
+                    }
+                    else if (opacity < 1.0f && shader.Get_Color_Mask() == ShaderClass::COLOR_WRITE_ENABLE)
                     {
                         const bool additive = shader.Get_Src_Blend_Func() == ShaderClass::SRCBLEND_ONE &&
                             shader.Get_Dst_Blend_Func() == ShaderClass::DSTBLEND_ONE;
@@ -491,9 +513,11 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                     Set_Texture(1, batch.detail);
                 }
                 const auto &pipeline = device.StateCache().RequestedPipeline();
-                if (!sortPolygons || !pipeline.blend.enabled || pipeline.depthStencil.stencilTest ||
+                const bool delayedPass = extra && additionalOnly;
+                const bool depthSorted = !extra && sortPolygons && pipeline.blend.enabled;
+                if ((!delayedPass && !depthSorted) || pipeline.depthStencil.stencilTest ||
                     !device.IsRenderingToBackBuffer() ||
-                    !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle, true))
+                    !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle, depthSorted))
                 {
                     Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
                                    0, static_cast<unsigned short>(vertexCount));

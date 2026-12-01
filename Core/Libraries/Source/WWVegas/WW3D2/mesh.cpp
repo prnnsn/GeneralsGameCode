@@ -364,7 +364,10 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 
 	const bool projectedShadowReceiver = rinfo.Texture_Projector &&
 		(rinfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
-	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection && !projectedShadowReceiver) {
+	// Native material passes use the drawable's current overrides and light environment.
+	const bool nativeMaterialPass = !Renderer::Supports_Legacy_Shader_Programs() && rinfo.Additional_Pass_Count() != 0;
+	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection &&
+		!projectedShadowReceiver && !nativeMaterialPass) {
 
 		Set_Lighting_Environment(rinfo.light_environment);
 		//Add custom alpha
