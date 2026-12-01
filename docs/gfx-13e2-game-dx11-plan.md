@@ -526,6 +526,25 @@ Launch `Compare-TerrainProjections.cmd` from the artifact directory. Option 1 is
 
 
 
+## Zero Hour trees and static scenery
+
+Win32 Release code candidate `aa4330d19b0109bbbd6fb7b8dbc96cb4137e4ce6` on `graphics/gfx-13e2-game-dx11`. DX11 executable SHA-256 `63CFF5B7060EDDC9152604351CA53A0DF17AF474390176883D3EFFE422013F95`. DX8 reference SHA-256 `49C7BA9AFE18B4AFC715FCA54E5B72C0126CD8959D94B01B13726E78EA8AD717`. Binaries and logs are in `Backups/GFX13e3-VegetationProps-20261201-130205Z`.
+
+- `189165a61` enables the late terrain tree pass. `W3DTreeBuffer.cpp` uses the existing tree geometry, texture atlas layout and tile mip data, and publishes them through Renderer. The DX11 tree vertex program applies the original bend and push darkening and projects the shroud from the unbent position. The existing camera culling and client animation update drive this pass.
+- `aa4330d19` enables the existing `W3DPropBuffer` from the DX11 terrain pass. Mesh submission supplies the projected shroud through a separate DX11 texture slot while retaining base material textures and alpha testing. Props with projected shroud are submitted directly, including those with a mesh sort level. Map data, gameplay configuration and save/replay formats are unchanged.
+
+| Check | Result |
+| --- | --- |
+| DX11 Win32 Release | Four stock replay comparisons present the 800×600 world and UI. In Tournament B, the new build draws crates and clutter beside the buildings in the upper-left part of the opening view. On Twilight Flame, moving the camera south of the central bridge shows several cutout trees on the slope. The equivalent view in the prior DX11 build shows the bare slope. |
+| Stock replay CRC observation | Interactive replay 1 reaches the same first mismatch in the accepted DX11 baseline and in the tested vegetation build, at tick 110 with game CRC `58718A12` and recorded CRC `10739A1E`. The stock captures are visual checks. Multiplayer playback forces vegetation on through the existing map loader, so its replay option comparison cannot validate the offline trees toggle. |
+| Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. Three strict DX8 replays finish at the reference markers with zero CRC mismatches. Launcher options 1 and 2 start the expected builds and exit with code 0. The installed Contra EXE hash matches the previous package. |
+| Debug Layer | BLOCKED on this machine. Both DX11 builds log that the layer is unavailable. |
+| Owner test | Pending. Inspect foliage and sway on Alpine Assault or Twilight Flame, then use a base China Battlemaster to drive through trees on Alpine Assault. Check scenery near the buildings on Tournament B, including the fog edge and a second map load. Compare the same camera view in DX8. |
+
+The trees' projected ground shadows belong to the projected-shadow package. The live test covers tree movement after impact, props at the fog boundary and map reload. Run option 1 in `Compare-VegetationProps.cmd` for the experimental build and option 2 for the DX8 reference. Revert `aa4330d19` to remove the prop pass. For full rollback also revert `189165a61` and rebuild.
+
+
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
