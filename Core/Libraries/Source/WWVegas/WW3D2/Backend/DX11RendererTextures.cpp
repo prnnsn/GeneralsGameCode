@@ -58,6 +58,11 @@ void Renderer::Apply_Missing_Texture_2D(TextureBaseClass &target)
     LoadDevice(RendererDevice()).Apply_Missing(target);
 }
 
+bool Renderer::Is_Missing_Texture_2D(const TextureBaseClass &target)
+{
+    return LoadDevice(RendererDevice()).Is_Missing(target);
+}
+
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass &texture, unsigned mip, unsigned &width,
                                            unsigned &height, WW3DFormat &format)
 {

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <new>
+#include <optional>
 #include <utility>
 
 namespace DX11Draw
@@ -19,6 +20,38 @@ static bool MatchesLayout(const RenderBuffers::VertexLayout &left, const RenderB
                     a.type == b.type && a.byte_offset == b.byte_offset;
             });
 }
+
+class ScopedAlphaMask
+{
+public:
+    ScopedAlphaMask(DX11States::Cache &state, ID3D11ShaderResourceView &mask)
+        : cache(state), previousTexture(state.GetTexture(0)), previousSampler(state.RequestedSampler(0)),
+          previousPipeline(state.RequestedPipeline())
+    {
+        cache.SetTexture(0, &mask);
+        auto &sampler = cache.RequestedSampler(0);
+        sampler = {};
+        sampler.u = sampler.v = Renderer::TextureAddress::Clamp;
+        sampler.min = sampler.mag = Renderer::TextureFilter::Linear;
+        auto &pipeline = cache.RequestedPipeline();
+        pipeline.depthStencil = {};
+        pipeline.blend = {};
+        pipeline.blend.colorWriteMask = Renderer::ColorWriteAlpha;
+    }
+
+    ~ScopedAlphaMask()
+    {
+        cache.SetTexture(0, previousTexture.Get());
+        cache.RequestedSampler(0) = previousSampler;
+        cache.RequestedPipeline() = previousPipeline;
+    }
+
+private:
+    DX11States::Cache &cache;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> previousTexture;
+    DX11States::Sampler previousSampler;
+    DX11States::Pipeline previousPipeline;
+};
 }
 
 HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigned startIndex, unsigned primitives,
@@ -88,6 +121,9 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
             return E_OUTOFMEMORY;
     }
     const auto &active = ActiveTargets();
+    std::optional<DX11Draw::ScopedAlphaMask> mask;
+    if (world.alphaMask)
+        mask.emplace(StateCache(), *world.alphaMask.Get());
     const HRESULT result = StateCache().Apply(*ImmediateContext(), active.color.Get());
     if (FAILED(result))
         return result;
@@ -131,6 +167,13 @@ HRESULT DX11Backend::Device::DrawWorld(RenderBuffers::Topology topology, unsigne
                             viewport.MinDepth, 1.0f / (viewport.MaxDepth - viewport.MinDepth)};
     }
     constants.fog.mode = world.fogEnabled ? world.shaderFog : DX11FixedFunction::FogMode::Disabled;
+    if (mask)
+    {
+        using namespace DX11FixedFunction;
+        stages = {PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled};
+        constants.fog.mode = FogMode::Disabled;
+        constants.coordinates.primary = world.alphaMaskCoordinates;
+    }
     const HRESULT submitted = worldPass->Submit(*ImmediateContext(), geometry, world.layout, kind, offsets, topology,
                                                 primitives, minVertex, vertexCount, constants, stages);
     if (submitted == S_OK && stages.primary != DX11FixedFunction::PrimaryColor::Diffuse && IsRenderingToBackBuffer())

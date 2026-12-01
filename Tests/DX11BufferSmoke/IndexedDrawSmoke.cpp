@@ -751,6 +751,19 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
                        {20, 23, {255, 97, 0, 96}}, {0, 0, ClearPixel}}, "Projected detail texture"))
         return false;
 
+    const TextureCoordinateConstants reflectedScreen = {{}, {{}, {}, UVSource::ScreenPosition}};
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &reflectedScreen, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind screen-projected reflection"))
+        return false;
+    BindClearedTarget(context, pipeline);
+    const bool reflectedDraw = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!reflectedDraw || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+        {{12, 21, {255, 97, 0, 95}}, {20, 21, {100, 64, 255, 96}}, {0, 0, ClearPixel}},
+        "Legacy wave screen-space reflection coordinates"))
+        return false;
+    std::puts("Legacy wave screen-space reflection coordinates verified");
+
     const TextureCoordinateConstants cameraAffine = {
         {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition, UVTransformMode::Affine}, {}
     };
@@ -964,7 +977,36 @@ bool VerifyClipSpaceTextured2D(ID3D11Device &device, ID3D11DeviceContext &contex
                                         sizeof(vertices[0])};
     const bool submitted = Submit(context, geometry, {0, 0});
     context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                                    {{10, 22, {255, 21, 0, 48}, 1}, {25, 7, ClearPixel}},
+                                    "W3D 2D clip-space texture"))
+        return false;
+
+    context.PSSetShaderResources(1, 1, &view);
+    context.PSSetSamplers(1, 1, &sampler);
+    const std::array<unsigned char, 4> expected[] = {
+        {255, 21, 0, 128}, {172, 11, 0, 255}, {255, 21, 0, 95}, {0, 21, 0, 36}
+    };
+    for (unsigned mode = 1; mode <= std::size(expected); ++mode)
+    {
+        TextureStageConstants effect{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled};
+        effect.viewportEffect = mode;
+        effect.viewportEffectParameters[0] = 1.0f;
+        effect.viewportEffectParameters[1] = mode == 2 ? 0.0f : 1.0f;
+        effect.viewportEffectParameters[2] = mode == 4 ? 0.5f : 0.0f;
+        effect.viewportEffectParameters[3] = mode == 2 ? 0.5f : 0.0f;
+        if (!Check(textureProgram.Bind(context, effect), "Bind viewport effect"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {0, 0});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{10, 22, expected[mode - 1], 1}, {25, 7, ClearPixel}}, "Viewport filter"))
+            return false;
+    }
     view = nullptr;
+    context.PSSetShaderResources(1, 1, &view);
+    std::puts("Viewport copy, monochrome tint, framebuffer and circle masks verified");
     sampler = nullptr;
     context.PSSetShaderResources(0, 1, &view);
     context.PSSetSamplers(0, 1, &sampler);
@@ -976,10 +1018,6 @@ bool VerifyClipSpaceTextured2D(ID3D11Device &device, ID3D11DeviceContext &contex
     context.RSSetState(pipeline.rasterizer.Get());
     context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
 
-    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
-                                    {{10, 22, {255, 21, 0, 48}, 1}, {25, 7, ClearPixel}},
-                                    "W3D 2D clip-space texture"))
-        return false;
     std::puts("W3D 2D clip-space texture, streaming buffers and vertex alpha verified");
     return true;
 }

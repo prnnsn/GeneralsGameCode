@@ -446,9 +446,10 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
 {
     const auto flags = renderInfo.Current_Override_Flags();
     auto *projector = renderInfo.Texture_Projector;
-    const bool additionalOnly = flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY;
+    const bool alphaMask = DX11Backend::RendererDevice().World().alphaMask.Get() != nullptr;
+    const bool additionalOnly = !alphaMask && (flags & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
     const bool receiveShadow = projector && additionalOnly;
-    const int additionalPasses = renderInfo.Additional_Pass_Count();
+    const int additionalPasses = alphaMask ? 0 : renderInfo.Additional_Pass_Count();
     if (additionalOnly && !receiveShadow && !additionalPasses)
         return true;
 
@@ -499,11 +500,11 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         Set_Material(material);
         material->Release_Ref();
     }
-    const bool sorted = !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE &&
+    const bool sorted = !alphaMask && !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE &&
         !renderInfo.shroud_projection && !additionalPasses;
     // TheSuperHackers @bugfix Use the W3D scene opacity for placement previews
     // and fades. Static-sort meshes carry the opacity saved at submission.
-    const float opacity = castShadow || receiveShadow ? 1.0f :
+    const float opacity = alphaMask || castShadow || receiveShadow ? 1.0f :
         std::clamp(sorted ? mesh.Get_Alpha_Override() : renderInfo.alphaOverride, 0.0f, 1.0f);
     if (opacity == 0.0f)
         return true;
@@ -532,7 +533,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
     std::vector<VertexFormatXYZNDUV2> vertices(vertexCount);
     std::vector<unsigned short> indices(std::min(MaxBatchTriangles, polygonCount) * 3);
     const bool shadowDraw = castShadow || receiveShadow;
-    const int basePasses = shadowDraw ? std::min(1, model.Get_Pass_Count()) : additionalOnly ? 0 : model.Get_Pass_Count();
+    const int basePasses = shadowDraw || alphaMask ? std::min(1, model.Get_Pass_Count()) : additionalOnly ? 0 : model.Get_Pass_Count();
     const int passCount = basePasses + (shadowDraw ? 0 : additionalPasses);
     for (int drawPass = 0; drawPass < passCount; ++drawPass)
     {
@@ -654,7 +655,7 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 const bool alphaReceiver = !shadowDraw && !extra && pipeline.blend.enabled &&
                     pipeline.blend.source == BlendFactor::SrcAlpha &&
                     pipeline.blend.destination == BlendFactor::InvSrcAlpha;
-                const bool depthSorted = !extra && pipeline.blend.enabled && (sortPolygons || alphaReceiver);
+                const bool depthSorted = !alphaMask && !extra && pipeline.blend.enabled && (sortPolygons || alphaReceiver);
                 if ((!delayedPass && !depthSorted) || pipeline.depthStencil.stencilTest ||
                     !device.IsRenderingToBackBuffer() ||
                     !QueueMeshDraw(device, deferredGeometry, vertices, indices.data() + triangle * 3, end - triangle,

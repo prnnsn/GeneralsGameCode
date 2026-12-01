@@ -150,6 +150,12 @@ HRESULT LoadDevice::Create_Missing_Texture() const
     return staging.Publish(*device.NativeDevice(), device.missingTexture, &device.missingDesc);
 }
 
+bool LoadDevice::Is_Missing(const TextureBaseClass &target) const
+{
+    const auto *missing = device.missingTexture.Borrow(TextureBackend::DX11);
+    return missing && target.Borrow_Resident_Texture(TextureBackend::DX11) == missing;
+}
+
 void LoadDevice::Apply_Missing(TextureBaseClass &target) const
 {
     auto *regular = target.As_TextureClass();

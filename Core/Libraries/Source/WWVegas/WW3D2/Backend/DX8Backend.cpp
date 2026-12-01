@@ -431,6 +431,15 @@ bool Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DH
     return true;
 }
 
+bool Renderer::Is_Missing_Texture_2D(const TextureBaseClass &target)
+{
+    auto *missing = MissingTexture::_Get_Missing_Texture();
+    const bool match = target.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX8) == missing;
+    if (missing)
+        missing->Release();
+    return match;
+}
+
 void Renderer::Apply_Missing_Texture_2D(TextureBaseClass & target)
 {
     auto *missing = MissingTexture::_Get_Missing_Texture();
@@ -1005,6 +1014,14 @@ void Renderer::Submit_2D_Triangles(const Render2DTriangles & batch, const Shader
                    static_cast<unsigned short>(batch.vertex_count));
 }
 
+void Renderer::Set_Projected_Alpha_Mask(TextureClass *, const Matrix4x4 *) {}
+
+bool Renderer::Draw_Viewport_Effect(const Render2DTriangles &, const RenderViewport &,
+                                     const ShaderClass &, TextureClass &, const RenderViewportEffect &)
+{
+    return false;
+}
+
 void Renderer::Draw_2D_Triangles(const Render2DTriangles &batch, const RenderViewport &viewport,
                                  const ShaderClass &shader, TextureClass *texture, bool grayscale)
 {
@@ -1458,6 +1475,7 @@ void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4
 }
 
 void Renderer::Set_Water_Highlights(bool, bool, float, float) {}
+void Renderer::Set_Screen_Texture_Coordinates(unsigned) {}
 
 void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)
 {

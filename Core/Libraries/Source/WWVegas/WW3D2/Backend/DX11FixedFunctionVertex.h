@@ -52,16 +52,18 @@ struct alignas(16) TextureStageConstants
     float outputColorScale = 1.0f;
     unsigned projectedShadowCount = 0;
     WaterHighlights water = WaterHighlights::Disabled;
-    unsigned shadowPadding[2] = {};
+    unsigned viewportEffect = 0;
+    unsigned shadowPadding = 0;
     float projectedShadows[MeshShadowCount][3][4] = {};
     float bumpMatrix[4] = {};
     float waterNoiseProjection[2][4] = {};
+    float viewportEffectParameters[4] = {};
 };
-static_assert(sizeof(TextureStageConstants) == 96 + MeshShadowCount * 48);
+static_assert(sizeof(TextureStageConstants) == 112 + MeshShadowCount * 48);
 
 enum class UVSource : std::uint32_t
 {
-    StageDefault = 0, UV0 = 1, UV1 = 2, ViewPosition = 3, ViewNormal = 4, ViewReflection = 5
+    StageDefault = 0, UV0 = 1, UV1 = 2, ViewPosition = 3, ViewNormal = 4, ViewReflection = 5, ScreenPosition = 6
 };
 enum class UVTransformMode : std::uint32_t { Disabled = 0, Affine = 1, Projected = 2 };
 
@@ -223,6 +225,14 @@ VertexOutput TransformVertex(float3 position, float4 diffuse, float2 uv, float2 
     result.uv = MapTextureCoordinates(primaryCoordinates, uv, detailUV, uv, viewPosition.xyz, viewNormal, localViewer);
     result.detailUV = MapTextureCoordinates(detailCoordinates, uv, detailUV, detailUV, viewPosition.xyz, viewNormal,
                                            localViewer);
+    // The original wave vertex shader computes NDC UV per vertex before interpolation.
+    if (primaryCoordinates.source == 6 || detailCoordinates.source == 6)
+    {
+        const float safeW = abs(result.position.w) < 1e-6 ? 1e-6 : result.position.w;
+        const float2 screenUV = result.position.xy / safeW * float2(0.5, -0.5) + 0.5;
+        if (primaryCoordinates.source == 6) result.uv = float3(screenUV, 1.0);
+        if (detailCoordinates.source == 6) result.detailUV = float3(screenUV, 1.0);
+    }
     result.fog = FogFactor(viewPosition.xyz);
     result.meshShroudUV = mul(meshShroudCoordinates, viewPosition);
     result.viewPosition = viewPosition.xyz;
@@ -357,6 +367,7 @@ Texture2D<float4> meshShroudTexture : register(t8);
 SamplerState meshShroudSampler : register(s8);
 Texture2D<float4> projectedShadowTextures[8] : register(t9);
 SamplerState projectedShadowSampler : register(s9);
+)" R"(
 cbuffer TextureStages : register(b1)
 {
     uint primaryMode;
@@ -369,9 +380,11 @@ cbuffer TextureStages : register(b1)
     float outputColorScale;
     uint projectedShadowCount;
     uint waterMode;
+    uint viewportEffect;
     row_major float3x4 projectedShadows[8];
     float4 bumpMatrix;
     row_major float2x4 waterNoiseProjection;
+    float4 viewportEffectParameters;
 };
 Texture2D<float4> terrainStageTwo : register(t2);
 Texture2D<float4> terrainStageThree : register(t3);
@@ -413,6 +426,21 @@ float CombineDetailAlpha(float current, float detail)
 }
 float4 OutputTextureStages(VertexOutput input) : SV_Target0
 {
+    if (viewportEffect)
+    {
+        const float2 uv = input.uv.xy;
+        const float4 scene = stageZeroTexture.Sample(stageZeroSampler, uv);
+        if (viewportEffect == 2)
+        {
+            const float luminance = dot(scene.rgb, float3(0.30, 0.59, 0.11));
+            return float4(lerp(scene.rgb, luminance * viewportEffectParameters.rgb, viewportEffectParameters.a), 1.0);
+        }
+        if (viewportEffect == 3)
+            return float4(scene.rgb, detailTexture.Sample(detailSampler, uv).a);
+        if (viewportEffect == 4)
+            return scene * detailTexture.Sample(detailSampler, uv * viewportEffectParameters.xy + viewportEffectParameters.zw);
+        return float4(scene.rgb, input.diffuse.a);
+    }
     float4 current = input.diffuse;
     float2 detailUV = input.detailUV.xy / input.detailUV.z;
     if (primaryMode == 8)

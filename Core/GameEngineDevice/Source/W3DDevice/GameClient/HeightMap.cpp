@@ -1939,6 +1939,14 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				}
 			}
 		};
+		if (static_cast<RTS3DScene *>(rinfo.Camera.Get_User_Data())->getCustomPassMode() == SCENE_PASS_ALPHA_MASK)
+		{
+			Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
+			drawTiles();
+			Renderer::Set_Color_Write_Mask(oldMask);
+			Renderer::Set_Texture(0, nullptr);
+			return;
+		}
 		const unsigned passes = m_disableTextures ? 1 : 2;
 		for (unsigned pass = 0; pass < passes; ++pass)
 		{

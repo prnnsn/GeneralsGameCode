@@ -54,6 +54,7 @@
 #include "W3DDevice/GameClient/W3DStatusCircle.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/sortingrenderer.h"
 #include "WW3D2/dx8wrapper.h"
@@ -925,6 +926,44 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(NonTerrainRender)
 	Renderer::Set_Fog(FogEnabled, FogColor, FogStart, FogEnd);
+
+	if (!Renderer::Supports_Legacy_Shader_Programs() && m_customPassMode == SCENE_PASS_ALPHA_MASK &&
+		Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
+	{
+		W3DShaderManager::setNativeViewMask(true);
+		Customized_Render(rinfo);
+		Flush(rinfo);
+		W3DShaderManager::setNativeViewMask(false);
+		return;
+	}
+
+	if (!Renderer::Supports_Legacy_Shader_Programs() && Get_Extra_Pass_Polygon_Mode() != EXTRA_PASS_DISABLE)
+	{
+		const auto previousMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+		const bool texturing = WW3D::Is_Texturing_Enabled();
+		if (Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_CLEAR_LINE)
+			Renderer::Clear(true, false, Vector3(0, 0, 0), 1.0f);
+		Renderer::Set_Color_Write_Mask(0);
+		Customized_Render(rinfo);
+		Flush(rinfo);
+
+		Real nearZ, farZ;
+		rinfo.Camera.Get_Zbuffer_Range(nearZ, farZ);
+		rinfo.Camera.Set_Zbuffer_Range(nearZ, farZ - ZBias);
+		rinfo.Camera.Apply();
+		WW3D::Enable_Texturing(false);
+		Renderer::Set_Color_Write_Mask(previousMask & Renderer::ColorWriteRGB);
+		Renderer::Set_Fill_Mode(Renderer::FillMode::Wireframe);
+		Customized_Render(rinfo);
+		Flush(rinfo);
+
+		Renderer::Set_Fill_Mode(Renderer::FillMode::Solid);
+		Renderer::Set_Color_Write_Mask(previousMask);
+		WW3D::Enable_Texturing(texturing);
+		rinfo.Camera.Set_Zbuffer_Range(nearZ, farZ);
+		rinfo.Camera.Apply();
+		return;
+	}
 
 	//Override the behind building selection if it's not available on current hardware (needs stencil).
 	TheWritableGlobalData->m_enableBehindBuildingMarkers = TheWritableGlobalData->m_enableBehindBuildingMarkers && Renderer::Has_Stencil();

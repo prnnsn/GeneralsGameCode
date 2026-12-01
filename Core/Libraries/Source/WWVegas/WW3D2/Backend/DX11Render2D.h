@@ -8,6 +8,7 @@
 #include <memory>
 
 struct Render2DTriangles;
+struct RenderViewportEffect;
 class ShaderClass;
 class TextureClass;
 
@@ -39,7 +40,7 @@ public:
     HRESULT Initialize(Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics);
     HRESULT Submit(ID3D11DeviceContext &context, const Render2DTriangles &batch, const ShaderClass &shader,
                    const TextureClass *texture, const DX11States::Sampler &sampler, Renderer::Cull cull,
-                   bool grayscale);
+                   bool grayscale, const RenderViewportEffect *effect = nullptr);
 
 private:
     Microsoft::WRL::ComPtr<ID3D11Device> device;

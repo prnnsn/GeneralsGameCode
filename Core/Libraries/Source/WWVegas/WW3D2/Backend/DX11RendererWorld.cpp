@@ -337,6 +337,27 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass *texture)
 
 void Renderer::Clear_Untracked_Texture(unsigned stage) { Set_Texture(stage, nullptr); }
 
+void Renderer::Set_Projected_Alpha_Mask(TextureClass *texture, const Matrix4x4 *projection)
+{
+    auto &world = RendererDevice().World();
+    world.alphaMask.Reset();
+    if (!texture || !projection)
+        return;
+
+    if (!texture->Is_Initialized())
+        texture->Init();
+    world.alphaMask = static_cast<ID3D11ShaderResourceView *>(
+        texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11));
+    auto &uv = world.alphaMaskCoordinates;
+    uv.source = UVSource::ViewPosition;
+    uv.mode = UVTransformMode::Affine;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        uv.u[i] = (*projection)[0][i];
+        uv.v[i] = (*projection)[1][i];
+    }
+}
+
 void Renderer::Set_Affine_Texture_Coordinates(unsigned stage, unsigned index, const Matrix4x4 &transform)
 {
     StoreCoordinates(stage, index == 0 ? UVSource::UV0 : UVSource::UV1, UVTransformMode::Affine, &transform);
@@ -350,6 +371,11 @@ void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
 void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 &transform)
 {
     StoreCoordinates(stage, UVSource::ViewPosition, UVTransformMode::Projected, &transform);
+}
+
+void Renderer::Set_Screen_Texture_Coordinates(unsigned stage)
+{
+    StoreCoordinates(stage, UVSource::ScreenPosition, UVTransformMode::Disabled, nullptr);
 }
 
 void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)

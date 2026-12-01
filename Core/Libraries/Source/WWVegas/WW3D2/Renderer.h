@@ -84,6 +84,15 @@ struct Render2DTriangles
     float z;
 };
 
+struct RenderViewportEffect
+{
+    enum class Mode { Copy = 1, Monochrome, FrameMask, CircleMask };
+    Mode mode = Mode::Copy;
+    TextureClass *mask = nullptr;
+    // Monochrome uses RGB tint and fade. CircleMask uses UV scale and offset.
+    float parameters[4] = {};
+};
+
 enum RenderTransform
 {
     RenderTransform_World,
@@ -184,6 +193,8 @@ public:
     // supplies the device-specific state for the whole 2D draw.
     static void Draw_2D_Triangles(const Render2DTriangles & batch, const RenderViewport & viewport,
                                   const ShaderClass & shader, TextureClass * texture, bool grayscale);
+    static bool Draw_Viewport_Effect(const Render2DTriangles &batch, const RenderViewport &viewport,
+                                     const ShaderClass &shader, TextureClass &source, const RenderViewportEffect &effect);
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
@@ -195,6 +206,7 @@ public:
     static bool Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
                                       bool initialize);
     static void Apply_Missing_Texture_2D(TextureBaseClass & target);
+    static bool Is_Missing_Texture_2D(const TextureBaseClass &target);
 
     // Map all levels or release any partial mapping and return zero.
     // Both arrays must have capacity entries. Call Unmap on the render thread
@@ -219,6 +231,8 @@ public:
     // One reference to the current back buffer. Release it before a device reset.
     static SurfaceClass * Get_Back_Buffer_Surface();
     static bool Copy_Current_Color_To_Texture(TextureClass *& texture);
+    // While active, world draws write a camera-projected texture's alpha and depth.
+    static void Set_Projected_Alpha_Mask(TextureClass *texture, const Matrix4x4 *projection);
     static void Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format);
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
@@ -334,6 +348,7 @@ public:
     static void Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform);
     static void Set_Camera_Space_Texture_Coordinates(unsigned stage);
     static void Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform);
+    static void Set_Screen_Texture_Coordinates(unsigned stage);
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
     static void Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine);
     // Native water program: stages 2 and 3 supply highlights and moving noise.

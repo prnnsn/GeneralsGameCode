@@ -26,6 +26,7 @@ public:
     bool Publish(TextureBaseClass &target, RenderTexture2DHandle &texture, bool initialize) const override;
     void Release(RenderTexture2DHandle &texture) const override;
     void Apply_Missing(TextureBaseClass &target) const override;
+    bool Is_Missing(const TextureBaseClass &target) const;
 
 private:
     HRESULT Create_Missing_Texture() const;

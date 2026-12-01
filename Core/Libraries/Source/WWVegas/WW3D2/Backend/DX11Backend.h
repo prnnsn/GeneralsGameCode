@@ -62,6 +62,8 @@ struct WorldDrawParameters
 
 struct WorldDrawState : WorldDrawParameters
 {
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> alphaMask;
+    DX11FixedFunction::TextureCoordinateTransform alphaMaskCoordinates;
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     RenderBuffers::VertexLayout layout = {};
     unsigned vertexCount = 0;
@@ -101,7 +103,8 @@ public:
     HRESULT RestoreDefaultTarget();
     HRESULT SetViewport(const RenderViewport &viewport) const;
     HRESULT Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
-                   const ShaderClass &shader, TextureClass *texture, bool grayscale) const;
+                   const ShaderClass &shader, TextureClass *texture, bool grayscale,
+                   const RenderViewportEffect *effect = nullptr) const;
     HRESULT DrawWorld(RenderBuffers::Topology topology, unsigned startIndex, unsigned primitives,
                       unsigned minVertex, unsigned vertexCount);
     HRESULT Clear(const float *color, UINT depthStencilFlags, float depth, UINT8 stencil);

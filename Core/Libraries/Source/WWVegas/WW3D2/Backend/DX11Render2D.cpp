@@ -123,7 +123,7 @@ HRESULT Render2DPass::Initialize(Microsoft::WRL::ComPtr<ID3DBlob> &diagnostics)
 
 HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangles &batch, const ShaderClass &shader,
                              const TextureClass *texture, const DX11States::Sampler &sampler, Renderer::Cull cull,
-                             bool grayscale)
+                             bool grayscale, const RenderViewportEffect *effect)
 {
     using namespace DX11FixedFunction;
     const ShaderClass &effective = grayscale ? ShaderClass::_PresetOpaqueShader : shader;
@@ -149,6 +149,11 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
 
     const auto output = Get_Render_Shader_Output(effective);
     TextureStageConstants stages = {primary, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled};
+    if (effect)
+    {
+        stages.viewportEffect = static_cast<unsigned>(effect->mode);
+        std::copy(std::begin(effect->parameters), std::end(effect->parameters), stages.viewportEffectParameters);
+    }
     if (output.alphaTest)
     {
         stages.alphaTest = output.alphaCompare == Renderer::Compare::LessEqual ? AlphaTest::LessEqual : AlphaTest::GreaterEqual;
@@ -158,7 +163,9 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
     DX11States::DepthStencil depth;
     depth.depthWrite = effective.Get_Depth_Mask() == ShaderClass::DEPTH_WRITE_ENABLE;
     depth.depthCompare = static_cast<Renderer::Compare>(effective.Get_Depth_Compare());
-    const DX11States::Blend blend = {output.blendEnabled, output.source, output.destination};
+    DX11States::Blend blend = {output.blendEnabled, output.source, output.destination};
+    if (effect)
+        blend.colorWriteMask = Renderer::ColorWriteRGB;
 
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthState;
     Microsoft::WRL::ComPtr<ID3D11BlendState> blendState;
@@ -180,6 +187,15 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
     if (FAILED(result))
         return result;
 
+    if (effect && effect->mask)
+    {
+        result = DX11Textures::BindW3DTexture2D(context, 1, *effect->mask);
+        if (FAILED(result))
+            return result;
+        auto *maskSampler = samplerState.Get();
+        context.PSSetSamplers(1, 1, &maskSampler);
+    }
+
     if (!textured)
     {
         ID3D11ShaderResourceView *empty = nullptr;
@@ -190,12 +206,19 @@ HRESULT Render2DPass::Submit(ID3D11DeviceContext &context, const Render2DTriangl
     context.RSSetState(rasterizer.Get());
     context.OMSetDepthStencilState(depthState.Get(), 0);
     context.OMSetBlendState(blendState.Get(), nullptr, 0xffffffffu);
-    return stream.Submit(context, batch);
+    result = stream.Submit(context, batch);
+    if (effect)
+    {
+        ID3D11ShaderResourceView *empty[2] = {};
+        context.PSSetShaderResources(0, 2, empty);
+    }
+    return result;
 }
 }
 
 HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const RenderViewport &viewport,
-                                   const ShaderClass &shader, TextureClass *texture, bool grayscale) const
+                                   const ShaderClass &shader, TextureClass *texture, bool grayscale,
+                                   const RenderViewportEffect *effect) const
 {
     if (!IsRenderThread())
         return E_UNEXPECTED;
@@ -220,7 +243,7 @@ HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const Render
         pass2D = std::move(pass);
     }
 
-    if (!WW3D::Is_Texturing_Enabled())
+    if (!effect && !WW3D::Is_Texturing_Enabled())
         texture = nullptr;
     DX11States::Sampler sampler;
     if (texture && (shader.Uses_Texture() || grayscale))
@@ -231,8 +254,16 @@ HRESULT DX11Backend::Device::Draw2D(const Render2DTriangles &batch, const Render
         sampler.maxAnisotropy = std::clamp<int>(WW3D::Get_Anisotropy_Level(), 1, D3D11_MAX_MAXANISOTROPY);
     }
 
+    if (effect)
+    {
+        sampler.u = sampler.v = Renderer::TextureAddress::Clamp;
+        sampler.min = sampler.mag = Renderer::TextureFilter::Linear;
+        if (effect->mask && !effect->mask->Is_Initialized())
+            effect->mask->Init();
+    }
+
     const auto cull = ShaderClass::Is_Backface_Culling_Inverted() ? Renderer::Cull::CounterClockwise : Renderer::Cull::Clockwise;
-    const HRESULT result = pass2D->Submit(*ImmediateContext(), batch, shader, texture, sampler, cull, grayscale && texture);
+    const HRESULT result = pass2D->Submit(*ImmediateContext(), batch, shader, texture, sampler, cull, grayscale && texture, effect);
     if (result == S_OK && texture && (shader.Uses_Texture() || grayscale) &&
         texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) &&
         IsRenderingToBackBuffer())
