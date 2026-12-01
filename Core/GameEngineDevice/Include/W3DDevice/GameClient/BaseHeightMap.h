@@ -48,6 +48,7 @@ class W3DAssetManager;
 class SimpleSceneClass;
 class W3DScorchInterface;
 class W3DShroud;
+class Matrix4x4;
 class W3DPropDrawModuleData;
 class W3DPropBuffer;
 class W3DTreeDrawModuleData;
@@ -185,6 +186,7 @@ public:
 	void removeTerrainBibHighlighting();
 
 	W3DShroud *getShroud()	{return m_shroud;}
+	TextureClass *getProjectedShroud(Matrix4x4 &projection) const;
 	void updateShorelineTiles(Int minX, Int minY, Int maxX, Int maxY, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
 	void updateShorelineTile(Int X, Int Y, Int Border, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
 	void recordShoreLineSortInfos();

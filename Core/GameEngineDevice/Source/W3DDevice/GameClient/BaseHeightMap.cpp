@@ -2281,6 +2281,30 @@ void BaseHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 
 }
 
+TextureClass *BaseHeightMapRenderObjClass::getProjectedShroud(Matrix4x4 &projection) const
+{
+	if (!m_shroud)
+		return nullptr;
+	auto *texture = m_shroud->getShroudTexture();
+	const float cellWidth = m_shroud->getCellWidth(), cellHeight = m_shroud->getCellHeight();
+	const float worldWidth = cellWidth * m_shroud->getTextureWidth();
+	const float worldHeight = cellHeight * m_shroud->getTextureHeight();
+	if (!texture || worldWidth <= 0 || worldHeight <= 0)
+		return nullptr;
+
+	Matrix4x4 view, inverseView;
+	Renderer::Get_Transform(RenderTransform_View, view);
+	if (!Matrix4x4::Inverse(&inverseView, nullptr, &view))
+		return nullptr;
+
+	// The shroud texture reserves its first row and column for the border.
+	Matrix4x4 worldToShroud(true);
+	worldToShroud[0].Set(1.0f / worldWidth, 0, 0, (cellWidth - m_shroud->getDrawOriginX()) / worldWidth);
+	worldToShroud[1].Set(0, 1.0f / worldHeight, 0, (cellHeight - m_shroud->getDrawOriginY()) / worldHeight);
+	projection = worldToShroud * inverseView;
+	return texture;
+}
+
 /**Render parts of terrain that are along the coast line and have vertices directly under the
 water plane.  Applying a custom render to these polygons allows for a smoother land->water
 transition*/

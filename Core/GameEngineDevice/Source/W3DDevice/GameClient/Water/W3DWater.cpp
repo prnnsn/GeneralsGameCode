@@ -1536,8 +1536,6 @@ void WaterRenderObjClass::renderMirror(CameraClass *cam)
 //DECLARE_PERF_TIMER(Water)
 void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
 	//USE_PERF_TIMER(Water)
 	if (TheTerrainRenderObject && !TheTerrainRenderObject->getMap())
 		return;	//no map has been loaded yet.
@@ -1563,6 +1561,13 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE)
 	{
 		WW3D::Add_To_Static_Sort_List(this, sort_level);
+		return;
+	}
+
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		if (m_waterType == WATER_TYPE_0_TRANSLUCENT || m_waterType == WATER_TYPE_3_GRIDMESH)
+			renderWater();
 		return;
 	}
 
@@ -2708,7 +2713,9 @@ Real WaterRenderObjClass::getWaterHeight(Real x, Real y)
 //-------------------------------------------------------------------------------------------------
 void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 {
-	DX8Wrapper::Invalidate_Cached_Render_States();	///@todo: Figure out why rivers don't draw without reset of all states.
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (legacy)
+		DX8Wrapper::Invalidate_Cached_Render_States();	///@todo: Figure out why rivers don't draw without reset of all states.
 
 	Int rectangleCount = pTrig->getNumPoints()/2;
 	rectangleCount--;
@@ -2716,7 +2723,7 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	Real bumpFactor = 5;
 	static Bool doWobble = true;
 
-	if (m_disableRiver) return;
+	if (m_disableRiver || rectangleCount <= 0) return;
 
 	//allocate 2 triangles per side with 3 indices per triangle
 	const Int indexCount = (rectangleCount+1)*2*3;
@@ -2725,12 +2732,11 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	if (indexCount > DynamicIBAccessClass::MAX_INDEX_COUNT)
 		return;
 
-	m_drawingRiver = true;
-
 	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_DX8,indexCount);
 	{
 		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
  		UnsignedShort *curIb = lockib.Get_Index_Array();
+		if (!curIb) return;
 		for (Int i=0; i<rectangleCount; i++)
 		{
 			//triangle 1
@@ -2817,18 +2823,20 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	}
 	bumpFactor = endLen/BUMP_SIZE;
 
+	if (endLen <= 0)
+		return;
 	Real lengthOfRiver = (totalLen/2)-endLen;
 	Real repeatCount = lengthOfRiver / (endLen);
 
 	Real vScale=(Real)repeatCount/(Real)rectangleCount;
 
 #define HEIGHT_TO_USE (0.5f)
-	if (innerNdx >= pTrig->getNumPoints()-1) return;
 	//allocate 2 vertices per side
 	DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,(rectangleCount+1)*2);
 	{
 		DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 		VertexFormatXYZNDUV2* vb=lock.Get_Formatted_Vertex_Array();
+		if (!vb) return;
 
 		Real constA=3*m_riverVOrigin;
 
@@ -2897,11 +2905,18 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		}
 	}
 
+	m_drawingRiver = true;
+
 	Matrix3D tm(1);
 
 	Renderer::Set_Transform(RenderTransform_World,tm);	//position the water surface
-	DX8Wrapper::Set_Index_Buffer(ib_access,0);
-	DX8Wrapper::Set_Vertex_Buffer(vb_access);
+	Renderer::Set_Index_Buffer(ib_access,0);
+	Renderer::Set_Vertex_Buffer(vb_access);
+	if (!legacy)
+	{
+		drawWaterWithRenderer(rectangleCount * 2, (rectangleCount + 1) * 2, TRUE);
+		return;
+	}
 	DX8Wrapper::Set_Texture(0,m_riverTexture);	//set to blue
 
 	setupJbaWaterShader();
@@ -2935,6 +2950,68 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(D3DRS_CULLMODE, cull);
 
 
+}
+
+void WaterRenderObjClass::drawWaterWithRenderer(Int triangles, Int vertices, Bool river)
+{
+	if (!m_riverTexture)
+		return;
+
+	const bool additive = TheWaterTransparency->m_additiveBlend;
+	ShaderClass shader = additive ? ShaderClass::_PresetAdditiveShader : ShaderClass::_PresetAlphaShader;
+	shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	m_riverTexture->Get_Filter().Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_BEST);
+	Renderer::Set_Material(m_vertexMaterialClass);
+	Renderer::Set_Texture(0, m_riverTexture);
+	Renderer::Set_Texture_Min_Filter(0, Renderer::TextureFilter::Linear);
+	Renderer::Set_Texture_Mag_Filter(0, Renderer::TextureFilter::Linear);
+	Renderer::Set_Passthrough_Coordinates(0, 0);
+	Renderer::Set_Texture(1, nullptr);
+	if (river)
+	{
+		// River vertices already carry shroud. The edge map contributes only alpha.
+		if (m_riverAlphaEdge)
+		{
+			shader.Set_Post_Detail_Alpha_Func(ShaderClass::DETAILALPHA_SCALE);
+			Renderer::Set_Texture(1, m_riverAlphaEdge);
+			Renderer::Set_Texture_Min_Filter(1, Renderer::TextureFilter::Linear);
+			Renderer::Set_Texture_Mag_Filter(1, Renderer::TextureFilter::Linear);
+			Renderer::Set_Passthrough_Coordinates(1, 1);
+		}
+	}
+	else if (TheTerrainRenderObject)
+	{
+		Matrix4x4 projection;
+		if (auto *texture = TheTerrainRenderObject->getProjectedShroud(projection))
+		{
+			shader.Set_Post_Detail_Color_Func(texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+				ShaderClass::DETAILCOLOR_BLEND : ShaderClass::DETAILCOLOR_SCALE);
+			Renderer::Set_Texture(1, texture);
+			Renderer::Set_Affine_Texture_Coordinates(1, 0, projection);
+			Renderer::Set_Camera_Space_Texture_Coordinates(1);
+		}
+	}
+
+	Renderer::Set_Shader(shader);
+	const auto previousMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+	// TheSuperHackers @feature The terrain writes shoreline opacity into destination
+	// alpha before water is drawn. Preserve it for later water polygons.
+	Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+	if (!river && Renderer::Get_Back_Buffer_Format() == WW3D_FORMAT_A8R8G8B8 &&
+		TheGlobalData->m_showSoftWaterEdge && TheWaterTransparency->m_transparentWaterDepth != 0)
+	{
+		Renderer::Set_Source_Blend(Renderer::BlendFactor::DestAlpha);
+		if (!additive)
+			Renderer::Set_Destination_Blend(Renderer::BlendFactor::InvDestAlpha);
+	}
+	else if (river && additive)
+		Renderer::Set_Source_Blend(Renderer::BlendFactor::SrcAlpha);
+
+	Renderer::Draw_Triangles(0, triangles, 0, vertices);
+	Renderer::Set_Color_Write_Mask(previousMask);
+	Renderer::Set_Passthrough_Coordinates(1, 0);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Texture(0, nullptr);
 }
 
 void WaterRenderObjClass::setupFlatWaterShader()
@@ -3267,6 +3344,11 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	Renderer::Set_Index_Buffer(ib_access,0);
 	Renderer::Set_Vertex_Buffer(vb_access);
 
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		drawWaterWithRenderer(rectangleCount * 2, uCount * vCount, FALSE);
+		return;
+	}
 	setupFlatWaterShader();// lorenzen sez use the alpha shader
 
 	//If video card supports it and it's enabled, feather the water edge using destination alpha

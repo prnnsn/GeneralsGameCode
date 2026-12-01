@@ -1951,31 +1951,23 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			Renderer::Set_Passthrough_Coordinates(0, pass);
 			drawTiles();
 		}
-		if (m_shroud && rinfo.Additional_Pass_Count())
+		if (rinfo.Additional_Pass_Count())
 		{
-			auto *texture = m_shroud->getShroudTexture();
-			const float cellWidth = m_shroud->getCellWidth(), cellHeight = m_shroud->getCellHeight();
-			const float worldWidth = cellWidth * m_shroud->getTextureWidth();
-			const float worldHeight = cellHeight * m_shroud->getTextureHeight();
-			Matrix4x4 view, inverseView;
-			Renderer::Get_Transform(RenderTransform_View, view);
-			if (texture && worldWidth > 0 && worldHeight > 0 && Matrix4x4::Inverse(&inverseView, nullptr, &view))
+			Matrix4x4 projection;
+			if (auto *texture = getProjectedShroud(projection))
 			{
-				// The shroud texture reserves its first row and column for the border.
-				Matrix4x4 projection(true);
-				projection[0].Set(1.0f / worldWidth, 0, 0, (cellWidth - m_shroud->getDrawOriginX()) / worldWidth);
-				projection[1].Set(0, 1.0f / worldHeight, 0, (cellHeight - m_shroud->getDrawOriginY()) / worldHeight);
 				ShaderClass shader = texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
 					ShaderClass::_PresetAlphaSpriteShader : ShaderClass::_PresetMultiplicativeSpriteShader;
 				shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
 				shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
 				Renderer::Set_Shader(shader);
 				Renderer::Set_Texture(0, texture);
-				Renderer::Set_Affine_Texture_Coordinates(0, 0, projection * inverseView);
+				Renderer::Set_Affine_Texture_Coordinates(0, 0, projection);
 				Renderer::Set_Camera_Space_Texture_Coordinates(0);
 				drawTiles();
 			}
 		}
+		renderShoreLines(&rinfo.Camera);
 		Renderer::Set_Color_Write_Mask(oldMask);
 		Renderer::Set_Passthrough_Coordinates(0, 0);
 		Renderer::Set_Texture(0, nullptr);
