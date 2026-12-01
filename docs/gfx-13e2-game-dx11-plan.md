@@ -545,6 +545,23 @@ The trees' projected ground shadows belong to the projected-shadow package. The 
 
 
 
+## Zero Hour ground shadows and radius decals
+
+Win32 Release code candidate `ddd019eb332eceef40f4ac2c15aa21e27e7f3210` on `graphics/gfx-13e2-game-dx11`. DX11 executable SHA-256 `A8F1C8F773E462F34B9BBABB606E9F7C6D8E37B5AFE33940E9F820FAB0F97A1A`. DX8 reference SHA-256 `B094802E036E0CA1322EA4DEDE5F653FA28BEDEC35052F4708C47AFBF85FA46C`. Binaries and logs are in `Backups/GFX13e3-GroundDecals-20261201-132352Z`.
+
+- `d23d4cd63` enables the Zero Hour projected-shadow manager for ground decals. `W3DProjectedShadow.cpp` uses the existing height-map geometry, culling, textures and multiplicative, alpha and additive blending. DX11 streams the existing batches with terrain depth bias and RGB writes. Object and tree shadows use the 2D Shadows option. Radius decals retain their ability-controlled opacity and lifetime.
+- `ddd019eb3` preserves the explicit vertex layout in `DynamicVBAccessClass`. A temporary trace confirmed the runtime created decals while geometry upload rejected the stride because the access object reported the default two-UV layout. The single-UV upload works in the final build. DX8 retains its existing default dynamic vertex layout. No game assets, INI or replay formats change.
+
+| Check | Result |
+| --- | --- |
+| DX11 stock skirmish | On Tournament B at 1280×720 and MSAA 2×, small ground shadows appear below trees near the curved road. Selecting Spy Satellite from the base USA Command Center shows its white radius across snow and asphalt when the camera is zoomed out. Right-click removes the radius. The live test uses the final candidate. |
+| Default DX8 | Both games and both editors link. CTest passes both suites, 588 GoogleTest cases total. All three strict DX8 replays finish at the reference markers with zero CRC mismatches. Launcher options 1 and 2 start the expected builds and exit with code 0. The installed Contra EXE hash matches the previous package. |
+| Owner test | Pending. Compare tree shadows with 2D Shadows enabled and disabled on Tournament B. Use base USA Command Center's Spy Satellite to check radius placement at the snow, road and shore, zoom, cancel and repeat after another map load. |
+
+Run option 1 in `Compare-GroundDecals.cmd` for the experimental build and option 2 for the DX8 reference. Model-generated projection, volumetric shadows and stencil occlusion stay in the shadow work queue. For source rollback revert `ddd019eb3` and `d23d4cd63` in that order and rebuild.
+
+
+
 ## GFX 13e.3 acceptance
 
 | Gate | Required evidence |
