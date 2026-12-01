@@ -472,7 +472,7 @@ Win32 Release candidate `f18d1aa3b2243e30569126caa915f0041db4b4f2` on `graphics/
 | --- | --- |
 | Standard DX8 | Win32 Release games and both editors link. CTest passes both suites, 588 GoogleTest cases total. All three strict DX8 replays end at their reference markers with zero CRC mismatches. Installed Contra EXE SHA-256 matches its previous value. |
 | Experimental DX11 | Both comparison CMD options open the appropriate executable and return exit code 0 after closing the game window. Both stock replay scenes present terrain and HUD at 800×600. Captures are from game time 00:01.15 and do not establish track/scorch visibility or complete rendered replay CRC. |
-| Owner test | Pending. Compare stock Zero Hour on both launcher options. Drive a standard China BattleMaster (War Factory) over flat terrain and turn. Check the marks while zooming and after moving away. Use a standard China MiG (Airfield) against exposed ground to generate a persistent scorch. Reload a second map and check that marks from the first have cleared. |
+| Owner test | PASS for code candidate f18d1aa3b. Vehicle tracks and scorch marks were visible. Neither flickered when zooming. Both cleared after loading another map. |
 
 Both changes are confined to terrain marks. For source rollback, revert the corresponding code commit and rebuild the experimental executable.
 
