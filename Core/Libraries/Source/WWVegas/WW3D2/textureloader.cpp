@@ -58,7 +58,9 @@
 #include "dx8caps.h"
 #include "missingtexture.h"
 #include "WWLib/TARGA.h"
+#ifndef RTS_DX11_GAME
 #include <d3dx8tex.h>
+#endif
 #include "WWDebug/wwmemlog.h"
 #include "formconv.h"
 #include "texturethumbnail.h"

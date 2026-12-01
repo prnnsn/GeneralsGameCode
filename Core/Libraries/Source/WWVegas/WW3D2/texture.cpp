@@ -44,7 +44,9 @@
 
 #include <utility>
 #include <d3d8.h>
+#ifndef RTS_DX11_GAME
 #include <d3dx8core.h>
+#endif
 #include "dx8wrapper.h"
 #include "WWLib/TARGA.h"
 #include <WWLib/nstrdup.h>

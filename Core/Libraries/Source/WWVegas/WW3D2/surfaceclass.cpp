@@ -42,7 +42,9 @@
 #include "WWLib/bound.h"
 #include "Renderer.h"
 #include <algorithm>
+#ifndef RTS_DX11_GAME
 #include <d3dx8.h>
+#endif
 #include <limits>
 #include <utility>
 #include <vector>
@@ -443,6 +445,7 @@ void SurfaceClass::Copy(
 		Copy_Storage_Region(dstx, dsty, srcx, srcy, width, height, *const_cast<SurfaceClass *>(other));
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	if (!D3DSurface || !other->D3DSurface)
 		return;
 
@@ -479,6 +482,7 @@ void SurfaceClass::Copy(
 
 		DX8_ErrorCode(D3DXLoadSurfaceFromSurface(D3DSurface,nullptr,&dest,other->D3DSurface,nullptr,&src,D3DX_FILTER_NONE,0));
 	}
+#endif
 }
 
 bool SurfaceClass::Copy_Storage_Region(unsigned dstx, unsigned dsty, unsigned srcx, unsigned srcy,
@@ -527,6 +531,7 @@ void SurfaceClass::Stretch_Copy(
 			Copy_Storage_Region(dstx, dsty, srcx, srcy, dstwidth, dstheight, *const_cast<SurfaceClass *>(other));
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	if (!D3DSurface || !other->D3DSurface)
 		return;
 
@@ -547,6 +552,7 @@ void SurfaceClass::Stretch_Copy(
 	dest.bottom=dsty+dstheight;
 
 	DX8_ErrorCode(D3DXLoadSurfaceFromSurface(D3DSurface,nullptr,&dest,other->D3DSurface,nullptr,&src,D3DX_FILTER_TRIANGLE ,0));
+#endif
 }
 
 // Finds the bounding box of non zero pixels in the region.

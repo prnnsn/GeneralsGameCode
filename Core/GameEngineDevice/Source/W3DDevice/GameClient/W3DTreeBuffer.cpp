@@ -92,7 +92,10 @@ enum
 #include "WW3D2/matinfo.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+#include "d3dx8math.h"
+#ifndef RTS_DX11_GAME
 #include "d3dx8tex.h"
+#endif
 
 
 // If TEST_AND_BLEND is defined, it will do an alpha test and blend.  Otherwise just alpha test. jba. [5/30/2003]
@@ -135,7 +138,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 	Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 	Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 	{
 		// TheSuperHackers @feature Publish the packed tree atlas and each tile's existing BGRA mip chain.
 		constexpr unsigned tileLevels = MIP_LEVELS_7;
@@ -177,6 +180,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		return published ? height : 0;
 	}
 
+#else
 	IDirect3DSurface8 *surface_level;
 	D3DSURFACE_DESC surface_desc;
 	D3DLOCKED_RECT locked_rect;
@@ -239,6 +243,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
 	}
 	return(surface_desc.Height);
+#endif
 }
 
 

@@ -253,6 +253,7 @@ if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
         message(FATAL_ERROR "Experimental DX11 Generals requires modern Windows and a configuration without extras")
     endif()
     set(g_ww3d2_backend corei_ww3d2_dx11)
+    target_compile_definitions(g_ww3d2 PRIVATE RTS_DX11_GAME)
 endif()
 
 target_link_libraries(g_ww3d2 PRIVATE

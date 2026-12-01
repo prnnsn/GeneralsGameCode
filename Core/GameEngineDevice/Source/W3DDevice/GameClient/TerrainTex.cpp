@@ -53,7 +53,10 @@
 #include "Common/GlobalData.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "d3dx8math.h"
+#ifndef RTS_DX11_GAME
 #include "d3dx8tex.h"
+#endif
 
 /******************************************************************************
 						TerrainTextureClass
@@ -132,12 +135,14 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 	const unsigned height = size.height;
 	if (!write.Finish())
 		return 0;
+#ifndef RTS_DX11_GAME
 	if (auto *legacy = Peek_D3D_Texture())
 	{
 		DX8_ErrorCode(D3DXFilterTexture(legacy, nullptr, 0, D3DX_FILTER_BOX));
 		if (WW3D::Get_Texture_Reduction())
 			legacy->SetLOD(WW3D::Get_Texture_Reduction());
 	}
+#endif
 	return height;
 }
 
@@ -396,6 +401,7 @@ Bool TerrainTextureClass::updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell
 		}
 	};
 
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
 		Renderer::TextureMipWrite write;
@@ -407,6 +413,7 @@ Bool TerrainTextureClass::updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell
 		auto *texture = Peek_D3D_Texture();
 		return texture && SUCCEEDED(D3DXFilterTexture(texture, nullptr, 0, D3DX_FILTER_BOX));
 	}
+#endif
 
 	auto texture = Renderer::Create_Load_Texture_2D(extent, extent, WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_ALL);
 	unsigned char *pixels[32]{};
@@ -857,10 +864,12 @@ int AlphaEdgeTextureClass::update(WorldHeightMap *htMap)
 	const unsigned height = size.height;
 	if (!write.Finish())
 		return 0;
+#ifndef RTS_DX11_GAME
 	if (auto *legacy = Peek_D3D_Texture())
 	{
 		DX8_ErrorCode(D3DXFilterTexture(legacy, nullptr, 0, D3DX_FILTER_BOX));
 	}
+#endif
 	return height;
 }
 

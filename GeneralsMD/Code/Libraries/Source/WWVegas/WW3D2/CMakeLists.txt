@@ -258,6 +258,7 @@ if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
         message(FATAL_ERROR "Experimental DX11 requires modern Windows and a Zero Hour configuration without extras or the standalone startup check")
     endif()
     set(z_ww3d2_backend corei_ww3d2_dx11)
+    target_compile_definitions(z_ww3d2 PRIVATE RTS_DX11_GAME)
 endif()
 
 target_link_libraries(z_ww3d2 PRIVATE
