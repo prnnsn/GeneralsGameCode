@@ -145,6 +145,13 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
         material->Release_Ref();
     }
     const bool sorted = !castShadow && !receiveShadow && model.Get_Sort_Level() != SORT_LEVEL_NONE && !renderInfo.shroud_projection;
+    // TheSuperHackers @bugfix Use the W3D scene opacity for placement previews
+    // and fades. Static-sort meshes carry the opacity saved at submission.
+    const float opacity = castShadow || receiveShadow ? 1.0f :
+        std::clamp(sorted ? mesh.Get_Alpha_Override() : renderInfo.alphaOverride, 0.0f, 1.0f);
+    if (opacity == 0.0f)
+        return true;
+    auto &stages = DX11Backend::RendererDevice().World().stages;
     Set_Light_Environment(sorted ? mesh.Get_Lighting_Environment() : renderInfo.light_environment);
     const ScopedMeshShroud shroud(renderInfo.shroud_projection);
     Set_Passthrough_Coordinates(0, 0);
@@ -237,12 +244,29 @@ bool Renderer::Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo)
                 {
                     Set_Material(batch.material);
                     Set_Normalize_Normals(mesh.Get_ObjectScale() != 1.0f);
-                    Set_Shader(batch.shader);
+                    auto shader = batch.shader;
+                    if (opacity < 1.0f && shader.Get_Color_Mask() == ShaderClass::COLOR_WRITE_ENABLE)
+                    {
+                        const bool additive = shader.Get_Src_Blend_Func() == ShaderClass::SRCBLEND_ONE &&
+                            shader.Get_Dst_Blend_Func() == ShaderClass::DSTBLEND_ONE;
+                        if (additive)
+                            stages.outputColorScale = opacity;
+                        else
+                        {
+                            shader.Set_Src_Blend_Func(ShaderClass::SRCBLEND_SRC_ALPHA);
+                            shader.Set_Dst_Blend_Func(ShaderClass::DSTBLEND_ONE_MINUS_SRC_ALPHA);
+                        }
+                        // Cutouts use the authored alpha before the draw fades.
+                        stages.outputAlphaScale = opacity;
+                    }
+                    Set_Shader(shader);
                     Set_Texture(0, batch.primary);
                     Set_Texture(1, batch.detail);
                 }
                 Draw_Triangles(static_cast<unsigned short>(triangle * 3), static_cast<unsigned short>(end - triangle),
                                0, static_cast<unsigned short>(vertexCount));
+                stages.outputAlphaScale = 1.0f;
+                stages.outputColorScale = 1.0f;
                 triangle = end;
             }
             first += count;

@@ -45,7 +45,8 @@ struct alignas(16) TextureStageConstants
     AlphaTest alphaTest;
     std::uint32_t alphaReference = 0; // Legacy 8-bit alpha reference.
     MeshShroudMode shroud = MeshShroudMode::Disabled;
-    std::uint32_t padding[2] = {};
+    float outputAlphaScale = 1.0f;
+    float outputColorScale = 1.0f;
 };
 static_assert(sizeof(TextureStageConstants) == 32);
 
@@ -347,6 +348,8 @@ cbuffer TextureStages : register(b1)
     uint alphaTestMode;
     uint alphaReference;
     uint meshShroudMode;
+    float outputAlphaScale;
+    float outputColorScale;
 };
 
 float4 OutputDecal(VertexOutput input) : SV_Target0
@@ -420,7 +423,8 @@ float4 OutputTextureStages(VertexOutput input) : SV_Target0
         const float4 shroud = meshShroudTexture.Sample(meshShroudSampler, input.meshShroudUV);
         current.rgb = meshShroudMode == 1 ? current.rgb * shroud.rgb : lerp(current.rgb, shroud.rgb, shroud.a);
     }
-    return ApplyFog(current, input.fog);
+    const float4 fogged = ApplyFog(current, input.fog);
+    return float4(fogged.rgb * outputColorScale, fogged.a * outputAlphaScale);
 }
 
 cbuffer TerrainCoordinates : register(b6)

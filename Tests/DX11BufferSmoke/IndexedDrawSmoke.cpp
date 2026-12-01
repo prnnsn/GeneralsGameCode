@@ -651,6 +651,12 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
          ClearPixel, ClearPixel},
         {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled, 255},
          {255, 21, 0, 95}, {0, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual,
+          0x60, MeshShroudMode::Disabled, 0.45f},
+         ClearPixel, {0, 255, 128, 43}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled,
+          0, MeshShroudMode::Disabled, 0.45f, 0.45f},
+         {115, 9, 0, 43}, {0, 115, 58, 43}},
     };
     for (unsigned i = 0; i < std::size(cases); ++i)
     {
@@ -664,7 +670,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         // fixtures remain exact, including every channel of rejected pixels.
         const bool arithmetic = test.constants.primary != PrimaryColor::Select ||
             (test.constants.detail != DetailColor::Keep && test.constants.detail != DetailColor::Select) ||
-            test.constants.alpha == DetailAlpha::Scale || test.constants.alpha == DetailAlpha::AddSmooth;
+            test.constants.alpha == DetailAlpha::Scale || test.constants.alpha == DetailAlpha::AddSmooth ||
+            test.constants.outputAlphaScale != 1.0f || test.constants.outputColorScale != 1.0f;
         const int leftTolerance = arithmetic && test.left != ClearPixel ? 1 : 0;
         const int rightTolerance = arithmetic && test.right != ClearPixel ? 1 : 0;
         if (!submitted ||
