@@ -452,18 +452,21 @@ bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &
     const struct
     {
         UVSource source;
-        unsigned localViewer;
+        unsigned localViewer, lighting;
         float normalX;
         float normalZ;
         std::array<unsigned char, 4> left;
     } cases[] = {
-        {UVSource::ViewNormal, 1, 0.6f, -0.8f, second},
-        {UVSource::ViewReflection, 1, 0.0f, -1.0f, first},
-        {UVSource::ViewReflection, 0, 0.6f, -0.8f, second}
+        {UVSource::ViewNormal, 1, 1, 0.6f, -0.8f, second},
+        {UVSource::ViewNormal, 1, 0, 0.6f, -0.8f, second},
+        {UVSource::ViewReflection, 1, 1, 0.0f, -1.0f, first},
+        {UVSource::ViewReflection, 1, 0, 0.0f, -1.0f, first},
+        {UVSource::ViewReflection, 0, 1, 0.6f, -0.8f, second}
     };
     for (const auto &test : cases)
     {
         light.localViewer = test.localViewer;
+        light.lightingEnabled = test.lighting;
         light.normalToView[0][2] = test.normalX;
         light.normalToView[2][2] = test.normalZ;
         coordinates.primary.source = test.source;
@@ -483,7 +486,7 @@ bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &
     context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
     buffer = nullptr;
     context.VSSetConstantBuffers(3, 1, &buffer);
-    std::puts("DX8 reference camera normal and local/distant reflection pixels verified");
+    std::puts("DX8 reference camera normal and local/distant reflection pixels verified with and without lighting");
     return true;
 }
 
@@ -827,6 +830,7 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         {{10, 23, {64, 5, 0, 95}, 1, true}, {20, 23, {0, 255, 128, 96}}, {0, 0, ClearPixel}},
         "Overlapping projected mesh shadows preserve alpha"))
         return false;
+    std::puts("Overlapping projected mesh shadows preserve alpha and pixels outside the projection");
 
     auto unsupported = linearSampler;
     unsupported.min = Renderer::TextureFilter::Anisotropic;
