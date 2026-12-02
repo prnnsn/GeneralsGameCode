@@ -96,7 +96,9 @@
                 "strategy": "external"
             },
             "cacheVariables": {
-                "RTS_FLAGS": "/W3"
+                "RTS_FLAGS": "/W3",
+                "RTS_BUILD_GENERALS": "OFF",
+                "RTS_BUILD_ZEROHOUR": "ON"
             },
             "vendor": {
                 "jetbrains.com/clion": {
@@ -140,7 +142,9 @@
                 "strategy": "external"
             },
             "cacheVariables": {
-                "RTS_FLAGS": "/W3"
+                "RTS_FLAGS": "/W3",
+                "RTS_BUILD_GENERALS": "OFF",
+                "RTS_BUILD_ZEROHOUR": "ON"
             },
             "vendor": {
                 "jetbrains.com/clion": {

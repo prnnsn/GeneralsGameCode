@@ -89,16 +89,6 @@ jobs:
             echo "changed=true" >> $GITHUB_OUTPUT
           fi
 
-  build-generals:
-    needs: detect-scm-changes
-    if: needs.detect-scm-changes.outputs.changed == 'true'
-    name: Build Generals
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "Generals"
-      preset: "win32"
-      tools: true
-
   build-generalsmd:
     needs: detect-scm-changes
     if: needs.detect-scm-changes.outputs.changed == 'true'
@@ -111,15 +101,9 @@ jobs:
 
   package:
     name: Package Weekly Builds
-    needs: [build-generals, build-generalsmd, get-date]
+    needs: [build-generalsmd, get-date]
     runs-on: ubuntu-latest
     steps:
-      - name: Download Generals Win32 Release
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        with:
-          name: Generals-win32+t
-          path: generals-win32-artifacts
-
       - name: Download Zero Hour Win32 Release
         uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
@@ -154,15 +138,13 @@ jobs:
             unzip -t "$archive"
           }
 
-          package_game generals-win32-artifacts "generals-weekly-$RELEASE_DATE.zip" generalsv.exe V
           package_game generalsmd-win32-artifacts "generalszh-weekly-$RELEASE_DATE.zip" generalszh.exe ZH wdump.exe
 
-      - name: Upload Weekly ZIPs
+      - name: Upload Weekly ZIP
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: weekly-packages
           path: |
-            generals-weekly-${{ needs.get-date.outputs.date }}.zip
             generalszh-weekly-${{ needs.get-date.outputs.date }}.zip
           retention-days: 7
           if-no-files-found: error
@@ -218,7 +200,7 @@ jobs:
             printf '### Changelog\n%s\n' "$CHANGELOG_COMMITS"
           } > release-notes.md
 
-      - name: Download Weekly ZIPs
+      - name: Download Weekly ZIP
         uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: weekly-packages
@@ -232,7 +214,6 @@ jobs:
           prerelease: ${{ github.event.inputs.pre-release == 'true' }}
           body_path: release-notes.md
           files: |
-            generals-weekly-${{ needs.get-date.outputs.date }}.zip
             generalszh-weekly-${{ needs.get-date.outputs.date }}.zip
           fail_on_unmatched_files: true
         env:

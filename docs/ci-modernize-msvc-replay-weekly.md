@@ -15,19 +15,19 @@
 
 ## GenCI
 
-Каждая строка соответствует двум сборкам, по одной на игру. Первые шесть строк дают 12 поддерживаемых конфигураций MSVC Visual Studio 2022 x86. Явное решение владельца исключает MinGW и VC6 из активного GenCI. Исторические конфигурации и reusable workflow сохранены. [Решение MAIN](https://github.com/prnnsn/GeneralsGameCode/issues/149#issuecomment-7345882548)
+Первые шесть строк описывают поддерживаемые конфигурации Zero Hour на MSVC Visual Studio 2022 x86. ReleaseLog собирается отдельно для Replay Check. Активные MSVC-пресеты явно выбирают Zero Hour. Generals 1.08, MinGW и VC6 остаются историческими. [Решение владельца](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7346158059)
 
-| Пресет для Generals и GeneralsMD | Tools | Extras | CTest | Benchmarks | FFmpeg | Replay Check |
+| Пресет Zero Hour | Tools | Extras | CTest | Benchmarks | FFmpeg | Replay Check |
 | --- | --- | --- | --- | --- | --- | --- |
-| `win32` | Да | Да | Да | Сборка | — | Обе игры |
+| `win32` | Да | Да | Да | Сборка | — | Zero Hour |
 | `win32-profile` | Да | Да | Да | — | — | — |
 | `win32-debug` | Да | Да | Да | — | — | — |
-| `win32-vcpkg` | Да | Да | Да | — | Только GeneralsMD | — |
+| `win32-vcpkg` | Да | Да | Да | — | Да | — |
 | `win32-vcpkg-profile` | Да | Да | Да | — | — | — |
 | `win32-vcpkg-debug` | Да | Да | Да | — | — | — |
-| `win32-releaselog` | Да | Да | Да | — | — | Обе игры |
+| `win32-releaselog` | Да | Да | Да | — | — | Zero Hour |
 
-`detect-changes` выбирает игры по путям. Общие изменения и ручной dispatch выбирают обе игры. `cleanup-ccache` ждёт MSVC Release, Release Logging и оставшуюся матрицу обеих игр. `fail-fast: false` сохранён в обеих MSVC-матрицах.
+`detect-changes` выбирает игры по путям. Изменения Zero Hour, общих компонентов и ручной dispatch запускают матрицу ZH. `cleanup-ccache` ждёт три задания сборки MSVC для ZH. `fail-fast: false` сохранён.
 
 Тайм-аут активных jobs MSVC составляет 60 минут. Весь Replay Check сохраняет 15 минут, процесс игры сохраняет предел 10 минут. Предыдущая сборка GeneralsMD с vcpkg отработала 30 мин 9 сек, включая 20 мин 19 сек на configure, и была отменена на build. Время согласуется с прежним пределом 30 минут. Метаданные пока не позволяют установить причину отмены. [Job 141845351085](https://github.com/prnnsn/GeneralsGameCode/actions/runs/46417901882/job/141845351085)
 
@@ -35,25 +35,20 @@
 
 ```text
 detect-changes
-  ├─ build-generals-release       → replaycheck-generals
-  ├─ build-generals-releaselog    → replaycheck-generals-releaselog
   ├─ build-generalsmd-release     → replaycheck-generalsmd
   └─ build-generalsmd-releaselog  → replaycheck-generalsmd-releaselog
 ```
 
 | Workflow и producer | Артефакт producer и имя download | Рабочий каталог consumer | EXE и вход |
 | --- | --- | --- | --- |
-| GenCI, `build-generals-release` | `Generals-win32+t+e` | `build/` | `generalsv.exe`, `GeneralsReplays/Generals/1.08` |
-| GenCI, `build-generals-releaselog` | `Generals-win32-releaselog+t+e` | `build/` | `generalsv.exe`, тот же корпус |
 | GenCI, `build-generalsmd-release` | `GeneralsMD-win32+t+e` | `build/` | `generalszh.exe`, `GeneralsReplays/GeneralsZH/1.04` |
 | GenCI, `build-generalsmd-releaselog` | `GeneralsMD-win32-releaselog+t+e` | `build/` | `generalszh.exe`, тот же корпус |
-| Weekly, `build-generals` | `Generals-win32+t` | `generals-win32-artifacts/` | `generals-weekly-YYYY-MM-DD.zip` |
 | Weekly, `build-generalsmd` | `GeneralsMD-win32+t` | `generalsmd-win32-artifacts/` | `generalszh-weekly-YYYY-MM-DD.zip` |
-| Weekly, `package` | `weekly-packages` | Корень workspace в `create-release` после checkout | Два ZIP предыдущих строк |
+| Weekly, `package` | `weekly-packages` | Корень workspace в `create-release` после checkout | ZIP Zero Hour |
 
 Для перечисленных Release-артефактов сборочный workflow собирает `.exe`, `.dll` и `.pdb` из `build/<preset>/Core/Release` и `build/<preset>/<game>/Release` в плоский артефакт. Replay Check загружает артефакт своего успешного producer из того же run. `win32-releaselog` наследует `win32`, использует Release и включает `RTS_DEBUG_LOGGING` и `RTS_DEBUG_CRASHING`.
 
-Обе игры запускаются с `-jobs 4 -headless -replay *.rep`. Проверка требует EXE, непустой корпус, нулевой код завершения, совпадение имён всех реплеев с выводом игры и единственное итоговое сообщение о нуле ошибок. Пропущенный Replay Check или упавший producer не удовлетворяет критериям приёмки. Зафиксированный gitlink `4046a96c13c98decc1fd85dfe7f4a869fe602b65` содержит 6 реплеев Generals 1.08 и 10 реплеев Zero Hour 1.04, включая `!Golden Replay #1.rep`. [Дерево корпуса](https://github.com/TheSuperHackers/GeneralsReplays/tree/4046a96c13c98decc1fd85dfe7f4a869fe602b65)
+Zero Hour запускается с `-jobs 4 -headless -replay *.rep`. Проверка требует EXE, непустой корпус, нулевой код завершения, совпадение имён всех реплеев с выводом игры и единственное итоговое сообщение о нуле ошибок. Пропущенный Replay Check или упавший producer не удовлетворяет критериям приёмки. Зафиксированный gitlink `4046a96c13c98decc1fd85dfe7f4a869fe602b65` содержит 6 реплеев Generals 1.08 и 10 реплеев Zero Hour 1.04, включая `!Golden Replay #1.rep`. [Дерево корпуса](https://github.com/TheSuperHackers/GeneralsReplays/tree/4046a96c13c98decc1fd85dfe7f4a869fe602b65)
 
 Параметр `RTS_BUILD_OPTION_RETAIL_COMPATIBLE_GAME` остаётся `DEFAULT`. `cmake/config-retail.cmake` предупреждает о несовместимости retail CRC у современных компиляторов. Отдельно в диагностическом режиме оба `Recorder.cpp` проверяют поля версии, CRC EXE и INI в заголовке реплея. RNG, SIM и NET должны проверить результаты и отличить отказ при чтении заголовка от расхождения CRC симуляции и прочих отказов. Корпус, движок, правила CRC и replay CLI сохранены.
 
@@ -65,20 +60,20 @@ detect-changes
 
 `win32+t` использует обычный MSVC Release с инструментами и динамическим x86 CRT. Пресет включает отладочную информацию, а `cmake/compilers.cmake` включает выпуск linker PDB для Release. Упаковка проверяет x86 PE для EXE и DLL, наличие игры, World Builder, GUIEdit, ImagePacker, MapCacheBuilder, DebugWindow, ParticleEditor и WDump для Zero Hour вместе с PDB. W3DView исключён из списка обязательных файлов в соответствии с GFX 13f. Результат сохраняет плоскую структуру ZIP и включает доставленные EXE, DLL и PDB.
 
-Ручной `workflow_dispatch` с `package_only=true` по умолчанию собирает обе версии и выдаёт `weekly-packages`, даже если после последнего тега нет изменений. Job упаковки имеет `contents: read`. Job публикации имеет `contents: write` и допускается только на default branch по расписанию либо при ручном `package_only=false`. Тег нового релиза указывает на SHA запуска. Имена ZIP и расписание сохранены. `build-historical.yml`, прежние пресеты и инструменты VC6 сохранены.
+Ручной `workflow_dispatch` с `package_only=true` по умолчанию собирает Zero Hour и выдаёт `weekly-packages`, даже если после последнего тега нет изменений. Job упаковки имеет `contents: read`. Job публикации имеет `contents: write` и допускается только на default branch по расписанию либо при ручном `package_only=false`. Тег нового релиза указывает на SHA запуска. Имена ZIP и расписание сохранены. `build-historical.yml`, прежние пресеты и инструменты VC6 сохранены.
 
 ## Статическая проверка
 
 - `actionlint 1.7.12` прошёл для семи workflow. Bash-блоки проверены синтаксическим разбором отдельно от actionlint. ShellCheck и Pyflakes в этот запуск не входили. [actionlint](https://github.com/rhysd/actionlint/releases/tag/v1.7.12)
-- Предыдущая статическая проверка подтвердила 14 комбинаций, включая две MinGW, две новые сборки с диагностическим пресетом и четыре связи Replay Check. После смены политики из GenCI удалены только два вызова MinGW. Оставшиеся задания, зависимости, условия, флаги, имена и пути артефактов сохранены.
+- Предыдущая статическая проверка подтвердила 14 комбинаций, включая две MinGW, две новые сборки с диагностическим пресетом и четыре связи Replay Check. После смены политики активная матрица содержит шесть конфигураций ZH, ReleaseLog и два Replay Check. Сохранены игровые архивы обеих версий для распаковки эталонных данных ZH. Исторические workflow, манифесты и fixtures сохранены.
 - Разобран синтаксис 21 блока PowerShell и 22 блоков Bash после подстановки заглушек для выражений GitHub. Тела блоков при проверке не исполнялись.
 - GitHub API показал `main.protected=false`, отсутствие применимых branch rules и rulesets, а запрос classic protection с доступом администратора вернул 404. На момент проверки GitHub не показал требуемых status checks. PR №148 открыт с 84 коммитами, head `9234950374e2d5843a2306ace198c3b20a5c0d16`. [PR №148](https://github.com/prnnsn/GeneralsGameCode/pull/148)
 
 ## Проверка и интеграция после разрешения владельца
 
-1. MAIN подтверждает право runner получать обе версии данных. Подходящий вариант при согласии владельца данных — read-only доступ к двум существующим объектам R2 через Actions secrets для доверенного запуска. RNG, SIM и NET сверяют корпус, критерии завершения и контракты retail CRC. GFX проверяет Win32 targets, флаги и состав Weekly.
+1. MAIN подтверждает право runner получать оригинальные архивы Generals и Zero Hour, необходимые для данных ZH. Подходящий вариант при согласии владельца данных — read-only доступ к двум существующим объектам R2 через Actions secrets для доверенного запуска. RNG, SIM и NET сверяют корпус, критерии завершения и контракты retail CRC. GFX проверяет Win32 targets, флаги и состав Weekly.
 2. После отдельного разрешения на публикацию владелец отправляет ветку через `origin` форка и открывает отдельный draft PR с Conventional Commit в заголовке. PR в `main` запускает GenCI и Validate Pull Request. У Weekly есть ручной запуск и расписание на default branch. Для ручной проверки подходит `package_only=true`.
-3. Зафиксировать SHA и run ID и принять 12 исходных сборок MSVC, две диагностические, четыре завершённых Replay Check и фактическую обработку 6/10 реплеев в каждом режиме. При отказе сохранить вывод и локализовать ошибку. Любое расхождение CRC в обязательной проверке блокирует приёмку и передаётся RNG/SIM/NET.
-4. Запустить Weekly в режиме упаковки. Скачать оба ZIP, сверить EXE, DLL, инструменты, PDB и x86 ABI. Проверить DLL imports, наличие подходящего Visual C++ Redistributable x86 и игровых зависимостей на целевой системе. Подтвердить соответствие PDB бинарникам и отсутствие действий публикации и тегирования в run.
+3. Зафиксировать SHA и run ID и принять шесть исходных сборок ZH на MSVC, одну диагностическую, два завершённых Replay Check и фактическую обработку 10 закреплённых реплеев ZH в каждом режиме. При отказе сохранить вывод и локализовать ошибку. Любое расхождение CRC в обязательной проверке блокирует приёмку и передаётся RNG/SIM/NET.
+4. Запустить Weekly в режиме упаковки. Скачать ZIP Zero Hour, сверить EXE, DLL, инструменты, PDB и x86 ABI. Проверить DLL imports, наличие подходящего Visual C++ Redistributable x86 и игровых зависимостей на целевой системе. Подтвердить соответствие PDB бинарникам и отсутствие действий публикации и тегирования в run.
 5. После приёмки CI 01 и отдельного разрешения на интеграцию проверить diff и обычный GenCI для интеграционного кандидата PR №148 на обновлённой базе. Владелец и MAIN отдельно решают применимость текущего валидатора к историческому заголовку и коммитам PR №148. Исходные 84 коммита сохраняются.
 6. Для отката CI вернуть коммиты этапов в обратном порядке на отдельной ветке после разрешения владельца. Replay и GenCI откатывать вместе либо сначала вернуть VC6 producers, затем прежние зависимости Replay Check.

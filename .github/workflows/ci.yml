@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      generals: ${{ steps.filter.outputs.generals }}
       generalsmd: ${{ steps.filter.outputs.generalsmd }}
       shared: ${{ steps.filter.outputs.shared }}
     steps:
@@ -35,8 +34,6 @@ jobs:
         with:
           token: ''
           filters: |
-            generals:
-              - 'Generals/**'
             generalsmd:
               - 'GeneralsMD/**'
             shared:
@@ -56,71 +53,10 @@ jobs:
       - name: Changes Summary
         run: |
           echo "### 🔍 File Changes Summary" >> $GITHUB_STEP_SUMMARY
-          echo "- Generals: ${{ steps.filter.outputs.generals == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
           echo "- GeneralsMD: ${{ steps.filter.outputs.generalsmd == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
           echo "- Shared: ${{ steps.filter.outputs.shared == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
 
   # Each replay job waits only for the build that produces its artifact.
-  build-generals-release:
-    name: Build Generals
-    needs: detect-changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generals == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "Generals"
-      preset: "win32"
-      tools: true
-      extras: true
-      tests: true
-      benchmarks: true
-
-  build-generals-releaselog:
-    name: Build Generals
-    needs: detect-changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generals == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "Generals"
-      preset: "win32-releaselog"
-      tools: true
-      extras: true
-      tests: true
-
-  build-generals-win32:
-    name: Build Generals${{ matrix.preset && '' }}
-    needs: detect-changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generals == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        include:
-          - preset: "win32-profile"
-            tools: true
-            extras: true
-          - preset: "win32-debug"
-            tools: true
-            extras: true
-          - preset: "win32-vcpkg"
-            tools: true
-            extras: true
-          - preset: "win32-vcpkg-profile"
-            tools: true
-            extras: true
-          - preset: "win32-vcpkg-debug"
-            tools: true
-            extras: true
-      fail-fast: false
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "Generals"
-      preset: ${{ matrix.preset }}
-      tools: ${{ matrix.tools }}
-      extras: ${{ matrix.extras }}
-      tests: true
-    secrets: inherit
-
   build-generalsmd-release:
     name: Build GeneralsMD
     needs: detect-changes
@@ -187,9 +123,6 @@ jobs:
   cleanup-ccache:
     name: Delete Superseded Compiler Caches
     needs:
-      - build-generals-release
-      - build-generals-releaselog
-      - build-generals-win32
       - build-generalsmd-release
       - build-generalsmd-releaselog
       - build-generalsmd-win32
@@ -218,24 +151,6 @@ jobs:
                   Write-Host "Deleted $($cache.key)"
               }
           }
-
-  replaycheck-generals:
-    name: Replay Check Generals
-    needs: build-generals-release
-    uses: ./.github/workflows/reusable-check-replays.yml
-    with:
-      game: "Generals"
-      preset: "win32"
-    secrets: inherit
-
-  replaycheck-generals-releaselog:
-    name: Replay Check Generals
-    needs: build-generals-releaselog
-    uses: ./.github/workflows/reusable-check-replays.yml
-    with:
-      game: "Generals"
-      preset: "win32-releaselog"
-    secrets: inherit
 
   replaycheck-generalsmd:
     name: Replay Check GeneralsMD
