@@ -1292,6 +1292,8 @@ After the default-switch checkpoint, remove `corei_ww3d2_dx8`, its native backen
 
 ### 13f.2 MSVC-only support decision
 
+The supported-title decision below supersedes the original Generals acceptance items in this section.
+
 [MAIN and the owner](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7345881670) designate modern MSVC Win32 as the supported compiler, including MSVC with vcpkg. MinGW and VC6 remain historical. MinGW builds, same-toolchain and cross-toolchain replay parity, and MinGW runtime failures are outside the 13f acceptance gate. The earlier GCC replay mismatches, subsequent exceptions and isolated SimVec4 comparison remain recorded above. Cross-toolchain compatibility is unverified.
 
 The requested MinGW recordings were interrupted by access violations or closed before the recorder finalized their headers. `GFX13f2-OwnMinGW` preserves the partial recordings, hashes, session logs and `ZeroHour-record.gdb.log`. The live Zero Hour stack shows an aligned SSE store into an eight-byte-aligned `DeferredBatch` during particle drawing. The focused experiment was `5c3d6c6d8c07764d7ef74bb3103dc042ddaa7feb`. MSVC build and CTest passed during the experiment. Generals reached construction with the experiment enabled but produced no complete replay. No equivalent MSVC runtime failure was reproduced. The experiment is reverted in the active package and remains available through Git history. The live draw failure does not establish a cause for headless CRC divergence or the following exception. No strict run was made on those incomplete recordings. Both local user profiles were restored.
@@ -1299,3 +1301,22 @@ The requested MinGW recordings were interrupted by access violations or closed b
 The review draft `GFX13f2-Validation/13f2-msvc-default-review.patch` replaces the earlier two-compiler draft. It selects SDK-free DX11 only on fresh modern MSVC Win32 caches, including the vcpkg presets. SIM confirmation, a complete replay recorded by a modern MSVC Generals build and the MSVC default-switch validation remain open. Record a local Generals skirmish with a pinned executable and fixed data, preserve the replay and its last fully read command or clean terminal evidence, and run it strictly before acceptance. Reuse the three MSVC Zero Hour fixtures and the prior profiling and rollback artifacts. Final LAN verification still covers Intel and AMD at different FPS with matched data on supported MSVC builds.
 
 CI #149 tracks active compiler coverage separately. Its local matrix retains 12 MSVC and MSVC+vcpkg configurations plus two ReleaseLog jobs. Existing replay jobs and their checks remain in place. Historical presets and workflow sources remain accessible. [CI decision](https://github.com/prnnsn/GeneralsGameCode/issues/149#issuecomment-7345882548)
+
+### 13f.2 Zero Hour support and local checkpoint
+
+[The owner and MAIN](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7346158059) limit active support to Zero Hour 1.04, World Builder Zero Hour and compatible mods on modern MSVC Win32. CMake defaults to `RTS_BUILD_ZEROHOUR=ON` and `RTS_BUILD_GENERALS=OFF`. Original Generals sources, shared Core and base game resources remain available. Recording a new Generals 1.08 replay and testing its game and editor exit the acceptance scope. Earlier results remain historical.
+
+The local [CI #149](https://github.com/prnnsn/GeneralsGameCode/issues/149#issuecomment-7346159122) candidate `8663154fa` keeps six Zero Hour configurations, one ReleaseLog build and both Release and ReleaseLog replay checks. Active Weekly packages only Zero Hour. The ZH replay workflow still downloads both original game data archives. The workflow graph and presets pass static checks. Publication and hosted CI validation remain pending.
+
+The source revision on the local GFX branch is `1e206173a04a3b63327ae44f6be1ee160507ab5b`. Archives are under `GFX13f2-ZH-MSVC`. The fresh MSVC Win32 Release builds use explicit SDK-free DX11 and SimVec4. The vcpkg configuration uses the x86 Windows triplet and the manifest's base features.
+
+| Check | MSVC Release and MSVC Release with vcpkg |
+| --- | --- |
+| `z_generals` and `z_worldbuilder` | Both configurations build `generalszh.exe` and `WorldBuilderZH.exe`. Include dependencies, link commands and PE headers show D3D11 and no DX8 SDK. The fixture startups load D3D11 and do not load D3D8. |
+| CTest and lifecycle | 275/275 tests in each build. Both DX11 lifecycle cases pass on hardware and WARP in each build. |
+| Stock startup | Zero Hour shows the menu in each build. The hidden startup harness ends the game process after capture. World Builder opens Tournament Desert and exits with code 0 in each build. |
+| Strict Zero Hour replays | Contra reaches `04:49/04:49`, Whiteout Intel `10:06/10:07` and Whiteout AMD `10:07/10:09`. All six runs reach their archived terminal time markers and exit 0 with zero CRC mismatch messages. |
+
+Logs, executable hashes and runtime evidence are in `sdk-audit-msvc.json`, `sdk-audit-msvc-vcpkg.json`, `replays-msvc.json`, `replays-vcpkg-msvc.json`, `runtime.json` and `runtime-vcpkg.json`. Other CI presets, vcpkg FFmpeg and a new live LAN run remain validation items for the applicable checkpoints.
+
+The reviewed draft `GFX13f2-ZH-MSVC/13f2-zh-msvc-default-review.patch` selects the same DX11 build for fresh supported configurations. SIM confirmation of the MSVC SimVec4 default is pending. Apply the draft after that decision. Validate the default-switch checkpoint before retiring the DX8 renderer and SDK. The combined manual acceptance still covers Invasion, save/load, the editor, resolution and device recovery, and a matched-data Intel/AMD LAN run with different FPS limits.
