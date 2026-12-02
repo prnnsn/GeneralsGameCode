@@ -175,6 +175,8 @@ Never change authoritative SIM tick behavior, RNG/CRC, network or replay formats
 
 The [owner and MAIN approved development](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7344523102). Archive the DX8 reference and W3DView first, then validate the default DX11 configuration with SIM and CI. The supported targets are Zero Hour and World Builder Zero Hour on modern MSVC Win32, including vcpkg. Keep original Generals, MinGW and VC6 as historical configurations. Remove the active DX8 backend after the MSVC checkpoint. Deliver one package with separate commits and a shared acceptance report. GFX 30–32 becomes the primary development priority after 13f acceptance. [Supported target decision](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7346158059)
 
+The 13f.3 candidate passed local acceptance for Zero Hour and World Builder Zero Hour. See the [build and LAN results](gfx-13e2-game-dx11-plan.md#13f3-final-owner-acceptance). Coordinate main integration with the supported build matrix in [CI #149](https://github.com/prnnsn/GeneralsGameCode/issues/149).
+
 ## Review workflow
 
 Use focused PRs with explicit dependencies and real validation status. Start from current main, keep unrelated SIM/INI/network work out, and do not auto-merge. In the initial DX11 compatibility milestone preserve existing rendering, assets, gameplay and editor behavior; add new effects only after the reference backend is stable.

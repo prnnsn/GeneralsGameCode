@@ -1353,3 +1353,18 @@ The two mod folders have 471 matching checked files. Win32 wildcard enumeration 
 The plain MSVC candidate is installed as `generals.exe` in both mod folders. Both copies match SHA-256 `04F2D0C718186107C245A80E4BFFF1B2B4A2A9619A20901B9F3CDB53FFEEB237`. The installers verify the previous EXE hashes and back them up separately. Access ACLs match those before replacement. Run `Run-LAN-Intel.cmd` on Intel and the deployed `generals.exe` from the mod folder on AMD. Keep the two new Whiteout recordings for header and simulation CRC comparison. Live gameplay, save and load, editor overlays and repeat load, and the two-PC LAN match remain the final manual acceptance.
 
 The source rollback point is `b754cf29f`. Revert `2428c05a9`, then `d73e30664`, to restore the accepted default-switch checkpoint. `GFX13f3-LAN/Install-LANCandidate.ps1 -Restore` restores the two separately backed-up executables.
+
+### 13f.3 final owner acceptance
+
+The owner confirmed the final manual Invasion and World Builder Zero Hour checks and reported a completed two-PC LAN match without desync. Both installed executable hashes still match the accepted 13f.3 MSVC binary.
+
+| Whiteout LAN evidence | Result |
+| --- | --- |
+| Match duration | 12:31 on Intel and 12:33 on AMD by replay timestamps. Simulation duration 11:01 and 11:02, respectively. |
+| Match identity | Both recordings share map CRC `04C392A9`, seed `23462625`, executable CRC `DC6CF4E4` and INI CRC `439A7D4A`. The recorded start times differ by one second and the files represent different local slots. |
+| Recorded simulation CRC | All 198 shared checkpoints agree, from tick 108 through 19805. Both recordings contain 396 CRC records with no internal differences. Neither reports a desync, disconnect or early quit. |
+| Strict playback on the installed candidate | Intel reaches `11:00/11:01` and AMD reaches `11:01/11:02`, the expected markers derived from the last recorded command. Both processes exit 0 with zero CRC mismatch messages. |
+
+Archived originals, hashes, parsed CRC values and playback logs are in `GFX13f3-LAN/final-replays`. The replay headers do not record each client's external render FPS cap.
+
+**Local acceptance complete for `2428c05a939c7a4fe6496e4f3882d0cd36bdd950`.** Main integration must account for CI #149. The old active workflows still request VC6, MinGW and original Generals builds. The separate CI candidate `8663154fa` updates that matrix to supported Zero Hour MSVC builds and retains both replay checks.
