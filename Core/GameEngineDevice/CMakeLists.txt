@@ -215,6 +215,10 @@ target_link_libraries(corei_gameenginedevice_private INTERFACE
     stb
 )
 
+if(WIN32 AND MSVC AND NOT IS_VS6_BUILD)
+    target_link_libraries(corei_gameenginedevice_private INTERFACE dinput8 dxguid)
+endif()
+
 target_link_libraries(corei_gameenginedevice_public INTERFACE
     corei_gameengine_public
     deps_bink
