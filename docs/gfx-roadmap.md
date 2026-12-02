@@ -177,6 +177,8 @@ The [owner and MAIN approved development](https://github.com/prnnsn/GeneralsGame
 
 The 13f.3 candidate passed local acceptance for Zero Hour and World Builder Zero Hour. See the [build and LAN results](gfx-13e2-game-dx11-plan.md#13f3-final-owner-acceptance). Coordinate main integration with the supported build matrix in [CI #149](https://github.com/prnnsn/GeneralsGameCode/issues/149).
 
+For subsequent GFX work, run strict Zero Hour replays at each standalone checkpoint or once after a group of compatible steps with unchanged simulation logic. When a step changes simulation calculations, validate that step separately against the prior accepted baseline before grouping further work. Keep the replay inputs, build SHA and results for each checkpoint.
+
 ## Review workflow
 
 Use focused PRs with explicit dependencies and real validation status. Start from current main, keep unrelated SIM/INI/network work out, and do not auto-merge. In the initial DX11 compatibility milestone preserve existing rendering, assets, gameplay and editor behavior; add new effects only after the reference backend is stable.
