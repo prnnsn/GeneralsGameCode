@@ -1368,3 +1368,11 @@ The owner confirmed the final manual Invasion and World Builder Zero Hour checks
 Archived originals, hashes, parsed CRC values and playback logs are in `GFX13f3-LAN/final-replays`. The replay headers do not record each client's external render FPS cap.
 
 **Local acceptance complete for `2428c05a939c7a4fe6496e4f3882d0cd36bdd950`.** Main integration must account for CI #149. The old active workflows still request VC6, MinGW and original Generals builds. The separate CI candidate `8663154fa` updates that matrix to supported Zero Hour MSVC builds and retains both replay checks.
+
+### 13f integration with CI #149
+
+The combined candidate `b994db83f575f1245b2b48d8b24f41d5899e03e6` has the accepted 13f engine source and the reviewed Zero Hour CI matrix. It retains six MSVC Win32 configurations, including vcpkg, the ReleaseLog producer, both Zero Hour Replay Checks and the base game data required by Zero Hour. The active Weekly workflow packages Zero Hour. Historical VC6, MinGW and Generals 1.08 files and revisions remain available.
+
+The local ReleaseLog build of the combined candidate builds `generalszh.exe`, `WorldBuilderZH.exe` and the ZH tools and extras. CTest passes 275 tests, and the game and editor pass the DX8 dependency audit. The pre-existing final Release builds, strict replays and LAN evidence apply to the accepted engine source. The workflow and script static checks pass. Logs are in the project backup `GFX13f-CI149`.
+
+GitHub rejected GenCI dispatch with HTTP 422 and no run was created. Replay Check still requires authorized runner data and verified terminal evidence. The owner explicitly allowed this integration once on the local acceptance evidence, with hosted CI recorded as unverified. Keep both Zero Hour replay checks and their failure conditions. This exception applies only to this combined candidate and its documentation.
