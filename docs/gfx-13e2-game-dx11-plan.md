@@ -1027,6 +1027,32 @@ The second PC's game, probe, scripts and replay match the package SHA-256 manife
 
 The 13e.3b work list comes from repeatable regressions and attribution to measured costs. Keep optimizations focused on the migration. Verify gains against the same pre-change DX11 run and unchanged DX8 reference. Report remaining substantial differences and address them with the architect before accepting 13e.3c.
 
+### 13e.3 backend optimization review
+
+The local DX11 baseline is `82aa342243cf65652ce69c88d42bb8f1e938eab0`. It includes the validated GTX 650 fix for the deferred vertex arena. The three commits from roadmap PR #147 at `e276d0be` were reviewed against this baseline and applied individually in `review/gfx-13e3-backend-optimization`. The source candidate is `a34d9f9a825dc36b0c033f7818f581e733a47532`.
+
+| Architect commit | Local commit | Review and adaptation |
+| --- | --- | --- |
+| `b5897e92` | `1b63afc93` | Cache the bytes last uploaded to each private constant buffer. Extend the cache to local screen-space constants and retain both local vertex layouts. The first upload on a new buffer still runs. Bind calls still write the required shader slots on the owning immediate context. The buffer smoke covers initial zero, equal data, signed zero, and buffer replacement. |
+| `9f8e4712` | `cd4722ec0` | Reuse an identical shader-resource view already held by the requested stage. Actual shader binding and render-target overlap checks still run in `Cache::Apply`. A changed view is validated against the device and supplies its associated resource. Applied without source conflicts. |
+| `8ebeefe5` | `a34d9f9a8` | Keep one spare immediate vertex stream. Preserve the separate deferred arena and CPU copies for sorting. Keep the existing stream until the replacement buffer accepts its first upload. Failed vertex uploads clear the pending access before layout validation. The renderer lifecycle smoke covers alternating strides, the resumed offset, sorting data, and a rejected upload. |
+
+The local stream reuse in `5ccd1675f` serves sorted world draws. The spare buffer serves immediate uploads across vertex strides. The existing texture cache owns texture views and resources. The new fast path skips repeated validation for an identical view in a given stage. The constant upload cache applies to per-program GPU buffers. No equivalent optimization for these paths was found on the local baseline. For rollback, revert `a34d9f9a8`, `cd4722ec0`, then `1b63afc93`. The documentation can be reverted independently.
+
+#### Rigid mesh audit
+
+- [Mesh submission](../Core/Libraries/Source/WWVegas/WW3D2/Backend/DX11RendererMesh.cpp) allocates packed vertex and index staging per submission. Every eligible pass repacks position, normal, color and UVs into a 44-byte vertex, then uploads the full vertex range. Each block of up to 21,845 triangles also copies, validates, and uploads three 16-bit indices per triangle on each pass. The code follows this path for rigid meshes with a per-draw world transform as well as deformed meshes.
+- The index sequence comes from the model's polygon array and is independent of pass UVs, colors and transforms. Its lifetime still depends on model geometry. [Geometry reset and W3D loading](../Core/Libraries/Source/WWVegas/WW3D2/meshgeometry.cpp) can replace or populate the array. Sorted draws generate camera-dependent triangle order and require their own indices. Keep device ownership, 16-bit draw limits, geometry invalidation and original material batch ordering explicit.
+- If index uploads show meaningful cost, prototype resident model index chunks via [CreateImmutableBuffer](../Core/Libraries/Source/WWVegas/WW3D2/Backend/DX11ImmutableBuffer.cpp). [ImmutableGeometry](../Core/Libraries/Source/WWVegas/WW3D2/Backend/DX11IndexedDraw.cpp) already wraps an immutable vertex and index pair and can serve an eligibility-proven rigid path. A resident vertex cache must also track the relevant model/pass/layout and UV/color variants. Skinning, projector mask colors and sorted staging require their existing behavior. Measure allocation and copy cost before changing the lifetime of CPU scratch arrays.
+
+#### Whiteout measurements
+
+Archived input copies and verified SHA-256 values are in project backup `GFX13e3-BackendReview/baseline.json`. Use `whiteout-intel.rep` for the primary workload. The AMD copy corroborates the LAN match and the newer Whiteout match is a secondary workload. The archived DX11 EXE at `61bfd805ac2f6066ef698b05bd153d5158cc88cf` is the pre-change runtime reference. The archived DX8 EXE has different source and simulation-math options and can serve as a preflight reference.
+
+Build DX8 and unoptimized DX11 from the pinned baseline, then measure them before running the optimized DX11 candidate. Use equivalent Release builds and matched SimVec4 settings. Use separate, consistently instrumented variants for detailed Tracy attribution. Save raw traces, run metadata, and the same fixed-camera light and heavy tick ranges per run. Then capture the candidate on the same PC and replay. Record constant upload attempts and actual writes, SRV requests and revalidation, buffer creations and retained bytes by stride, Map/Unmap and bytes, and per-pass mesh packing/submission time alongside frame-time and memory metrics. Include GTX 650 buffer errors and tree-heavy versus open views if the scenario exercises those paths. The older GFX 09b.1 traces use a different workload and build.
+
+Static review and conflict resolution are complete. Compilation, runtime smoke tests, and matched performance captures are pending separate authorization. Evaluate each retained optimization against the stored unoptimized DX11 runs and retain DX8 as the reference for migration regressions.
+
 ## 13e.3c combined acceptance
 
 | Gate | Required evidence |
