@@ -237,17 +237,9 @@ void BezierSegment::splitSegmentAtT(Real tValue, BezierSegment &outSeg1, BezierS
 //-------------------------------------------------------------------------------------------------
 // The Basis Matrix for a bezier segment
 const BezierMath::Matrix BezierSegment::s_bezBasisMatrix =
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
 {
-#else
-	BezierMath::Matrix(
-#endif
 	-1.0f,  3.0f, -3.0f,  1.0f,
 	 3.0f, -6.0f,  3.0f,  0.0f,
 	-3.0f,  3.0f,  0.0f,  0.0f,
 	 1.0f,  0.0f,  0.0f,  0.0f
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
 };
-#else
-);
-#endif

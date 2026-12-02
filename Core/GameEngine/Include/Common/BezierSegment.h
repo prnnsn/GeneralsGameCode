@@ -32,53 +32,38 @@
 #include "Common/STLTypedefs.h"
 #include "Lib/BaseDefines.h"
 
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
 #include <array>
 #include "WWMath/SimVec4.h"
-#else
-#include <d3dx8math.h>
-#endif
 
 #define USUAL_TOLERANCE 1.0f
 
 class BezierMath
 {
 public:
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
 	using Vector = std::array<float, 4>;
 	using Matrix = std::array<float, 16>;
 
 	static Vector MakeVector(float x, float y, float z, float w) { return {x, y, z, w}; }
-#else
-	typedef D3DXVECTOR4 Vector;
-	typedef D3DXMATRIX Matrix;
-
-	static Vector MakeVector(float x, float y, float z, float w) { return Vector(x, y, z, w); }
-#endif
 
 	static void Transform(Vector* out, const Vector* v, const Matrix* m)
 	{
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
-		SimVec4::TransformPairwise(out->data(), v->data(), m->data());
-#elif USE_DETERMINISTIC_MATH
-		const float x = v->x, y = v->y, z = v->z, w = v->w;
-		out->x = ((x * m->m[0][0] + y * m->m[1][0]) + z * m->m[2][0]) + w * m->m[3][0];
-		out->y = ((x * m->m[0][1] + y * m->m[1][1]) + z * m->m[2][1]) + w * m->m[3][1];
-		out->z = ((x * m->m[0][2] + y * m->m[1][2]) + z * m->m[2][2]) + w * m->m[3][2];
-		out->w = ((x * m->m[0][3] + y * m->m[1][3]) + z * m->m[2][3]) + w * m->m[3][3];
+#if USE_DETERMINISTIC_MATH
+		const float x = (*v)[0], y = (*v)[1], z = (*v)[2], w = (*v)[3];
+		(*out)[0] = ((x * (*m)[0] + y * (*m)[4]) + z * (*m)[8]) + w * (*m)[12];
+		(*out)[1] = ((x * (*m)[1] + y * (*m)[5]) + z * (*m)[9]) + w * (*m)[13];
+		(*out)[2] = ((x * (*m)[2] + y * (*m)[6]) + z * (*m)[10]) + w * (*m)[14];
+		(*out)[3] = ((x * (*m)[3] + y * (*m)[7]) + z * (*m)[11]) + w * (*m)[15];
 #else
-		::D3DXVec4Transform(out, v, m);
+		SimVec4::TransformPairwise(out->data(), v->data(), m->data());
 #endif
 	}
 
 	static float Dot(const Vector* a, const Vector* b)
 	{
-#if defined(RTS_SIM_SSE_VEC4) && !USE_DETERMINISTIC_MATH
-		return SimVec4::DotSequential(a->data(), b->data());
-#elif USE_DETERMINISTIC_MATH
-		return ((a->x * b->x + a->y * b->y) + a->z * b->z) + a->w * b->w;
+#if USE_DETERMINISTIC_MATH
+		return (((*a)[0] * (*b)[0] + (*a)[1] * (*b)[1]) + (*a)[2] * (*b)[2]) + (*a)[3] * (*b)[3];
 #else
-		return ::D3DXVec4Dot(a, b);
+		return SimVec4::DotSequential(a->data(), b->data());
 #endif
 	}
 };
