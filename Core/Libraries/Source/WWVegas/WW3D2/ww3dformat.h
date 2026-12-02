@@ -107,6 +107,8 @@ struct TextureFormatSupport
 WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allowed,
                                     const TextureFormatSupport &support);
 
+WW3DFormat Get_WW3D_DDS_FourCC_Format(unsigned fourCC);
+
 unsigned Get_Bytes_Per_Pixel(WW3DFormat format);
 
 unsigned ARGB_Color_To_WW3D_Color(WW3DFormat format, unsigned argb);

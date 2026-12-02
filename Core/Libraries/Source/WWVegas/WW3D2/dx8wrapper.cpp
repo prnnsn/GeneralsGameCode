@@ -498,7 +498,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Shutdowns()
 	BoxRenderObjClass::Shutdown();
 	SHD_SHUTDOWN;
 	TheDX8MeshRenderer.Shutdown();
+#ifndef RTS_DX11_GAME
 	MissingTexture::_Deinit();
+#endif
 
 	delete CurrentCaps;
 	CurrentCaps=nullptr;
@@ -2908,6 +2910,7 @@ IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned
 	return surface;
 }
 
+#ifndef RTS_DX11_GAME
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 {
 	DX8_THREAD_ASSERT();
@@ -2957,6 +2960,8 @@ IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 	return surface;
 }
 
+
+#endif
 
 // Copies a texture from system memory to video memory.
 void DX8Wrapper::_Update_Texture(TextureClass *system, TextureClass *video)
@@ -3158,6 +3163,7 @@ IDirect3DSurface8 * DX8Wrapper::_Get_DX8_Front_Buffer()
 	return fb;
 }
 
+#ifndef RTS_DX11_GAME
 SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 {
 	DX8_THREAD_ASSERT();
@@ -3174,6 +3180,8 @@ SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 	return surf;
 }
 
+
+#endif
 
 TextureClass *
 DX8Wrapper::Create_Render_Target (int width, int height, WW3DFormat format)

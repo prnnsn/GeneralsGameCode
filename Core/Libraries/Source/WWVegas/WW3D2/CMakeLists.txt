@@ -131,7 +131,6 @@ set(WW3D2_SRC
     meshmdlio.cpp
     metalmap.cpp
     metalmap.h
-    missingtexture.cpp
     missingtexture.h
     motchan.cpp
     motchan.h
@@ -221,7 +220,6 @@ set(WW3D2_SRC
     textdraw.h
     texture.cpp
     texture.h
-    textureatlas.cpp
     textureatlas.h
     texturefilter.cpp
     texturefilter.h
@@ -265,7 +263,11 @@ target_link_libraries(corei_ww3d2 INTERFACE
 )
 
 add_library(corei_ww3d2_dx8 INTERFACE)
-target_sources(corei_ww3d2_dx8 INTERFACE Backend/DX8Backend.cpp)
+target_sources(corei_ww3d2_dx8 INTERFACE
+    Backend/DX8Backend.cpp
+    missingtexture.cpp
+    textureatlas.cpp
+)
 target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
 
 if(WIN32 AND NOT IS_VS6_BUILD)

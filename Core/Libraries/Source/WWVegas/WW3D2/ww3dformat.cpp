@@ -64,6 +64,20 @@
 	WW3D_FORMAT_COUNT	// Used only to determine number of surface formats
 */
 
+WW3DFormat Get_WW3D_DDS_FourCC_Format(unsigned fourCC)
+{
+	constexpr unsigned dxt = 'D' | ('X' << 8) | ('T' << 16);
+	switch (fourCC)
+	{
+	case dxt | ('1' << 24): return WW3D_FORMAT_DXT1;
+	case dxt | ('2' << 24): return WW3D_FORMAT_DXT2;
+	case dxt | ('3' << 24): return WW3D_FORMAT_DXT3;
+	case dxt | ('4' << 24): return WW3D_FORMAT_DXT4;
+	case dxt | ('5' << 24): return WW3D_FORMAT_DXT5;
+	default: return WW3D_FORMAT_UNKNOWN;
+	}
+}
+
 void Get_WW3D_Format_Name(WW3DFormat format, StringClass& name)
 {
 	switch (format) {

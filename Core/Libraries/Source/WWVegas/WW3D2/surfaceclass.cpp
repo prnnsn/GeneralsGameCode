@@ -35,16 +35,19 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "surfaceclass.h"
+#ifdef RTS_DX11_GAME
+#include "texture.h"
+#include "WWLib/ref_ptr.h"
+#else
 #include "formconv.h"
 #include "dx8wrapper.h"
+#include <d3dx8.h>
+#endif
 #include "WWMath/vector2i.h"
 #include "colorspace.h"
 #include "WWLib/bound.h"
 #include "Renderer.h"
 #include <algorithm>
-#ifndef RTS_DX11_GAME
-#include <d3dx8.h>
-#endif
 #include <limits>
 #include <utility>
 #include <vector>
@@ -155,7 +158,6 @@ void Convert_Pixel(unsigned char * pixel,const SurfaceClass::SurfaceDescription 
 **                             SurfaceClass
 *************************************************************************/
 SurfaceClass::SurfaceClass(unsigned width, unsigned height, WW3DFormat format):
-	D3DSurface(nullptr),
 	SurfaceFormat(format)
 {
 	WWASSERT(width);
@@ -209,35 +211,46 @@ bool SurfaceClass::Allocate_CPU_Surface(unsigned width, unsigned height, WW3DFor
 	return true;
 }
 
-SurfaceClass::SurfaceClass(const char *filename):
-	D3DSurface(nullptr)
+SurfaceClass::SurfaceClass(const char *filename)
+	: SurfaceFormat(WW3D_FORMAT_UNKNOWN)
 {
+#ifdef RTS_DX11_GAME
+	auto texture = RefCountPtr<TextureClass>::Create_No_Add_Ref(
+		NEW_REF(TextureClass, (filename, nullptr, MIP_LEVELS_1, WW3D_FORMAT_A8R8G8B8, false, false)));
+	texture->Init();
+	auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(texture->Get_Surface_Level());
+	if (source)
+	{
+		storage = std::move(source->storage);
+		storageDesc = source->storageDesc;
+		SurfaceFormat = storageDesc.Format;
+	}
+#else
 	D3DSurface = DX8Wrapper::_Create_DX8_Surface(filename);
 	SurfaceDescription desc;
 	Get_Description(desc);
-	SurfaceFormat=desc.Format;
+	SurfaceFormat = desc.Format;
+#endif
 }
 
-SurfaceClass::SurfaceClass(IDirect3DSurface8 *d3d_surface)	:
-	D3DSurface (nullptr)
+#ifndef RTS_DX11_GAME
+SurfaceClass::SurfaceClass(IDirect3DSurface8 *d3d_surface)
 {
 	Attach (d3d_surface);
 	SurfaceDescription desc;
 	Get_Description(desc);
 	SurfaceFormat=desc.Format;
 }
+#endif
 
 SurfaceClass::SurfaceClass(const SurfaceDescription &desc, std::unique_ptr<Storage> backing)
-	: storage(std::move(backing)), storageDesc(desc), D3DSurface(nullptr), SurfaceFormat(desc.Format)
+	: storage(std::move(backing)), storageDesc(desc), SurfaceFormat(desc.Format)
 {
 }
 
 SurfaceClass::~SurfaceClass()
 {
-	if (D3DSurface) {
-		D3DSurface->Release();
-		D3DSurface = nullptr;
-	}
+	Detach();
 }
 
 void SurfaceClass::Get_Description(SurfaceDescription &surface_desc)
@@ -247,17 +260,19 @@ void SurfaceClass::Get_Description(SurfaceDescription &surface_desc)
 		surface_desc = storageDesc;
 		return;
 	}
-	if (!D3DSurface)
+#ifndef RTS_DX11_GAME
+	if (D3DSurface)
 	{
-		surface_desc = {WW3D_FORMAT_UNKNOWN, 0, 0};
+		D3DSURFACE_DESC d3d_desc;
+		::ZeroMemory(&d3d_desc, sizeof(D3DSURFACE_DESC));
+		DX8_ErrorCode(D3DSurface->GetDesc(&d3d_desc));
+		surface_desc.Format = D3DFormat_To_WW3DFormat(d3d_desc.Format);
+		surface_desc.Height = d3d_desc.Height;
+		surface_desc.Width = d3d_desc.Width;
 		return;
 	}
-	D3DSURFACE_DESC d3d_desc;
-	::ZeroMemory(&d3d_desc, sizeof(D3DSURFACE_DESC));
-	DX8_ErrorCode(D3DSurface->GetDesc(&d3d_desc));
-	surface_desc.Format = D3DFormat_To_WW3DFormat(d3d_desc.Format);
-	surface_desc.Height = d3d_desc.Height;
-	surface_desc.Width = d3d_desc.Width;
+#endif
+	surface_desc = {WW3D_FORMAT_UNKNOWN, 0, 0};
 }
 
 unsigned int SurfaceClass::Get_Bytes_Per_Pixel()
@@ -288,6 +303,9 @@ SurfaceClass::LockedSurfacePtr SurfaceClass::Lock_Region(int *pitch, const Vecto
 	*pitch = 0;
 	if (storage)
 		return storage->Lock(*pitch, min, max, readOnly);
+#ifdef RTS_DX11_GAME
+	return nullptr;
+#else
 	if (!D3DSurface)
 		return nullptr;
 	D3DLOCKED_RECT lock_rect = {};
@@ -300,6 +318,7 @@ SurfaceClass::LockedSurfacePtr SurfaceClass::Lock_Region(int *pitch, const Vecto
 		return nullptr;
 	*pitch = lock_rect.Pitch;
 	return static_cast<LockedSurfacePtr>(lock_rect.pBits);
+#endif
 }
 
 void SurfaceClass::Unlock()
@@ -311,11 +330,15 @@ bool SurfaceClass::Try_Unlock()
 {
 	if (storage)
 		return storage->Unlock();
+#ifdef RTS_DX11_GAME
+	return false;
+#else
 	if (!D3DSurface)
 		return false;
 	const HRESULT result = D3DSurface->UnlockRect();
 	DX8_ErrorCode(result);
 	return SUCCEEDED(result);
+#endif
 }
 
 void SurfaceClass::Clear()
@@ -667,6 +690,7 @@ void SurfaceClass::Get_Pixel(Vector3 &rgb, int x, int y, LockedSurfacePtr pBits,
 	Convert_Pixel(rgb,sd,dst);
 }
 
+#ifndef RTS_DX11_GAME
 void SurfaceClass::Attach (IDirect3DSurface8 *surface)
 {
 	Detach ();
@@ -681,10 +705,13 @@ void SurfaceClass::Attach (IDirect3DSurface8 *surface)
 }
 
 
-// Releases the reference on the internal surface ptr, and NULLs it.
+#endif
+
+// Release storage owned by the surface.
 void SurfaceClass::Detach ()
 {
 	storage.reset();
+#ifndef RTS_DX11_GAME
 	//
 	//	Release the hold we have on the D3D object
 	//
@@ -693,6 +720,7 @@ void SurfaceClass::Detach ()
 	}
 
 	D3DSurface = nullptr;
+#endif
 }
 
 

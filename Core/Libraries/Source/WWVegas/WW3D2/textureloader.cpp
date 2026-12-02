@@ -54,15 +54,15 @@
 #include	"WWLib/bufffile.h"
 #include "ww3d.h"
 #include "assetmgr.h"
+#ifndef RTS_DX11_GAME
 #include "dx8wrapper.h"
 #include "dx8caps.h"
 #include "missingtexture.h"
-#include "WWLib/TARGA.h"
-#ifndef RTS_DX11_GAME
+#include "formconv.h"
 #include <d3dx8tex.h>
 #endif
+#include "WWLib/TARGA.h"
 #include "WWDebug/wwmemlog.h"
-#include "formconv.h"
 #include "texturethumbnail.h"
 #include "ddsfile.h"
 #include "bitmaphandler.h"
@@ -531,6 +531,7 @@ IDirect3DTexture8* TextureLoader::Load_Thumbnail(const StringClass& filename, co
 // format and performs color space conversion.
 //
 // ----------------------------------------------------------------------------
+#ifndef RTS_DX11_GAME
 IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 	const StringClass& filename,
 	WW3DFormat texture_format,
@@ -538,7 +539,6 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 {
 	WWASSERT(Renderer::Is_Render_Thread());
 
-#ifndef RTS_DX11_GAME
 	bool compressed=Is_Format_Compressed(texture_format,allow_compression);
 
 	if (compressed) {
@@ -550,7 +550,6 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 			return d3d_surface;
 		}
 	}
-#endif
 	// Make sure the file can be opened. If not, return missing texture.
 	Targa targa;
 	if (TARGA_ERROR_HANDLER(targa.Open(filename, TGA_READMODE),filename)) return MissingTexture::_Create_Missing_Surface();
@@ -641,7 +640,6 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 }
 
 
-#ifndef RTS_DX11_GAME
 void TextureLoader::Request_Thumbnail(TextureBaseClass *tc)
 {
 	// Grab the foreground lock. This prevents the foreground thread
@@ -1464,13 +1462,14 @@ void TextureLoadTaskClass::Apply_Missing_Texture()
 	WWASSERT(LoadDevice.Is_Render_Thread());
 	WWASSERT(!LoadTexture2D && !D3DTexture);
 
-	if (NativeSpatial || Texture->Get_Asset_Type() == TextureBaseClass::TEX_REGULAR) {
-		LoadDevice.Apply_Missing(*Texture);
+#ifndef RTS_DX11_GAME
+	if (!NativeSpatial && Texture->Get_Asset_Type() != TextureBaseClass::TEX_REGULAR) {
+		D3DTexture = MissingTexture::_Get_Missing_Texture();
+		Apply(true);
 		return;
 	}
-
-	D3DTexture = MissingTexture::_Get_Missing_Texture();
-	Apply(true);
+#endif
+	LoadDevice.Apply_Missing(*Texture);
 }
 
 
@@ -1491,10 +1490,12 @@ void TextureLoadTaskClass::Apply(bool initialize)
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	Texture->Apply_New_Surface(D3DTexture, initialize);
 
 	D3DTexture->Release();
 	D3DTexture = nullptr;
+#endif
 }
 
 

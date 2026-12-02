@@ -47,7 +47,7 @@ class Vector3;
 /*************************************************************************
 **                             SurfaceClass
 **
-** This is our surface class, which wraps IDirect3DSurface8.
+** A lockable surface backed by the selected renderer or CPU storage.
 **
 ** Hector Yee 2/12/01 - added in fills, blits etc for font3d class
 **
@@ -163,7 +163,7 @@ class SurfaceClass : public RefCountClass
 		SurfaceDescription storageDesc = {};
 
 		// Direct3D surface object
-		IDirect3DSurface8 *D3DSurface;
+		IDirect3DSurface8 *D3DSurface = nullptr;
 
 		WW3DFormat SurfaceFormat;
 	friend class TextureClass;
