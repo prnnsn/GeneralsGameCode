@@ -1337,3 +1337,5 @@ The owner confirmed the MSVC Win32 SimVec4 default. `2b80276057090c8ed1728d2b153
 Archives and launchers are under `GFX13f2-ZH-Default`. The local acceptance launchers use the installed MSVC build with the existing Invasion working directory and an isolated ZH World Builder map fixture. Confirm gameplay, resolution and Alt+Tab, map reload and editor behavior before removing the active DX8 backend. Save/load and matched-data live LAN remain part of the final 13f acceptance.
 
 The source rollback point for this checkpoint is `4abae9427`. The archived DX8 reference and historical W3DView instructions remain under 13f.1. Preserve the DX8 renderer and provider until acceptance of the DX11 default checkpoint.
+
+The owner accepted the manual Invasion and World Builder Zero Hour checks for the default DX11 candidate recorded in `df4ba02c0`. This closes the 13f.2 checkpoint and enables 13f.3. The final LAN and combined acceptance apply to the 13f.3 candidate.
