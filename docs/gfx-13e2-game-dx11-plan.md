@@ -1230,4 +1230,27 @@ The owner authorized starting 13f after 13e.3c. The accepted DX11 backend was me
 | CI and release | GenCI still has VC6 and Win32/MinGW lanes. Replay jobs and the local installation tool expect the legacy executable names. Weekly and historical release workflows have explicit VC6 artifact paths. Coordinate modern DX11 and legacy-reference jobs with MAIN and #149. |
 | Platform libraries | DirectInput uses `dinput8` and `dxguid` separately. Those libraries are part of the input path and do not imply a Direct3D 8 graphics dependency. Keep serialized FVF/vertex conventions until their callers have been audited. |
 
-Sequence the work as a reversible DX11-only configuration and artifact contract, disposition of the legacy tools/build lanes, then removal of the graphics implementation and its SDK provisioner. Validate each resulting build graph for the supported toolchains. The final live matrix covers both games, both editors, affected tools, device recovery, replay/save and two-PC LAN. Keep the 13e.3c merge and EXE hashes as the rollback boundary. The owner authorization is recorded above. The separate MAIN decision on the affected build and tool contracts remains open.
+### 13f.1 archive and rollback
+
+The [owner and MAIN decision](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7344523102) approves development in one package with separate commits. The source rollback point and historical W3DView revision are `1b502787ddf955ee9e47d72471466ba39facea03` (tree `f9249992855a52439d0e31f17d469c8a9349a3dd`). Both standalone W3DView targets are excluded from the active build and install. The historical revision retains the viewer source and build rules. Both World Builder targets remain in the active build.
+
+| Archive | Identity and use |
+| --- | --- |
+| `GFX13e2f-NoDx8Sdk/DX8` | The four historical DX8 game and editor executables. All four hashes match the sibling `SHA256.json`. `generalszh.exe` has SHA-256 `FEF15317B6ADD4792DF61A454B6EC5A6D5AE7AA4A4C9BC88F8077EC8604A0F72`. |
+| `GFX13e3-BackendReview` | The matched DX8 timing build is `profile-base-dx8.exe` (SHA-256 `D6ACE340D90F4A7E81DD3BFD719DA7C1BBF9B67FAB59DD38D897DD442992A604`), based on `82aa342243cf65652ce69c88d42bb8f1e938eab0` with the archived timing instrumentation and SimVec4 enabled. Keep `build-base-dx8.cmd`, `whiteout-late-summary.json`, `packet03-release-summary.json` and the cumulative comparison above. The late open-view P50/P95/P99 was 9.79/14.49/21.25 ms for DX8 and 12.02/17.34/23.51 ms for DX11 package 03. |
+| `GFX13e3c-Final` | The four accepted DX11 executables, hashes, replay evidence and mod rollback files. The source is `26b091ce6e08cc439fbbd8fa4e557379fb711d83`. Use the saved binaries or a separate worktree at the source rollback point to compare or recover a previous build. |
+
+Archive paths are relative to the project `Backups` directory. For historical W3DView, use a modern MSVC x86 developer shell with x86 MFC, the Windows SDK and Ninja available. From the fork worktree, create a separate detached checkout and build the two viewer targets there. CMake fetches the DX8 SDK at `7bddff8c01f5fb931c3cb73d4aa8e66d303d97bc` on this revision.
+
+```powershell
+git worktree add --detach H:/GPT/Generals/gfx13-integration/dx8-history 1b502787ddf955ee9e47d72471466ba39facea03
+Set-Location -LiteralPath 'H:\GPT\Generals\gfx13-integration\dx8-history'
+cmake --preset win32 -B H:/GPT/Generals/gfx13-integration/dx8-history-build -DRTS_BUILD_GENERALS=ON -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS_TOOLS=ON -DRTS_BUILD_ZEROHOUR_TOOLS=ON -DRTS_BUILD_GENERALS_DX11_EXPERIMENTAL=OFF -DRTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL=OFF -DRTS_DX11_NO_DX8_SDK=OFF
+cmake --build H:/GPT/Generals/gfx13-integration/dx8-history-build --config Release --target g_w3dview z_w3dview
+```
+
+The archive check reuses the existing builds and measurements. The historical build command is recorded from the target definitions and was not rerun for 13f.1.
+
+### Remaining 13f acceptance gates
+
+13f.2 requires SIM review of the SimVec4 default, MinGW finite-input parity and game replay evidence, standard executable names, and alignment with [CI #149](https://github.com/prnnsn/GeneralsGameCode/issues/149). The approved names are `generalsv.exe`, `generalszh.exe`, `WorldBuilderV.exe` and `WorldBuilderZH.exe`, with `RTS_BUILD_OUTPUT_SUFFIX` preserved. Verify this checkpoint before removing DX8 in 13f.3. The final acceptance covers the four MSVC targets, the supported MinGW game targets, editor and install paths, renderer recovery, strict replay/save and two-PC LAN, and the absence of DX8 graphics dependencies in the active include, link and runtime graphs.
