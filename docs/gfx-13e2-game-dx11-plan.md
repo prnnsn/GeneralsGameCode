@@ -933,6 +933,27 @@ The owner accepted the previous DX8/DX11 Contra Invasion candidate and approved 
 
 Artifacts and the exact includes and linker reports are in GFX13e2f-SIM-SdkBuild. The clean Zero Hour DX11 SHA-256 is 6550E9847621475297D3E142E4292DBD4B099A46EB4157B24B5B96A47E96C14C. Revert `d2e5fe335`, `d0ceb9c61` and `a5ed86a89` in that order for rollback. The tree-rendering performance hypothesis is tracked under 13e.3a.
 
+### 13e.2f build both games and both editors without the DX8 SDK
+
+The tested revision is b8ed43b5eda4dcbcec3b28de53c51ce5bd0fa24b and its source tree is 67e81aafd1d6936006f60fe962258f8aca5d6423.
+
+| Commit | Scope |
+| --- | --- |
+| 5deac9941 | Select the DX8 W3D objects and SDK include paths with the DX8 backend. Compile the existing DX11 draw and resource paths for GameEngineDevice, and implement native material installation through Renderer. Add the SDK-free CMake configuration. |
+| b8ed43b5e | Run the DX8 buffer, texture layout and atlas tests on the DX8 targets. Run the common tests on both backends. |
+
+Configure a new MSVC x86 Release build directory with RTS_BUILD_GENERALS_DX11_EXPERIMENTAL, RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL, RTS_SIM_SSE_VEC4, and RTS_DX11_NO_DX8_SDK set to ON. Build g_generals, z_generals, g_worldbuilder, and z_worldbuilder. The SDK-free configuration skips the DX8 SDK provider and the legacy standalone W3DView tool. DirectInput uses the Windows SDK. The independent SIM commit a5ed86a89 supplies the approved SSE Bézier path.
+
+| Check | Result |
+| --- | --- |
+| Clean Win32 Release | All four DX11 executables linked in a new Ninja directory with fetching disabled and no DX8 SDK source directory. The include trace shows zero DX8 SDK headers in all ten audited targets, including both W3D libraries, both GameEngineDevice libraries and the PCHs. Expanded link commands and PE imports contain no D3D8 or D3DX8 libraries. All four EXEs are x86 with D3D11 imports. |
+| CTest | The SDK-free DX11 configuration passed 550 cases. The DX8 reference linked all four targets and passed 590 cases, including the DX8-specific coverage. |
+| Replay and game runtime | Six headless runs matched the previous command markers with exit 0 and zero reported CRC mismatches. Generals presented its stock menu and Zero Hour rendered Contra Invasion. The sampled Contra frame matched the previous DX11 candidate across 474,240 pixels below the top 46 rows used by the timing overlay. |
+| World Builder | Both DX11 editors opened the Tournament Desert fixture with D3D11 active. Zero Hour closed normally. Generals reproduced the existing 0xC0000374 shutdown defect. |
+| Owner acceptance | Manual visual checks and a live LAN run on the new executable are pending. |
+
+The logs, EXEs and SHA-256 manifests are in H:\GPT\Generals\Backups\GFX13e2f-NoDx8Sdk. The Zero Hour DX11 SHA-256 is 4CB76811424C35AA52284C9BD4E24B6AEA2C2EC10FA7783492B739E24CEFA006. Compare-Contra.cmd accepts 11 for the DX11 candidate and 8 for the DX8 reference. The launcher uses the current mod data and loads the EXE from the backup directory. Verify terrain and shoreline, projected and stencil shadows, particles and trails, cursor after Alt+Tab, and a second map load. For source rollback, revert b8ed43b5e, then 5deac9941.
+
 ## GeForce GTX 650 texture stages
 
 On the second LAN PC, DXGI selected a GeForce GTX 650 (PCI 10de:0fc6). Captures taken before Present showed corrupted textured draws on drivers 472.12 and 475.14. The problem also appeared in windowed mode, with MSAA disabled, and at native 1920x1080 resolution. WARP produced a clean capture. On driver 472.12, compiling the original OutputTextureStages entry with D3DCOMPILE_SKIP_OPTIMIZATION restored the menu. A separate optimized UI shader still showed artifacts.
@@ -952,7 +973,7 @@ PASS for the tested mixed pair in Contra Invasion. Both clients used DX11 with t
 | Intel | 11:27 | 11:26/11:27 | 206EB823F4422616F038D729283D56A667BE47845C7B1EDC00C47BE6DA902E01 |
 | AMD | 11:25 | 11:23/11:25 | 7CC5391AB287EDBAE72C2F0AF1B8306A2BD57C3286745FA7E4CD03DD8F62159F |
 
-The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier .big1 load comparison reproduced the pair. Record the resolved asset set and align it for final acceptance and profiling. The mixed test and captured CRCs cover compatibility for the tested pair. Same-candidate LAN verification, SDK independence and measured FPS parity remain separate gates. The owner observed DX11 FPS drops relative to DX8 during the match. The observation has no matched frame-time capture yet.
+The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier .big1 load comparison reproduced the pair. Record the resolved asset set and align it for final acceptance and profiling. The mixed test and captured CRCs cover compatibility for the tested pair. SDK independence was verified in the later 13e.2f candidate. Same-candidate LAN verification and measured FPS parity remain open. The owner observed DX11 FPS drops relative to DX8 during the match. The observation has no matched frame-time capture yet.
 
 Artifacts are under GFX13e2-SDKSeparation/SIM-D3DX8-x86/LAN-GTX650/live-lan in the project backups. The Intel recording pc1.rep is the 13e.3a Whiteout workload. Keep pc2.rep as the second client record and cross-check.
 
