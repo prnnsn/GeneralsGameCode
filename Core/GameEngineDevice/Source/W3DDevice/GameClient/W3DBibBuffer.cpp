@@ -58,8 +58,10 @@
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "WW3D2/camera.h"
+#include "WW3D2/shader.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8renderer.h"
+#endif
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 
@@ -105,6 +107,7 @@ void W3DBibBuffer::loadBibsInVertexAndIndexBuffers()
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
 		IndexBufferClass::WriteLockClass indices(m_indexBib, D3DLOCK_DISCARD);
@@ -112,6 +115,8 @@ void W3DBibBuffer::loadBibsInVertexAndIndexBuffers()
 		fillBibs(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZDUV1 *>(vertices.Get_Vertex_Array()));
 		return;
 	}
+#endif
+
 
 	Renderer::BufferWrite indices(m_indexBib, 0, m_indexBib->Get_Index_Count());
 	Renderer::BufferWrite vertices(m_vertexBib, 0, m_vertexBib->Get_Vertex_Count());
@@ -276,12 +281,12 @@ void W3DBibBuffer::freeBibBuffers()
 //=============================================================================
 void W3DBibBuffer::allocateBibBuffers()
 {
-	if (Renderer::Supports_Legacy_Shader_Programs())
+#ifndef RTS_DX11_GAME
 	{
 		m_vertexBib=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_vertexBibSize+4,DX8VertexBufferClass::USAGE_DYNAMIC));
 		m_indexBib=NEW_REF(DX8IndexBufferClass,(m_indexBibSize+4, DX8IndexBufferClass::USAGE_DYNAMIC));
 	}
-	else
+#else
 	{
 		using namespace RenderBuffers;
 		const VertexLayout layout = { sizeof(VertexFormatXYZDUV1), 3, {
@@ -298,6 +303,7 @@ void W3DBibBuffer::allocateBibBuffers()
 		if (!m_vertexBib || !m_indexBib)
 			freeBibBuffers();
 	}
+#endif
 	m_curNumBibVertices=0;
 	m_curNumBibIndices=0;
 }

@@ -638,6 +638,7 @@ void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 		}
 	}
 
+#ifndef RTS_DX11_GAME
 	// TheSuperHackers @feature Keep the legacy streaming allocation and use Renderer buffers on DX11.
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
@@ -648,6 +649,7 @@ void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 		m_vertexBuffer = buffer;
 	}
 	else
+#endif
 	{
 		const VertexLayout layout = { sizeof(VertexFormatXYZDUV1), 3, {
 			{ Semantic::Position, 0, ElementType::Float3, offsetof(VertexFormatXYZDUV1, x) },

@@ -393,9 +393,9 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 		if (	Model->Get_Flag(MeshGeometryClass::SKIN) ||
 				CollisionMath::Overlap_Test(frustum,Get_Bounding_Box())!=CollisionMath::OUTSIDE )
 		{
-			if (Renderer::Try_Draw_Mesh(*this, rinfo))
-				return;
-
+#ifdef RTS_DX11_GAME
+			Renderer::Try_Draw_Mesh(*this, rinfo);
+#else
 			bool rendered_something = false;
 
 			/*
@@ -507,11 +507,13 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 			}
 
 			DX8RendererDebugger::Add_Mesh(this);
+#endif
 		}
 	}
 }
 
 
+#ifndef RTS_DX11_GAME
 void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass * ib)
 {
 	//Added to allow dynamic opacity on additional render passed
@@ -703,6 +705,8 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 	}
 }
 
+
+#endif
 
 void MeshClass::Special_Render(SpecialRenderInfoClass & rinfo)
 {

@@ -43,8 +43,11 @@
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/scene.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
 #include "WW3D2/RewritableGeometry.h"
 #include "WW3D2/light.h"
 #ifndef RTS_DX11_GAME
@@ -314,11 +317,13 @@ WaterRenderObjClass::~WaterRenderObjClass()
 		REF_PTR_RELEASE(m_settings[i].waterTexture);
 	}
 
+#ifndef RTS_DX11_GAME
 	i=NUM_BUMP_FRAMES;
 	while (i--)
 	{	SAFE_RELEASE( m_pBumpTexture[i]);
 		SAFE_RELEASE( m_pBumpTexture2[i]);
 	}
+#endif
 
 	delete [] m_meshData;
 	m_meshData = nullptr;
@@ -639,6 +644,7 @@ HRESULT WaterRenderObjClass::initBumpMap(LPDIRECT3DTEXTURE8 *pTex, TextureClass 
 //-------------------------------------------------------------------------------------------------
 #endif
 
+#ifndef RTS_DX11_GAME
 HRESULT WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, Int vertexSize, Bool doStatic)
 {
 	m_numVertices=sizeX*sizeY;
@@ -819,6 +825,7 @@ HRESULT WaterRenderObjClass::generateIndexBuffer(Int sizeX, Int sizeY)
 	return S_OK;
 }
 
+#endif
 //-------------------------------------------------------------------------------------------------
 /** Releases all w3d assets, to prepare for Reset device call. */
 //-------------------------------------------------------------------------------------------------
@@ -832,12 +839,15 @@ void WaterRenderObjClass::ReleaseResources()
 		REF_PTR_RELEASE(texture);
 	m_nativeSeaBumpsAttempted = 0;
 	m_nativeReflectionReady = false;
+#ifndef RTS_DX11_GAME
 	SAFE_RELEASE(m_vertexBufferD3D);
 	SAFE_RELEASE(m_indexBufferD3D);
+#endif
 
 	if (m_waterTrackSystem)
 		m_waterTrackSystem->ReleaseResources();
 
+#ifndef RTS_DX11_GAME
 	if (m_dwWavePixelShader)
 		m_pDev->DeletePixelShader(m_dwWavePixelShader);
 
@@ -852,6 +862,7 @@ void WaterRenderObjClass::ReleaseResources()
 
 	if (m_riverWaterPixelShader)
 		m_pDev->DeletePixelShader(m_riverWaterPixelShader);
+#endif
 
 	m_dwWavePixelShader=0;
 	m_dwWaveVertexShader=0;
@@ -867,8 +878,6 @@ void WaterRenderObjClass::ReAcquireResources()
 {
 	if (!Renderer::Supports_Legacy_Shader_Programs() && m_waterType != WATER_TYPE_2_PVSHADER)
 		return;
-	HRESULT hr;
-
 	m_indexBuffer = RenderBuffers::CreateRewritableIndices(6);
 	{
 		Renderer::BufferWrite write(m_indexBuffer, 0, m_indexBuffer ? 6 : 0);
@@ -880,8 +889,8 @@ void WaterRenderObjClass::ReAcquireResources()
 			return;
 	}
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
+#ifndef RTS_DX11_GAME
+	HRESULT hr;
 	m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
 	//We're using the same grid for either 3D Water Mesh or Pixel/Vertex shader.  Just
@@ -997,6 +1006,7 @@ void WaterRenderObjClass::ReAcquireResources()
 		surface->Unlock();
 		REF_PTR_RELEASE(surface);
 	}
+#endif
 }
 
 void WaterRenderObjClass::load()
@@ -1227,19 +1237,17 @@ void WaterRenderObjClass::enableWaterGrid(Bool state)
 		memset(m_meshData,0,sizeof(WaterMeshData)*(m_gridCellsX+1+2)*(m_gridCellsY+1+2));
 		reset();
 
+#ifndef RTS_DX11_GAME
 		//Release existing grid data
 		SAFE_RELEASE(m_vertexBufferD3D);
 		SAFE_RELEASE(m_indexBufferD3D);
-
-		// DX11 stages the current CPU grid when drawing.
-		if (!Renderer::Supports_Legacy_Shader_Programs())
-			return;
 
 		//Create new grid data
 		if (FAILED(generateIndexBuffer(m_gridCellsX+1,m_gridCellsY+1)))
 			return;
 		if (FAILED(generateVertexBuffer(m_gridCellsX+1,m_gridCellsY+1,sizeof(MaterMeshVertexFormat),false)))
 			return;
+#endif
 	}
 }
 
@@ -1375,8 +1383,10 @@ void WaterRenderObjClass::replaceSkyboxTexture(const AsciiString& oldTexName, co
 void WaterRenderObjClass::setTimeOfDay(TimeOfDay tod)
 {
 	m_tod=tod;
+#ifndef RTS_DX11_GAME
 	if (m_waterType == WATER_TYPE_2_PVSHADER && Renderer::Supports_Legacy_Shader_Programs())
 		generateVertexBuffer(PATCH_SIZE,PATCH_SIZE,sizeof(SEA_PATCH_VERTEX),true);	//update the water mesh with new lighting/alpha
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2526,6 +2536,7 @@ void WaterRenderObjClass::renderWaterMesh()
 		stagedVertices.resize(mx * my);
 		vb = stagedVertices.data();
 	}
+#ifndef RTS_DX11_GAME
 	else if (m_vertexBufferD3DOffset < m_numVertices)
 	{
 		//we have room in current VB, append new verts
@@ -2539,6 +2550,7 @@ void WaterRenderObjClass::renderWaterMesh()
 			return;
 		m_vertexBufferD3DOffset=0;	//reset start of page to first vertex
 	}
+#endif
 	Int diffuse;
 	diffuse = setting->waterDiffuse&0x00ffffff;
 	Int alpha = (setting->waterDiffuse & 0xff000000)>>24;
@@ -2985,8 +2997,10 @@ Real WaterRenderObjClass::getWaterHeight(Real x, Real y)
 void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 {
 	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+#ifndef RTS_DX11_GAME
 	if (legacy)
 		DX8Wrapper::Invalidate_Cached_Render_States();	///@todo: Figure out why rivers don't draw without reset of all states.
+#endif
 
 	Int rectangleCount = pTrig->getNumPoints()/2;
 	rectangleCount--;

@@ -29,7 +29,9 @@
 
 
 #include "Common/GameMemory.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/hanim.h"
@@ -110,6 +112,7 @@ W3DMouse::W3DMouse()
 
 W3DMouse::~W3DMouse()
 {
+#ifndef RTS_DX11_GAME
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
 	if (m_pDev)
@@ -117,6 +120,8 @@ W3DMouse::~W3DMouse()
 		m_pDev->ShowCursor(FALSE);	//kill DX8 cursor
 		Win32Mouse::setCursor(ARROW); //enable default windows cursor
 	}
+#endif
+
 
 	freeD3DAssets();
 	freeW3DAssets();
@@ -417,6 +422,7 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	if( m_currentCursor == cursor && m_currentD3DCursor == cursor)
 		return;
 
+#ifndef RTS_DX11_GAME
 	//make sure Windows didn't reset our cursor
 	if (m_currentRedrawMode == RM_DX8)
 	{
@@ -454,7 +460,9 @@ void W3DMouse::setCursor( MouseCursor cursor )
 			m_lastAnimTime=timeGetTime();
 		}
 	}
-	else if (m_currentRedrawMode == RM_POLYGON)
+	else
+#endif
+	if (m_currentRedrawMode == RM_POLYGON)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
 		m_currentD3DCursor=NONE;
@@ -575,6 +583,7 @@ void W3DMouse::draw()
 
 	if (m_currentRedrawMode == RM_DX8 && !Renderer::Supports_Legacy_Shader_Programs())
 		drawTexturedCursor();
+#ifndef RTS_DX11_GAME
 	else if (m_currentRedrawMode == RM_DX8 && m_currentD3DCursor != NONE)
 	{
 		//called from update thread or rendering loop.  Tells D3D where
@@ -608,6 +617,7 @@ void W3DMouse::draw()
 			}
 		}
 	}
+#endif
 	else if (m_currentRedrawMode == RM_POLYGON)
 	{
 		const Image *image=cursorImages[m_currentPolygonCursor];

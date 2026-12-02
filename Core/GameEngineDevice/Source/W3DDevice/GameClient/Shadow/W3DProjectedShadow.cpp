@@ -36,9 +36,13 @@
 #include "GameClient/View.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/light.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/ScopedTerrainDecalDepthBias.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
 #include "WW3D2/dx8fvf.h"
 #include "WW3D2/hlod.h"
 #include "WW3D2/mesh.h"
@@ -84,6 +88,7 @@ Maybe project onto a deformed terrain patch that molds to trays/bibs.
 W3DProjectedShadowManager *TheW3DProjectedShadowManager=nullptr;	//global singleton
 ProjectedShadowManager	*TheProjectedShadowManager;				//global singleton with simpler interface.
 extern const FrustumClass *shadowCameraFrustum;	//defined in W3DShadow.
+#ifndef RTS_DX11_GAME
 ///@todo: Externs from volumetric shadow renderer - these need to be moved into W3DBufferManager
 extern LPDIRECT3DVERTEXBUFFER8 shadowVertexBufferD3D;		///<D3D vertex buffer
 extern LPDIRECT3DINDEXBUFFER8	shadowIndexBufferD3D;	///<D3D index buffer
@@ -94,6 +99,7 @@ extern int nShadowStartBatchIndex;
 extern int SHADOW_VERTEX_SIZE;
 extern int SHADOW_INDEX_SIZE;
 
+#endif
 //Global streaming vertex buffer with x,y,z,u,v type.
 struct SHADOW_DECAL_VERTEX	//vertex structure passed to D3D
 {
@@ -102,10 +108,12 @@ struct SHADOW_DECAL_VERTEX	//vertex structure passed to D3D
 		float u,v;
 };
 
+#ifndef RTS_DX11_GAME
 #define SHADOW_DECAL_FVF	D3DFVF_XYZ|D3DFVF_TEX1|D3DFVF_DIFFUSE
 
 LPDIRECT3DVERTEXBUFFER8 shadowDecalVertexBufferD3D=nullptr;		///<D3D vertex buffer
 LPDIRECT3DINDEXBUFFER8	shadowDecalIndexBufferD3D=nullptr;	///<D3D index buffer
+#endif
 int nShadowDecalVertsInBuf=0;	//model vetices in vertex buffer
 int nShadowDecalStartBatchVertex=0;
 int nShadowDecalIndicesInBuf=0;	//model vetices in vertex buffer
@@ -267,14 +275,7 @@ Bool W3DProjectedShadowManager::init()
 
 Bool W3DProjectedShadowManager::ReAcquireResources()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		// TheSuperHackers @feature Ground decals use the shared DX11 streaming buffers.
-		decalStageVertices.resize(SHADOW_DECAL_VERTEX_SIZE);
-		decalStageIndices.resize(SHADOW_DECAL_INDEX_SIZE);
-		nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
-		return TRUE;
-	}
+#ifndef RTS_DX11_GAME
 	//grab assets which don't survive a device reset and need
 	//to be present for duration of game.
 
@@ -322,6 +323,7 @@ Bool W3DProjectedShadowManager::ReAcquireResources()
 			return FALSE;
 	}
 
+#endif
 	decalStageVertices.resize(SHADOW_DECAL_VERTEX_SIZE);
 	decalStageIndices.resize(SHADOW_DECAL_INDEX_SIZE);
 	nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
@@ -332,12 +334,14 @@ void W3DProjectedShadowManager::ReleaseResources()
 {
 	invalidateCachedLightPositions();	//textures need to be updated
 	REF_PTR_RELEASE(m_dynamicRenderTarget);	//need to create a new render target
+#ifndef RTS_DX11_GAME
 	if (shadowDecalIndexBufferD3D)
 		shadowDecalIndexBufferD3D->Release();
 	if (shadowDecalVertexBufferD3D)
 		shadowDecalVertexBufferD3D->Release();
 	shadowDecalIndexBufferD3D=nullptr;
 	shadowDecalVertexBufferD3D=nullptr;
+#endif
 	decalStageVertices.clear();
 	decalStageIndices.clear();
 	nShadowDecalVertsInBatch = nShadowDecalPolysInBatch = 0;
@@ -370,6 +374,7 @@ void W3DProjectedShadowManager::updateRenderTargetTextures()
 	}
 }
 
+#ifndef RTS_DX11_GAME
 ///Renders shadow on part of terrain covered by world-space bounding box.
 Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *shadow, AABoxClass &box)
 {
@@ -709,6 +714,7 @@ void TestBlendRender(RenderInfoClass & rinfo)
 }
 #endif
 
+#endif
 static void DrawGroundDecalBatch(TextureClass *texture, ShadowType type, unsigned short vertices,
 								 unsigned short indices, MatrixMapperClass *projection = nullptr)
 {
@@ -851,7 +857,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 		return;
 	}
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 	{
 		if (texture && texture->getTexture())
 			DrawGroundDecalBatch(texture->getTexture(), type, nShadowDecalVertsInBatch, nShadowDecalPolysInBatch * 3);
@@ -859,6 +865,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 		return;
 	}
 
+#else
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 	if (!m_pDev || !shadowDecalVertexBufferD3D || !shadowDecalIndexBufferD3D)
 	{
@@ -1003,6 +1010,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	nShadowDecalStartBatchIndex=nShadowDecalIndicesInBuf;
 	nShadowDecalPolysInBatch=0;	//reset number of polys in texture batch
 	nShadowDecalVertsInBatch=0;
+#endif
 }
 
 /*
@@ -1046,9 +1054,11 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow)
 
 	if (decalStageVertices.empty() || decalStageIndices.empty())
 		return;
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs() &&
 		(!DX8Wrapper::_Get_D3D_Device8() || !shadowDecalVertexBufferD3D || !shadowDecalIndexBufferD3D))
 		return;
+#endif
 
 	if (TheTerrainRenderObject)
 	{
@@ -1328,6 +1338,7 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow)
 
 }
 
+#ifndef RTS_DX11_GAME
 /**Simpler/faster decal system that always uses 2 triangles that are roughly oriented
 to terrain.  Since they are not projected onto terrain, there may be clipping
 artifacts in certain situations.
@@ -1445,6 +1456,7 @@ void W3DProjectedShadowManager::queueSimpleDecal(W3DProjectedShadow *shadow)
 
 }
 
+#endif
 void W3DProjectedShadowManager::prepareShadows()
 {
 	if (!TheTerrainRenderObject)
@@ -1588,7 +1600,7 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 					continue;
 				}
 
-				if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 				{
 					if (shadow->m_nativeProjectionReady &&
 						CollisionMath::Overlap_Test(*shadowCameraFrustum, shadow->m_nativeProjectionBounds) != CollisionMath::OUTSIDE)
@@ -1600,6 +1612,7 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 					continue;
 				}
 
+#else
 				//First test if shadow is visible on screen
 				sphere=shadow->m_shadowTexture[0]->getBoundingSphere();
 				sphere.Center += shadow->m_robj->Get_Position();
@@ -1677,6 +1690,7 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 							}
 					}
 				}
+#endif
 			}
 		}
 

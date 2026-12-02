@@ -47,33 +47,26 @@ set(WW3D2_SRC
     distlod.cpp
     distlod.h
     dllist.h
-    dx8caps.cpp
     dx8caps.h
     dx8cleanuphook.h
-    dx8convert.cpp
     dx8convert.h
     dx8fvf.cpp
     dx8fvf.h
     dx8indexbuffer.cpp
     dx8indexbuffer.h
     dx8list.h
-    dx8polygonrenderer.cpp
     dx8polygonrenderer.h
-    dx8renderer.cpp
     dx8renderer.h
     dx8rendererdebugger.cpp
     dx8rendererdebugger.h
-    dx8texman.cpp
     dx8texman.h
     dx8vertexbuffer.cpp
     dx8vertexbuffer.h
-    dx8wrapper.cpp
     dx8wrapper.h
     dynamesh.cpp
     dynamesh.h
     font3d.cpp
     font3d.h
-    formconv.cpp
     formconv.h
     FramGrab.cpp
     framgrab.h
@@ -261,16 +254,24 @@ target_include_directories(corei_ww3d2 INTERFACE
 target_link_libraries(corei_ww3d2 INTERFACE
     core_wwlib
     core_wwmath
-    rts_dx8_headers
 )
 
-add_library(corei_ww3d2_dx8 INTERFACE)
-target_sources(corei_ww3d2_dx8 INTERFACE
-    Backend/DX8Backend.cpp
-    missingtexture.cpp
-    textureatlas.cpp
-)
-target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
+if(TARGET d3d8lib)
+    add_library(corei_ww3d2_dx8 INTERFACE)
+    target_sources(corei_ww3d2_dx8 INTERFACE
+        Backend/DX8Backend.cpp
+        dx8caps.cpp
+        dx8convert.cpp
+        dx8polygonrenderer.cpp
+        dx8renderer.cpp
+        dx8texman.cpp
+        dx8wrapper.cpp
+        formconv.cpp
+        missingtexture.cpp
+        textureatlas.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
+endif()
 
 if(WIN32 AND NOT IS_VS6_BUILD)
     add_library(core_ww3d2_dx11_native STATIC EXCLUDE_FROM_ALL)

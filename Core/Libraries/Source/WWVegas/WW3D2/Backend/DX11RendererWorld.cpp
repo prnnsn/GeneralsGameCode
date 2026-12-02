@@ -4,6 +4,7 @@
 #include "WW3D2/RenderShaderOutput.h"
 #include "WW3D2/light.h"
 #include "WW3D2/lightenvironment.h"
+#include "WW3D2/matpass.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/vertmaterial.h"
 #include "WW3D2/ww3d.h"
@@ -333,6 +334,14 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass *texture)
         }
     }
     ReportRendererResult(device.StateCache().SetTexture(stage, view), "bind DX11 texture stage");
+}
+
+void MaterialPassClass::Install_Materials() const
+{
+    Renderer::Set_Material(Peek_Material());
+    Renderer::Set_Shader(Peek_Shader());
+    for (unsigned stage = 0; stage < MAX_TEX_STAGES; ++stage)
+        Renderer::Set_Texture(stage, Peek_Texture(stage));
 }
 
 void Renderer::Clear_Untracked_Texture(unsigned stage) { Set_Texture(stage, nullptr); }

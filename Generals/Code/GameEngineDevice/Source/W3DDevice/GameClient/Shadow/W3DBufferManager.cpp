@@ -23,6 +23,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 
+#ifndef RTS_DX11_GAME
 #include "Common/Debug.h"
 #include "W3DDevice/GameClient/W3DBufferManager.h"
 
@@ -453,3 +454,4 @@ W3DBufferManager::W3DIndexBufferSlot * W3DBufferManager::allocateSlotStorage(Int
 
 	return nullptr;
 }
+#endif

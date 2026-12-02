@@ -212,7 +212,6 @@ target_include_directories(corei_gameenginedevice_public INTERFACE
 target_link_libraries(corei_gameenginedevice_private INTERFACE
     corei_always
     corei_main
-    rts_dx8_headers
     stb
 )
 

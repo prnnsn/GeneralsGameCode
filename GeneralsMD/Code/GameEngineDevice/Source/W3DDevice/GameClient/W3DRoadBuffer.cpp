@@ -62,7 +62,9 @@
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "WW3D2/camera.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/dx8renderer.h"
@@ -193,11 +195,13 @@ void RoadType::loadTexture(AsciiString path, Int ID)
 	m_roadTexture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 	m_roadTexture->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
 		m_vertexRoad=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,TheGlobalData->m_maxRoadVertex+4, (s_dynamic?DX8VertexBufferClass::USAGE_DYNAMIC:DX8VertexBufferClass::USAGE_DEFAULT)));
 		m_indexRoad=NEW_REF(DX8IndexBufferClass,(TheGlobalData->m_maxRoadIndex+4, (s_dynamic?DX8IndexBufferClass::USAGE_DYNAMIC:DX8IndexBufferClass::USAGE_DEFAULT)));
 	}
+#endif
 	m_numRoadVertices=0;
 	m_numRoadIndices=0;
 
@@ -1292,6 +1296,7 @@ void W3DRoadBuffer::loadRoadsInVertexAndIndexBuffers()
 				if (m_roads[road].m_type == corner)
 					loadRoadSegment(indices, vertices, &m_roads[road]);
 	};
+#ifndef RTS_DX11_GAME
 	if (legacy)
 	{
 		const int flags = s_dynamic ? D3DLOCK_DISCARD : 0;
@@ -1300,6 +1305,7 @@ void W3DRoadBuffer::loadRoadsInVertexAndIndexBuffers()
 		fill(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZDUV1 *>(vertices.Get_Vertex_Array()));
 	}
 	else
+#endif
 	{
 		Renderer::BufferWrite indices(roadType.getIB(), 0, roadType.getIB()->Get_Index_Count());
 		Renderer::BufferWrite vertices(roadType.getVB(), 0, roadType.getVB()->Get_Vertex_Count());

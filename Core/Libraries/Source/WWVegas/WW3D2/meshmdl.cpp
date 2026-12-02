@@ -118,7 +118,9 @@ MeshModelClass & MeshModelClass::operator = (const MeshModelClass & that)
 	if (this != &that) {
 		// Remove all polygon renderers, this will remove the mesh from the rendering system.
 		// The mesh will be initialized to rendering system the next time it is rendered.
+#ifndef RTS_DX11_GAME
 		TheDX8MeshRenderer.Unregister_Mesh_Type(this);
+#endif
 
 		MeshGeometryClass::operator = (that);
 
@@ -155,7 +157,9 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 
 	// Release everything we have and reset to initial state
 
+#ifndef RTS_DX11_GAME
 	TheDX8MeshRenderer.Unregister_Mesh_Type(this);
+#endif
 
 	MatInfo->Reset();
 	DefMatDesc->Reset(polycount,vertcount,passcount);
@@ -166,6 +170,7 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 	CurMatDesc = DefMatDesc;
 }
 
+#ifndef RTS_DX11_GAME
 void MeshModelClass::Register_For_Rendering()
 {
 	HasBeenInUse=true;
@@ -192,6 +197,8 @@ void MeshModelClass::Register_For_Rendering()
 	TheDX8MeshRenderer.Register_Mesh_Type(this);
 }
 
+#endif
+
 void MeshModelClass::Replace_Texture(TextureClass* texture,TextureClass* new_texture)
 {
 	WWASSERT(texture);
@@ -212,10 +219,12 @@ void MeshModelClass::Replace_Texture(TextureClass* texture,TextureClass* new_tex
 			}
 			// If this mesh model has been initialized for rendering we need to tell the rendering
 			// system to change texturing as well.
+#ifndef RTS_DX11_GAME
 			DX8FVFCategoryContainer* fvf_category=Peek_FVF_Category_Container();
 			if (fvf_category) {
 				fvf_category->Change_Polygon_Renderer_Texture(PolygonRendererList,texture,new_texture,pass,stage);
 			}
+#endif
 		}
 	}
 }
@@ -240,13 +249,16 @@ void MeshModelClass::Replace_VertexMaterial(VertexMaterialClass* vmat,VertexMate
 		}
 		// If this mesh model has been initialized for rendering we need to tell the rendering
 		// system to change texturing as well.
+#ifndef RTS_DX11_GAME
 		DX8FVFCategoryContainer* fvf_category=Peek_FVF_Category_Container();
 		if (fvf_category) {
 			fvf_category->Change_Polygon_Renderer_Material(PolygonRendererList,vmat,new_vmat,pass);
 		}
+#endif
 	}
 }
 
+#ifndef RTS_DX11_GAME
 DX8FVFCategoryContainer* MeshModelClass::Peek_FVF_Category_Container()
 {
 	if (PolygonRendererList.Is_Empty()) return nullptr;
@@ -258,6 +270,8 @@ DX8FVFCategoryContainer* MeshModelClass::Peek_FVF_Category_Container()
 	WWASSERT(fvf_category);
 	return fvf_category;
 }
+
+#endif
 
 void MeshModelClass::Make_Geometry_Unique()
 {

@@ -65,8 +65,10 @@
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WW3D2/camera.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8renderer.h"
+#endif
+#include "WW3D2/shader.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/scene.h"
@@ -706,6 +708,7 @@ void W3DBridgeBuffer::loadBridgesInVertexAndIndexBuffers(RefRenderObjListIterato
 			m_bridges[bridge].getIndicesNVertices(indices, vertices, &m_curNumBridgeIndices,
 				&m_curNumBridgeVertices, pLightsIterator);
 	};
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
 		IndexBufferClass::WriteLockClass indices(m_indexBridge, D3DLOCK_DISCARD);
@@ -713,6 +716,7 @@ void W3DBridgeBuffer::loadBridgesInVertexAndIndexBuffers(RefRenderObjListIterato
 		fill(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZNDUV1 *>(vertices.Get_Vertex_Array()));
 		return;
 	}
+#endif
 
 	Renderer::BufferWrite indices(m_indexBridge, 0, m_indexBridge->Get_Index_Count());
 	Renderer::BufferWrite vertices(m_vertexBridge, 0, m_vertexBridge->Get_Vertex_Count());
@@ -784,12 +788,14 @@ void W3DBridgeBuffer::allocateBridgeBuffers()
 {
 	if (TheGlobalData->m_headless)
 		return;
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 	{
 		m_vertexBridge=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_BRIDGE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
 		m_indexBridge=NEW_REF(DX8IndexBufferClass,(MAX_BRIDGE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));
 	}
 	else
+#endif
 	{
 		using namespace RenderBuffers;
 		const VertexLayout layout = { sizeof(VertexFormatXYZNDUV1), 4, {
@@ -1224,6 +1230,7 @@ void W3DBridgeBuffer::drawBridges(CameraClass * camera, Bool wireframe, TextureC
 		Renderer::Set_Passthrough_Coordinates(1, 0);
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	Renderer::Set_Shader(detailAlphaShader);
 #ifdef RTS_DEBUG
 	//DX8Wrapper::Set_Shader(detailShader); // shows alpha clipping.
@@ -1269,6 +1276,7 @@ void W3DBridgeBuffer::drawBridges(CameraClass * camera, Bool wireframe, TextureC
 		}
 		W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
 	}
+#endif
 }
 
 

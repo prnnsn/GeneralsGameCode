@@ -647,7 +647,6 @@ TextureClass::TextureClass
 	if (!WW3D::Is_Texturing_Enabled())
 	{
 		Initialized=true;
-		Poke_Texture(nullptr);
 	}
 
 	// Find original size from the thumbnail (but don't create thumbnail texture yet!)
@@ -860,6 +859,14 @@ void TextureClass::Get_Level_Description( SurfaceClass::SurfaceDescription & des
 {
 	Renderer::Try_Describe_Texture_2D_Mip(*this, level, desc.Width, desc.Height, desc.Format);
 }
+
+#ifdef RTS_DX11_GAME
+unsigned TextureClass::Get_Texture_Memory_Usage() const
+{
+	// Legacy statistics report only the memory occupied by a DX8 surface.
+	return 0;
+}
+#endif
 
 // Utility functions
 TextureClass* Load_Texture(ChunkLoadClass & cload)
@@ -1182,7 +1189,6 @@ CubeTextureClass::CubeTextureClass
 	if (!WW3D::Is_Texturing_Enabled())
 	{
 		Initialized=true;
-		Poke_Texture(nullptr);
 	}
 
 	// Find original size from the thumbnail (but don't create thumbnail texture yet!)
@@ -1447,7 +1453,6 @@ VolumeTextureClass::VolumeTextureClass
 	if (!WW3D::Is_Texturing_Enabled())
 	{
 		Initialized=true;
-		Poke_Texture(nullptr);
 	}
 
 	// Find original size from the thumbnail (but don't create thumbnail texture yet!)

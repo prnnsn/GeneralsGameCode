@@ -114,6 +114,18 @@ void DX8TextureManagerClass::Recreate_Textures()
 
 // Native DX8 texture ownership, descriptors and surface access.
 
+void TextureBaseClass::Apply_New_Surface(IDirect3DBaseTexture8 *texture, bool initialized, bool disable_auto_invalidation)
+{
+	if (auto *cube = As_CubeTextureClass())
+		cube->Apply_New_Surface(texture, initialized, disable_auto_invalidation);
+	else if (auto *volume = As_VolumeTextureClass())
+		volume->Apply_New_Surface(texture, initialized, disable_auto_invalidation);
+	else if (auto *regular = As_TextureClass())
+		regular->Apply_New_Surface(texture, initialized, disable_auto_invalidation);
+	else
+		static_cast<ZTextureClass *>(this)->Apply_New_Surface(texture, initialized, disable_auto_invalidation);
+}
+
 static void ReleaseDX8Texture(void *native)
 {
 	static_cast<IDirect3DBaseTexture8 *>(native)->Release();

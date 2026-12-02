@@ -42,8 +42,13 @@
 #include "GameClient/View.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/light.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8convert.h"
+#endif
+#include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/VertexFormats.h"
+#include "WW3D2/shader.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/hlod.h"
 #include "WW3D2/mesh.h"
@@ -51,7 +56,9 @@
 #include "Lib/BaseType.h"
 #include "Lib/Profile.h"
 #include "W3DDevice/GameClient/HeightMap.h"
+#ifndef RTS_DX11_GAME
 #include "d3dx8math.h"
+#endif
 #include "Common/GlobalData.h"
 #include "Common/DrawModule.h"
 #include "W3DDevice/GameClient/W3DVolumetricShadow.h"
@@ -59,7 +66,9 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "WW3D2/statistics.h"
 #include "GameLogic/TerrainLogic.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8caps.h"
+#endif
 #include "W3DDevice/GameClient/NativeStencilShadows.h"
 #include "GameClient/Drawable.h"
 
@@ -90,6 +99,7 @@ const Real cosAngleToCare = cos ((0.2 * PI) / 180.0);	//1.5 degree difference
 //#define SV_DEBUG
 //#define SV_DEBUG_BOUNDS
 
+#ifndef RTS_DX11_GAME
 struct SHADOW_STATIC_VOLUME_VERTEX	//vertex structure passed to D3D
 {
 		float x,y,z;
@@ -114,6 +124,7 @@ int nShadowVertsInBuf=0;	//model vetices in vertex buffer
 int nShadowStartBatchVertex=0;
 int nShadowIndicesInBuf=0;	//model vetices in vertex buffer
 int nShadowStartBatchIndex=0;
+#endif
 int SHADOW_VERTEX_SIZE=4096;
 int SHADOW_INDEX_SIZE=8192;
 
@@ -126,7 +137,9 @@ static Real beX;
 static Real beY;
 static Real beZ;
 
+#ifndef RTS_DX11_GAME
 static LPDIRECT3DVERTEXBUFFER8 lastActiveVertexBuffer=nullptr;
+#endif
 
 /** A simple structure to hold random geometry (vertices, polygons, etc.).  We'll use this
 * to store shadow volumes. */
@@ -1221,16 +1234,19 @@ void W3DVolumetricShadow::RenderVolume(Int meshIndex, Int lightIndex)
 
 	if (mesh)
 	{
-#ifdef SV_DEBUG_BOUNDS
+#if defined(SV_DEBUG_BOUNDS) && !defined(RTS_DX11_GAME)
 			RenderMeshVolumeBounds(meshIndex,lightIndex, &mesh->Get_Transform());
 #endif
-			if (m_shadowVolume[0][ meshIndex ]->GetFlags() & SHADOW_DYNAMIC)
-				RenderDynamicMeshVolume(meshIndex,lightIndex,&mesh->Get_Transform());
-			else
+#ifndef RTS_DX11_GAME
+			if (!(m_shadowVolume[0][ meshIndex ]->GetFlags() & SHADOW_DYNAMIC))
 				RenderMeshVolume(meshIndex,lightIndex,&mesh->Get_Transform());
+			else
+#endif
+				RenderDynamicMeshVolume(meshIndex,lightIndex,&mesh->Get_Transform());
 	}
 }
 
+#ifndef RTS_DX11_GAME
 void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
 	Geometry *geometry;
@@ -1289,9 +1305,10 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 
 }
 
+#endif
 void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 	{
 		auto *volume = m_shadowVolume[lightIndex][meshIndex];
 		const Int vertices = volume->GetNumActiveVertex();
@@ -1312,6 +1329,7 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 		return;
 	}
 
+#else
 	Geometry *geometry;
 	Int numVerts, numPolys, numIndex;
 	SHADOW_DYNAMIC_VOLUME_VERTEX* pvVertices;
@@ -1430,8 +1448,10 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 
 	nShadowIndicesInBuf += numIndex;
 	nShadowStartBatchIndex=nShadowIndicesInBuf;
+#endif
 }
 
+#ifndef RTS_DX11_GAME
 /** Debug function to draw bounding boxes around shadow volumes */
 void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
@@ -1582,6 +1602,7 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 	nShadowIndicesInBuf += numIndex;
 	nShadowStartBatchIndex=nShadowIndicesInBuf;
 }
+#endif
 
 // Shadow =====================================================================
 // Shadow default constructor
@@ -1638,10 +1659,12 @@ W3DVolumetricShadow::~W3DVolumetricShadow()
 	{	for (j = 0; j < MAX_SHADOW_CASTER_MESHES; j++)
 		{
 			delete m_shadowVolume[i][j];
+#ifndef RTS_DX11_GAME
 			if( m_shadowVolumeVB[i][j])
 				TheW3DBufferManager->releaseSlot(m_shadowVolumeVB[i][j]);
 			if( m_shadowVolumeIB[i][j])
 				TheW3DBufferManager->releaseSlot(m_shadowVolumeIB[i][j]);
+#endif
 		}
 	}
 
@@ -2087,10 +2110,12 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 			// construct the shadow volume at this light position in the
 			// passed shadow volume geometry index
 			//
-			if (m_shadowVolume[ lightIndex ][meshIndex]->GetFlags() & SHADOW_DYNAMIC)
-				constructVolume( &lightPosObject, vectorScaleMax, lightIndex, meshIndex );
-			else
+#ifndef RTS_DX11_GAME
+			if (!(m_shadowVolume[ lightIndex ][meshIndex]->GetFlags() & SHADOW_DYNAMIC))
 				constructVolumeVB( &lightPosObject, vectorScaleMax, lightIndex, meshIndex );
+			else
+#endif
+				constructVolume( &lightPosObject, vectorScaleMax, lightIndex, meshIndex );
 
 			//
 			// store the current light position and orientation that
@@ -2709,6 +2734,7 @@ void W3DVolumetricShadow::constructVolume( Vector3 *lightPosObject,Real shadowEx
 	shadowVolume->SetNumActiveVertex(vertexCount);
 }
 
+#ifndef RTS_DX11_GAME
 // Copies a position into a shadow volume vertex.
 static void setVertexXYZ(VertexFormatXYZ& vertex, const Vector3& position)
 {
@@ -2971,6 +2997,7 @@ void W3DVolumetricShadow::constructVolumeVB( Vector3 *lightPosObject,Real shadow
 //	DEBUG_ASSERTLOG(polygonCount == vertexCount, ("WARNING***Shadow volume mesh not optimal: %s",m_geometry->Get_Name()));
 }
 
+#endif
 // allocateShadowVolume =======================================================
 // Allocate a space for us to construct the shadow volume in
 // ============================================================================
@@ -3115,7 +3142,9 @@ void W3DVolumetricShadow::resetShadowVolume( Int volumeIndex, Int meshIndex )
 
 	//Release buffers used to hold shadow volume geometry
 	if (geometry)
-	{	if (m_shadowVolumeVB[volumeIndex][meshIndex])
+	{
+#ifndef RTS_DX11_GAME
+		if (m_shadowVolumeVB[volumeIndex][meshIndex])
 		{	TheW3DBufferManager->releaseSlot(m_shadowVolumeVB[volumeIndex][meshIndex]);
 			m_shadowVolumeVB[volumeIndex][meshIndex]=nullptr;
 		}
@@ -3123,6 +3152,7 @@ void W3DVolumetricShadow::resetShadowVolume( Int volumeIndex, Int meshIndex )
 		{	TheW3DBufferManager->releaseSlot(m_shadowVolumeIB[volumeIndex][meshIndex]);
 			m_shadowVolumeIB[volumeIndex][meshIndex]=nullptr;
 		}
+#endif
 		geometry->Release();
 	}
 
@@ -3192,6 +3222,7 @@ void W3DVolumetricShadow::resetSilhouette( Int meshIndex )
 // info and draw a big transparent rectangle over the screen for the final
 // shadow pass wherever there is data in the stencil buffer
 // ============================================================================
+#ifndef RTS_DX11_GAME
 void W3DVolumetricShadowManager::renderStencilShadows()
 {
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
@@ -3258,6 +3289,7 @@ void W3DVolumetricShadowManager::renderStencilShadows()
 
 }
 
+#endif
 void W3DVolumetricShadowManager::renderNativeShadows()
 {
 	if (!m_shadowList || !TheGlobalData->m_useShadowVolumes || !Renderer::Has_Stencil())
@@ -3288,12 +3320,9 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 {
 	PROFILER_SECTION_NAME("W3DVolumetricShadowManager::RenderShadows");
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		renderNativeShadows();
-		return;
-	}
-
+#ifdef RTS_DX11_GAME
+	renderNativeShadows();
+#else
 	W3DVolumetricShadow *shadow;
 	Int numRenderedShadows = 0;
 
@@ -3527,6 +3556,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		DX8Wrapper::Invalidate_Cached_Render_States();
 	}
 
+#endif
 }
 
 /** This class will manage shadow geometry for each render object.  Shadow geometry may
@@ -3599,9 +3629,11 @@ W3DVolumetricShadowManager::W3DVolumetricShadowManager()
 
 	m_W3DShadowGeometryManager = NEW W3DShadowGeometryManager;
 
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs())
 		TheW3DBufferManager = NEW W3DBufferManager;
 
+#endif
 }
 
 // ~W3DVolumetricShadowManager ============================================================
@@ -3611,8 +3643,10 @@ W3DVolumetricShadowManager::~W3DVolumetricShadowManager()
 	ReleaseResources();
 	delete m_W3DShadowGeometryManager;
 	m_W3DShadowGeometryManager = nullptr;
+#ifndef RTS_DX11_GAME
 	delete TheW3DBufferManager;
 	TheW3DBufferManager=nullptr;
+#endif
 
 	//all shadows should be freed up at this point but check anyway
 	assert(m_shadowList==nullptr);
@@ -3622,6 +3656,7 @@ W3DVolumetricShadowManager::~W3DVolumetricShadowManager()
 /** Releases all W3D/D3D assets before a reset.. */
 void W3DVolumetricShadowManager::ReleaseResources()
 {
+#ifndef RTS_DX11_GAME
 	if (shadowIndexBufferD3D)
 		shadowIndexBufferD3D->Release();
 	if (shadowVertexBufferD3D)
@@ -3632,15 +3667,15 @@ void W3DVolumetricShadowManager::ReleaseResources()
 	{	TheW3DBufferManager->ReleaseResources();
 		invalidateCachedLightPositions();	//vertex buffers need to be refilled.
 	}
+
+#endif
 }
 
 /** (Re)allocates all W3D/D3D assets after a reset.. */
 Bool W3DVolumetricShadowManager::ReAcquireResources()
 {
 	ReleaseResources();
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return TRUE;
-
+#ifndef RTS_DX11_GAME
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
 	DEBUG_ASSERTCRASH(m_pDev, ("Trying to ReAcquireResources on W3DVolumetricShadowManager without device"));
@@ -3673,6 +3708,7 @@ Bool W3DVolumetricShadowManager::ReAcquireResources()
 	if (TheW3DBufferManager)
 		if (!TheW3DBufferManager->ReAcquireResources())
 			return FALSE;
+#endif
 
 	return TRUE;
 }
@@ -3693,9 +3729,11 @@ void W3DVolumetricShadowManager::reset()
 
 	assert (m_shadowList == nullptr);
 	m_W3DShadowGeometryManager->Free_All_Geoms();
+#ifndef RTS_DX11_GAME
 	if (TheW3DBufferManager)
 		TheW3DBufferManager->freeAllBuffers();
 
+#endif
 }
 
 // addShadow ==================================================================

@@ -24,7 +24,9 @@
 
 #include "WW3D2/Renderer.h"
 #include "WW3D2/RenderReadback.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/ww3d.h"
@@ -39,11 +41,13 @@ W3DProfilerFrameCapture::W3DProfilerFrameCapture()
 
 W3DProfilerFrameCapture::~W3DProfilerFrameCapture()
 {
+#ifndef RTS_DX11_GAME
 	if (m_swizzleShader)
 	{
 		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_swizzleShader);
 		m_swizzleShader = 0;
 	}
+#endif
 }
 
 bool W3DProfilerFrameCapture::ShouldReuseLastCapture(UnsignedInt currentTimeMs) const
@@ -66,7 +70,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		return;
 	}
 
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 	{
 		RenderReadback::Image frame;
 		if (!Renderer::Read_Back_Buffer(frame) ||
@@ -98,6 +102,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		return;
 	}
 
+#else
 	// create swizzle shader to convert BGRA to RGBA
 	// TheSuperHackers @todo In DX9 with ps2.0 this shader will be much simpler
 	if (!m_swizzleShader)
@@ -281,6 +286,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	intermediateTexture = nullptr;
 	REF_PTR_RELEASE(surfaceClass);
 	REF_PTR_RELEASE(renderTarget);
+#endif
 }
 
 #endif // PROFILER_ENABLED

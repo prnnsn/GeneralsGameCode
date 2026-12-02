@@ -81,8 +81,11 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
@@ -1908,7 +1911,7 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(Terrain_Render)
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
 	{
 		if (!m_vertexBufferTiles || !m_indexBuffer || Is_Hidden())
 			return;
@@ -2055,6 +2058,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		Renderer::Set_Texture(0, nullptr);
 		return;
 	}
+#else
 
 	Int i,j,devicePasses;
 	W3DShaderManager::ShaderTypes st;
@@ -2319,6 +2323,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	ShaderClass::Invalidate();
 	Renderer::Set_Material(nullptr);
 
+#endif
 }
 
 
@@ -2533,6 +2538,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 			m_numVisibleExtraBlendTiles += indexCount / 6;
 			return;
 		}
+#ifndef RTS_DX11_GAME
 		ShaderClass shader=ShaderClass::_PresetOpaqueShader;
 		shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);	//disable writes to z
 		DX8Wrapper::Set_Shader(shader);
@@ -2585,6 +2591,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 			}
 			W3DShaderManager::resetShader(st);
 		}
+#endif
   }
 }
 #endif

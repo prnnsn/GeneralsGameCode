@@ -6,8 +6,8 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(dx8)
 
-# W3D still needs the SDK types and legacy Bezier needs D3DX8. The DX8
-# backend links the D3D8 import library through its separate backend target.
+# The DX8 backend uses its own D3D8 import library. The legacy Bezier
+# implementation can also use D3DX8 without linking that import library.
 add_library(rts_dx8_headers INTERFACE)
 target_include_directories(rts_dx8_headers INTERFACE
     "$<TARGET_PROPERTY:d3d8lib,INTERFACE_INCLUDE_DIRECTORIES>"

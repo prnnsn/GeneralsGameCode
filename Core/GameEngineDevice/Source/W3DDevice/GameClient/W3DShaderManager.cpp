@@ -53,9 +53,14 @@
 //
 //-----------------------------------------------------------------------------
 
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
+#include "WW3D2/vertmaterial.h"
 #include "WW3D2/textureloader.h"
+#include "WWLib/cpudetect.h"
 #include "WWMath/matrix4.h"
 #include "WW3D2/assetmgr.h"
 #include "Lib/BaseType.h"
@@ -73,8 +78,12 @@
 #include "GameLogic/GameLogic.h"
 #include "Common/GlobalData.h"
 #include "Common/GameLOD.h"
+#ifndef RTS_DX11_GAME
 #include "d3dx8tex.h"
+#endif
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8caps.h"
+#endif
 
 
 namespace
@@ -145,8 +154,11 @@ public:
 	 ///do any custom resetting necessary to bring W3D in sync.
 	virtual void reset() {
 		ShaderClass::Invalidate();
+#ifndef RTS_DX11_GAME
 		DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);};
+		DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
+#endif
+	}
 	virtual Int init() = 0;			///<perform any one time initialization and validation
 	virtual Int shutdown() { return TRUE;};			///<release resources used by shader
 protected:
@@ -239,6 +251,7 @@ Bool ScreenDefaultFilter::preRender(Bool &skipRender, CustomScenePassModes &scen
 
 Bool ScreenDefaultFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
 {
+#ifndef RTS_DX11_GAME
 	IDirect3DTexture8 * tex =	W3DShaderManager::endRenderToTexture();
 	DEBUG_ASSERTCRASH(tex, ("Require rendered texture."));
 	if (!tex) return false;
@@ -285,10 +298,14 @@ Bool ScreenDefaultFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool
 
 	reset();
 	return true;
+#else
+	return false;
+#endif
 }
 
 Int ScreenDefaultFilter::set(FilterModes mode)
 {
+#ifndef RTS_DX11_GAME
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	DX8Wrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
@@ -301,12 +318,17 @@ Int ScreenDefaultFilter::set(FilterModes mode)
 	DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
 	return true;
+#else
+	return true;
+#endif
 }
 
 void ScreenDefaultFilter::reset()
 {
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
 	DX8Wrapper::Invalidate_Cached_Render_States();
+#endif
 }
 
 /*=========  ScreenBWFilter	=============================================================*/
@@ -318,23 +340,26 @@ Real ScreenBWFilter::m_curFadeValue;
 Int ScreenBWFilter::m_fadeDirection;
 
 ScreenBWFilter screenBWFilter;
+#ifndef RTS_DX11_GAME
 ScreenBWFilterDOT3 screenBWFilterDOT3;	//slower version for older cards without pixel shaders.
+#endif
 
 ///List of different BW shader implementations in order of preference
 W3DFilterInterface *ScreenBWFilterList[]=
 {
 	&screenBWFilter,
+#ifndef RTS_DX11_GAME
 	&screenBWFilterDOT3,	//slower version for older cards without pixel shaders.
+#endif
 	nullptr
 };
 
 Int ScreenBWFilter::init()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		W3DFilters[FT_VIEW_BW_FILTER] = this;
-		return TRUE;
-	}
+#ifdef RTS_DX11_GAME
+	W3DFilters[FT_VIEW_BW_FILTER] = this;
+	return TRUE;
+#else
 	Int res;
 	HRESULT hr;
 
@@ -372,28 +397,29 @@ Int ScreenBWFilter::init()
 		}
 	}
 	return FALSE;
+#endif
 }
 
 Bool ScreenBWFilter::preRender(Bool &skipRender, CustomScenePassModes &scenePassMode)
 {
 	skipRender = false;
-	if (Renderer::Supports_Legacy_Shader_Programs())
-		W3DShaderManager::startRenderToTexture();
+#ifndef RTS_DX11_GAME
+	W3DShaderManager::startRenderToTexture();
+#endif
 	return true;
 }
 
 Bool ScreenBWFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		updateFadeLevel();
-		RenderViewportEffect effect{RenderViewportEffect::Mode::Monochrome};
-		effect.parameters[0] = mode != FM_VIEW_BW_GREEN_AND_WHITE ? 1.0f : 0.0f;
-		effect.parameters[1] = mode != FM_VIEW_BW_RED_AND_WHITE ? 1.0f : 0.0f;
-		effect.parameters[2] = mode != FM_VIEW_BW_RED_AND_WHITE && mode != FM_VIEW_BW_GREEN_AND_WHITE ? 1.0f : 0.0f;
-		effect.parameters[3] = m_curFadeValue;
-		return Renderer::Copy_Current_Color_To_Texture(nativeFilterFrame) && DrawNativeViewport(*nativeFilterFrame, effect);
-	}
+#ifdef RTS_DX11_GAME
+	updateFadeLevel();
+	RenderViewportEffect effect{RenderViewportEffect::Mode::Monochrome};
+	effect.parameters[0] = mode != FM_VIEW_BW_GREEN_AND_WHITE ? 1.0f : 0.0f;
+	effect.parameters[1] = mode != FM_VIEW_BW_RED_AND_WHITE ? 1.0f : 0.0f;
+	effect.parameters[2] = mode != FM_VIEW_BW_RED_AND_WHITE && mode != FM_VIEW_BW_GREEN_AND_WHITE ? 1.0f : 0.0f;
+	effect.parameters[3] = m_curFadeValue;
+	return Renderer::Copy_Current_Color_To_Texture(nativeFilterFrame) && DrawNativeViewport(*nativeFilterFrame, effect);
+#else
 	IDirect3DTexture8 * tex =	W3DShaderManager::endRenderToTexture();
 	DEBUG_ASSERTCRASH(tex, ("Require rendered texture."));
 	if (!tex) return false;
@@ -440,6 +466,7 @@ Bool ScreenBWFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doE
 
 	reset();
 	return true;
+#endif
 }
 
 void ScreenBWFilter::updateFadeLevel()
@@ -484,6 +511,7 @@ void ScreenBWFilter::updateFadeLevel()
 
 Int ScreenBWFilter::set(FilterModes mode)
 {
+#ifndef RTS_DX11_GAME
 	if (mode > FM_NULL_MODE)
 	{
 		updateFadeLevel();
@@ -541,25 +569,33 @@ Int ScreenBWFilter::set(FilterModes mode)
 		return true;
 	}
 	return false;
+#else
+	return false;
+#endif
 }
 
 void ScreenBWFilter::reset()
 {
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
 	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);	//turn off pixel shader
 	DX8Wrapper::Invalidate_Cached_Render_States();
+#endif
 }
 
 Int ScreenBWFilter::shutdown()
 {
+#ifndef RTS_DX11_GAME
 	if (m_dwBWPixelShader)
 		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBWPixelShader);
+#endif
 
 	m_dwBWPixelShader=0;
 
 	return TRUE;
 }
 
+#ifndef RTS_DX11_GAME
 /**Alternate version of the above filter which does not require pixel shaders - good for older cards*/
 Int ScreenBWFilterDOT3::init()
 {
@@ -743,6 +779,7 @@ Int ScreenBWFilterDOT3::shutdown()
 	return TRUE;
 }
 
+#endif
 /*=========  ScreenCrossFadeFilter	=============================================================*/
 ///Fades screen between 2 different views of the scene with both being visible at once.
 
@@ -842,39 +879,38 @@ Bool ScreenCrossFadeFilter::setup(FilterModes mode)
 
 Bool ScreenCrossFadeFilter::preRender(Bool &skipRender, CustomScenePassModes &scenePassMode)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
+	skipRender = false;
+	if (!m_fadePatternTexture->Is_Initialized())
+		TextureLoader::Request_Foreground_Loading(m_fadePatternTexture);
+	if (!m_fadePatternTexture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) ||
+		m_fadePatternTexture->Is_Missing_Texture())
+		return false;
+	if (!NativeFrameMatchesDisplay(nativeCrossFrame))
 	{
-		skipRender = false;
-		if (!m_fadePatternTexture->Is_Initialized())
-			TextureLoader::Request_Foreground_Loading(m_fadePatternTexture);
-		if (!m_fadePatternTexture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) ||
-			m_fadePatternTexture->Is_Missing_Texture())
-			return false;
-		if (!NativeFrameMatchesDisplay(nativeCrossFrame))
-		{
-			REF_PTR_RELEASE(nativeCrossFrame);
-			return true;
-		}
-		if (!updateFadeLevel())
-		{
-			REF_PTR_RELEASE(nativeCrossFrame);
-			return false;
-		}
-		if (nativeCrossMode == FM_VIEW_CROSSFADE_FB_MASK)
-		{
-			if (!NativeFrameMatchesDisplay(nativeCrossMask))
-			{
-				REF_PTR_RELEASE(nativeCrossMask);
-				nativeCrossMask = Renderer::Create_Render_Target_Texture(TheDisplay->getWidth(), TheDisplay->getHeight());
-			}
-			if (!nativeCrossMask || !Renderer::Set_Render_Target_Texture(nativeCrossMask))
-				return false;
-			Renderer::Clear(true, true, Vector3(0, 0, 0), 0.0f);
-			scenePassMode = SCENE_PASS_ALPHA_MASK;
-			m_skipRender = true;
-		}
+		REF_PTR_RELEASE(nativeCrossFrame);
 		return true;
 	}
+	if (!updateFadeLevel())
+	{
+		REF_PTR_RELEASE(nativeCrossFrame);
+		return false;
+	}
+	if (nativeCrossMode == FM_VIEW_CROSSFADE_FB_MASK)
+	{
+		if (!NativeFrameMatchesDisplay(nativeCrossMask))
+		{
+			REF_PTR_RELEASE(nativeCrossMask);
+			nativeCrossMask = Renderer::Create_Render_Target_Texture(TheDisplay->getWidth(), TheDisplay->getHeight());
+		}
+		if (!nativeCrossMask || !Renderer::Set_Render_Target_Texture(nativeCrossMask))
+			return false;
+		Renderer::Clear(true, true, Vector3(0, 0, 0), 0.0f);
+		scenePassMode = SCENE_PASS_ALPHA_MASK;
+		m_skipRender = true;
+	}
+	return true;
+#else
 	if (updateFadeLevel())
 	{
 		//if fade has not completed
@@ -886,38 +922,38 @@ Bool ScreenCrossFadeFilter::preRender(Bool &skipRender, CustomScenePassModes &sc
 	}
 	//fade must have completed
 	return true;
+#endif
 }
 
 Bool ScreenCrossFadeFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
+#ifdef RTS_DX11_GAME
+	if (m_skipRender)
 	{
-		if (m_skipRender)
-		{
-			Renderer::Restore_Default_Render_Target();
-			m_skipRender = false;
-			doExtraRender = true;
-			return true;
-		}
-		if (!nativeCrossFrame)
-			return Renderer::Copy_Current_Color_To_Texture(nativeCrossFrame);
-
-		RenderViewportEffect effect{RenderViewportEffect::Mode::FrameMask, nativeCrossMask};
-		if (mode == FM_VIEW_CROSSFADE_CIRCLE)
-		{
-			const Real radius = 0.5f / max((1.0f - m_curFadeValue) * 2.0f, 0.01f);
-			Int x, y;
-			TheTacticalView->getOrigin(&x, &y);
-			effect.mode = RenderViewportEffect::Mode::CircleMask;
-			effect.mask = m_fadePatternTexture;
-			effect.parameters[0] = 2.0f * radius * TheDisplay->getWidth() / TheTacticalView->getWidth();
-			effect.parameters[1] = 2.0f * radius * TheDisplay->getHeight() / TheTacticalView->getHeight();
-			effect.parameters[2] = 0.5f - radius - effect.parameters[0] * x / TheDisplay->getWidth();
-			effect.parameters[3] = 0.5f - radius - effect.parameters[1] * y / TheDisplay->getHeight();
-		}
-		doExtraRender = false;
-		return DrawNativeViewport(*nativeCrossFrame, effect, true);
+		Renderer::Restore_Default_Render_Target();
+		m_skipRender = false;
+		doExtraRender = true;
+		return true;
 	}
+	if (!nativeCrossFrame)
+		return Renderer::Copy_Current_Color_To_Texture(nativeCrossFrame);
+
+	RenderViewportEffect effect{RenderViewportEffect::Mode::FrameMask, nativeCrossMask};
+	if (mode == FM_VIEW_CROSSFADE_CIRCLE)
+	{
+		const Real radius = 0.5f / max((1.0f - m_curFadeValue) * 2.0f, 0.01f);
+		Int x, y;
+		TheTacticalView->getOrigin(&x, &y);
+		effect.mode = RenderViewportEffect::Mode::CircleMask;
+		effect.mask = m_fadePatternTexture;
+		effect.parameters[0] = 2.0f * radius * TheDisplay->getWidth() / TheTacticalView->getWidth();
+		effect.parameters[1] = 2.0f * radius * TheDisplay->getHeight() / TheTacticalView->getHeight();
+		effect.parameters[2] = 0.5f - radius - effect.parameters[0] * x / TheDisplay->getWidth();
+		effect.parameters[3] = 0.5f - radius - effect.parameters[1] * y / TheDisplay->getHeight();
+	}
+	doExtraRender = false;
+	return DrawNativeViewport(*nativeCrossFrame, effect, true);
+#else
 	IDirect3DTexture8 * tex;
 
 	if (m_skipRender)
@@ -1005,10 +1041,12 @@ Bool ScreenCrossFadeFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bo
 
 	reset();
 	return true;
+#endif
 }
 
 Int ScreenCrossFadeFilter::set(FilterModes mode)
 {
+#ifndef RTS_DX11_GAME
 	if (mode > FM_NULL_MODE)
 	{
 		//rendering a quad with redirected rendering surface
@@ -1044,14 +1082,19 @@ Int ScreenCrossFadeFilter::set(FilterModes mode)
 		return true;
 	}
 	return false;
+#else
+	return false;
+#endif
 }
 
 void ScreenCrossFadeFilter::reset()
 {
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_COLOROP,   D3DTOP_DISABLE );
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_ALPHAOP,   D3DTOP_DISABLE );
 	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
 	DX8Wrapper::Invalidate_Cached_Render_States();
+#endif
 }
 
 Int ScreenCrossFadeFilter::shutdown()
@@ -1095,19 +1138,20 @@ Int ScreenMotionBlurFilter::init()
 
 Bool ScreenMotionBlurFilter::preRender(Bool &skipRender, CustomScenePassModes &scenePassMode)
 {
-	if (Renderer::Supports_Legacy_Shader_Programs())
-		W3DShaderManager::startRenderToTexture();
-	else if (!NativeFrameMatchesDisplay(nativeFilterFrame))
+#ifndef RTS_DX11_GAME
+	W3DShaderManager::startRenderToTexture();
+#else
+	if (!NativeFrameMatchesDisplay(nativeFilterFrame))
 		m_skipRender = false;
+#endif
 	skipRender = m_skipRender;
 	return true;
 }
 
 Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
 {
-	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
-	LPDIRECT3DDEVICE8 pDev = nullptr;
-	if (legacy)
+#ifndef RTS_DX11_GAME
+	LPDIRECT3DDEVICE8 pDev;
 	{
 		auto *texture = W3DShaderManager::endRenderToTexture();
 		DEBUG_ASSERTCRASH(texture, ("Require rendered texture."));
@@ -1116,12 +1160,14 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 		pDev = DX8Wrapper::_Get_D3D_Device8();
 		pDev->SetTexture(0, texture);
 	}
-	else if (!m_skipRender && !Renderer::Copy_Current_Color_To_Texture(nativeFilterFrame))
+#else
+	if (!m_skipRender && !Renderer::Copy_Current_Color_To_Texture(nativeFilterFrame))
 		return false;
+#endif
 
 	Bool continueEffect = true;
 	struct _TRANS_LIT_TEX_VERTEX {
-		D3DXVECTOR4 p;
+		Vector4 p;
 		DWORD color;   // diffuse color
 		float	u;
 		float	v;
@@ -1134,16 +1180,16 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 	height=TheTacticalView->getHeight();
 
 	//bottom right
-	v[0].p = D3DXVECTOR4( xpos+width-0.5f, ypos+height-0.5f, 0.0f, 1.0f );
+	v[0].p = Vector4( xpos+width-0.5f, ypos+height-0.5f, 0.0f, 1.0f );
 	v[0].u = (Real)(xpos+width)/(Real)TheDisplay->getWidth();	v[0].v = (Real)(ypos+height)/(Real)TheDisplay->getHeight();
 	//top right
-	v[1].p = D3DXVECTOR4( xpos+width-0.5f, ypos-0.5f, 0.0f, 1.0f );
+	v[1].p = Vector4( xpos+width-0.5f, ypos-0.5f, 0.0f, 1.0f );
 	v[1].u = (Real)(xpos+width)/(Real)TheDisplay->getWidth();	v[1].v = (Real)(ypos)/(Real)TheDisplay->getHeight();
 	//bottom left
-	v[2].p = D3DXVECTOR4(  xpos-0.5f, ypos+height-0.5f, 0.0f, 1.0f );
+	v[2].p = Vector4(  xpos-0.5f, ypos+height-0.5f, 0.0f, 1.0f );
 	v[2].u = (Real)(xpos)/(Real)TheDisplay->getWidth();	v[2].v = (Real)(ypos+height)/(Real)TheDisplay->getHeight();
 	//top left
-	v[3].p = D3DXVECTOR4(  xpos-0.5f,  ypos-0.5f, 0.0f, 1.0f );
+	v[3].p = Vector4(  xpos-0.5f,  ypos-0.5f, 0.0f, 1.0f );
 	v[3].u = (Real)(xpos)/(Real)TheDisplay->getWidth();	v[3].v = (Real)(ypos)/(Real)TheDisplay->getHeight();
 	v[0].color = 0xffffffff;
 	v[1].color = 0xffffffff;
@@ -1151,7 +1197,7 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 	v[3].color = 0xffffffff;
 
 
-	if (legacy)
+#ifndef RTS_DX11_GAME
 	{
 		if (m_additive) {
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
@@ -1166,6 +1212,8 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 		DX8Wrapper::Apply_Render_State_Changes();
 		pDev->SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
 	}
+
+#endif
 
 	Coord2D center;
 	center.x = 0.5f;
@@ -1232,7 +1280,7 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 			v[i].v = ((v[i].v-center.y)*factor) + center.y;
 		}
 	}
-	if (legacy)
+#ifndef RTS_DX11_GAME
 	{
 		pDev->SetTextureStageState(0,D3DTSS_ALPHAARG1, D3DTA_CURRENT);
 		pDev->SetTextureStageState(0,D3DTSS_ALPHAARG2, D3DTA_TEXTURE);
@@ -1241,8 +1289,10 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHABLENDENABLE,true);
 		DX8Wrapper::Apply_Render_State_Changes();
 	}
-	else if (!DrawNativeViewport(*nativeFilterFrame, {}, v[3].u, v[3].v, v[0].u, v[0].v))
+#else
+	if (!DrawNativeViewport(*nativeFilterFrame, {}, v[3].u, v[3].v, v[0].u, v[0].v))
 		return false;
+#endif
 	{
 		Int limit = m_maxCount;
 		if (m_maxCount>30) limit = 30;
@@ -1267,19 +1317,22 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 					v[i].v = ((v[i].v-center.y)*factor) + center.y;
 				}
 			}
-			if (legacy)
-				pDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
-			else if (!DrawNativeViewport(*nativeFilterFrame, {}, v[3].u, v[3].v, v[0].u, v[0].v,
+#ifndef RTS_DX11_GAME
+			pDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
+#else
+			if (!DrawNativeViewport(*nativeFilterFrame, {}, v[3].u, v[3].v, v[0].u, v[0].v,
 				v[0].color >> 24, true, m_additive))
 				return false;
+#endif
 		}
 	}
 	m_lastFrame = TheGameLogic->getFrame();
 	if (pan){
 		m_skipRender = false;
 	}
-	if (legacy)
-		reset();
+#ifndef RTS_DX11_GAME
+	reset();
+#endif
 	if (!continueEffect) {
 		m_zoomToValid = false;
 	}
@@ -1323,6 +1376,7 @@ Bool ScreenMotionBlurFilter::setup(FilterModes mode)
 
 Int ScreenMotionBlurFilter::set(FilterModes mode)
 {
+#ifndef RTS_DX11_GAME
 	if (mode > FM_NULL_MODE)
 	{
 		//rendering a quad with redirected rendering surface motion blurred
@@ -1340,12 +1394,17 @@ Int ScreenMotionBlurFilter::set(FilterModes mode)
 		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 	}
 	return TRUE;
+#else
+	return TRUE;
+#endif
 }
 
 void ScreenMotionBlurFilter::reset()
 {
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
 	DX8Wrapper::Invalidate_Cached_Render_States();
+#endif
 }
 
 Int ScreenMotionBlurFilter::shutdown()
@@ -2871,10 +2930,12 @@ void W3DShaderManager::shutdown()
 	REF_PTR_RELEASE(nativeFilterFrame);
 	REF_PTR_RELEASE(nativeCrossFrame);
 	REF_PTR_RELEASE(nativeCrossMask);
+#ifndef RTS_DX11_GAME
 	SAFE_RELEASE(m_newRenderSurface);
 	SAFE_RELEASE(m_renderTexture);
 	SAFE_RELEASE(m_oldRenderSurface);
 	SAFE_RELEASE(m_oldDepthSurface);
+#endif
 	m_currentShader = ST_INVALID;
 	m_currentFilter = FT_NULL_FILTER;
 	//release any assets associated with a shader (vertex/pixel shaders, textures, etc.)
@@ -3035,6 +3096,7 @@ Bool W3DShaderManager::filterSetup(FilterTypes filter, FilterModes mode)
 	return FALSE;
 }
 
+#ifndef RTS_DX11_GAME
 /*Draws 2 triangles covering the viewport given the current render states*/
 void W3DShaderManager::drawViewport(Int color)
 {
@@ -3161,6 +3223,7 @@ IDirect3DTexture8 *W3DShaderManager::getRenderTexture()
 	return m_renderTexture;
 }
 
+#endif
 enum GraphicsVenderID CPP_11(: Int)
 {
 	DC_NVIDIA_VENDOR_ID	= 0x10DE,
@@ -3180,6 +3243,7 @@ ChipsetType W3DShaderManager::getChipset()
 		return (ChipsetType)TheGlobalData->m_chipSetType;
 
 	ChipsetType chip=DC_UNKNOWN;
+#ifndef RTS_DX11_GAME
 	IDirect3D8* d3d8Interface=DX8Wrapper::_Get_D3D8();
 
 	if (d3d8Interface && DX8Wrapper::_Get_D3D_Device8())
@@ -3257,11 +3321,13 @@ ChipsetType W3DShaderManager::getChipset()
 				chip=DC_GENERIC_PIXEL_SHADER_2_0;
 		}
 	}
+#endif
 
 	return chip;
 }
 
 //=============================================================================
+#ifndef RTS_DX11_GAME
 // WaterRenderObjClass::LoadAndCreateShader
 //=============================================================================
 /** Loads and creates a D3D pixel or vertex shader.*/
@@ -3325,6 +3391,7 @@ HRESULT W3DShaderManager::LoadAndCreateD3DShader(const char* strFilePath, const 
 	return S_OK;
 }
 
+#endif
 //For the MP test, we're enforcing high min-spec requirements that need to be verified.
 #define MIN_INTEL_CPU_FREQ	1300
 #define MIN_AMD_CPU_FREQ	1100

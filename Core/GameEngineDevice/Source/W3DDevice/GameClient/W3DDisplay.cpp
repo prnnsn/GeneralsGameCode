@@ -93,7 +93,9 @@ static void drawFramerateBar();
 #include "WW3D2/predlod.h"
 #include "WW3D2/part_emt.h"
 #include "WW3D2/part_ldr.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8caps.h"
+#endif
 #include "WW3D2/statistics.h"
 #include "WW3D2/ww3dformat.h"
 #include "WW3D2/agg_def.h"

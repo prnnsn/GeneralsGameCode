@@ -36,7 +36,13 @@
 #include "GameClient/Display.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/VertexFormats.h"
+#include "WW3D2/vertmaterial.h"
+#include "WW3D2/shader.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/rinfo.h"
@@ -145,6 +151,7 @@ void W3DSmudgeManager::ReAcquireResources()
 	}
 }
 
+#ifndef RTS_DX11_GAME
 /*Copies a portion of the current render target into a specified buffer*/
 Int copyRect(unsigned char *buf, Int bufSize, int oX, int oY, int width, int height)
 {
@@ -216,11 +223,13 @@ error:
 #define UNIQUE_COLOR	(0x12345678)
 #define BLOCK_SIZE	(8)
 
+#endif
+
 Bool W3DSmudgeManager::testHardwareSupport()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return m_indexBuffer != nullptr;
-
+#ifdef RTS_DX11_GAME
+	return m_indexBuffer != nullptr;
+#else
 	if (m_hardwareSupportStatus == SMUDGE_SUPPORT_UNKNOWN)
 	{
 		//we have not done the test yet.
@@ -326,6 +335,7 @@ Bool W3DSmudgeManager::testHardwareSupport()
 	}
 
 	return (SMUDGE_SUPPORT_YES == m_hardwareSupportStatus);
+#endif
 }
 
 void W3DSmudgeManager::render(RenderInfoClass &rinfo)

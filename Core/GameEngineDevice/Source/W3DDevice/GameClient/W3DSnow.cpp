@@ -21,7 +21,9 @@
 #include "W3DDevice/GameClient/W3DSnow.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "GameClient/View.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/rinfo.h"
@@ -62,8 +64,11 @@ void W3DSnowManager::ReleaseResources()
 {
 	REF_PTR_RELEASE(m_snowTexture);
 
+#ifndef RTS_DX11_GAME
 	if (m_VertexBufferD3D)
 		m_VertexBufferD3D->Release();
+#endif
+
 
 	m_VertexBufferD3D=nullptr;
 
@@ -78,6 +83,8 @@ Bool W3DSnowManager::ReAcquireResources()
 	if (!TheWeatherSetting->m_snowEnabled)
 		return TRUE;	//no need for resources if snow is disabled.
 
+
+#ifndef RTS_DX11_GAME
 	if (Renderer::Supports_Legacy_Shader_Programs() &&
 		TheWeatherSetting->m_usePointSprites && DX8Wrapper::Get_Current_Caps()->Support_PointSprites())
 	{
@@ -101,6 +108,7 @@ Bool W3DSnowManager::ReAcquireResources()
 		}
 	}
 	else
+#endif
 	{
 		using namespace RenderBuffers;
 		constexpr unsigned indexCount = SNOW_BATCH_SIZE * 6;
@@ -190,6 +198,7 @@ void W3DSnowManager::update()
 /*Recursively subdivide the large snow box enclosing the camera until we reach some predefined leaf size.  This
 method is used so that very few off-screen particles end up getting rendered.  Culling them individually would
 be too expensive since we're dealing with 1000's for this effect.*/
+#ifndef RTS_DX11_GAME
 void W3DSnowManager::renderSubBox(RenderInfoClass &rinfo, Int originX, Int originY, Int cubeDimX, Int cubeDimY )
 {
 	//check if this box is too large and needs subdivision
@@ -341,14 +350,20 @@ flush_particles:
 	}
 }
 
+#endif
+
 void W3DSnowManager::render(RenderInfoClass &rinfo)
 {
 	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible || !TheTerrainRenderObject)
 		return;
 
 	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+#ifdef RTS_DX11_GAME
+	constexpr bool usePointSprites = false;
+#else
 	const bool usePointSprites = legacy && TheWeatherSetting->m_usePointSprites &&
 		DX8Wrapper::Get_Current_Caps()->Support_PointSprites();
+#endif
 	if ((usePointSprites ? !m_VertexBufferD3D : !m_indexBuffer) && !ReAcquireResources())
 		return;
 	if (!m_snowTexture)
@@ -443,6 +458,7 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	Vector3 snowCenter;
 
 	DX8Wrapper::Apply_Render_State_Changes();
@@ -473,6 +489,7 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSPRITEENABLE, FALSE );
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSCALEENABLE,  FALSE );
 
+#endif
 }
 
 /**For hardware that doesn't support point sprites*/

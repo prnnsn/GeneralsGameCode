@@ -38,10 +38,14 @@
 //#define VERTEX_BUFFER_LOG
 
 #include "dx8vertexbuffer.h"
-#include "dx8wrapper.h"
 #include "Renderer.h"
 #include "dx8fvf.h"
+#include "RenderBuffer.h"
+#include "VertexFormats.h"
+#ifndef RTS_DX11_GAME
+#include "dx8wrapper.h"
 #include "dx8caps.h"
+#endif
 #include "WWLib/thread.h"
 #include "WWDebug/wwmemlog.h"
 
@@ -59,14 +63,18 @@ static constexpr unsigned short SORTING_VERTEX_ARRAY_CAPACITY = 65535;
 static constexpr int MAX_RETIRED_SORTING_VERTEX_ARRAYS = 4;
 static SortingVertexBufferClass *_RetiredSortingVertexArrays[MAX_RETIRED_SORTING_VERTEX_ARRAYS] = {};
 
+#ifndef RTS_DX11_GAME
 static bool _DynamicDX8VertexBufferInUse=false;
 static DX8VertexBufferClass* _DynamicDX8VertexBuffer=nullptr;
 static unsigned short _DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
 static unsigned short _DynamicDX8VertexBufferOffset=0;
+#endif
 
 static const FVFInfoClass _DynamicFVFInfo(dynamic_fvf_type);
 
+#ifndef RTS_DX11_GAME
 static int _DX8VertexBufferCount=0;
+#endif
 
 static int _VertexBufferCount;
 static int _VertexBufferTotalVertices;
@@ -161,11 +169,14 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 	:
 	VertexBufferLockClass(VertexBuffer)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(VertexBuffer);
 	WWASSERT(!VertexBuffer->Engine_Refs());
 	VertexBuffer->Add_Ref();
 	switch (VertexBuffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 #ifdef VERTEX_BUFFER_LOG
 		{
@@ -184,6 +195,7 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 			(unsigned char**)&Vertices,
 			flags));	//flags
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer;
 		break;
@@ -197,8 +209,11 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 
 VertexBufferClass::WriteLockClass::~WriteLockClass()
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (VertexBuffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 #ifdef VERTEX_BUFFER_LOG
 		WWDEBUG_SAY(("VertexBuffer->Unlock()"));
@@ -206,6 +221,7 @@ VertexBufferClass::WriteLockClass::~WriteLockClass()
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		break;
 	default:
@@ -225,12 +241,15 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 	:
 	VertexBufferLockClass(VertexBuffer)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(VertexBuffer);
 	WWASSERT(!VertexBuffer->Engine_Refs());
 	WWASSERT(start_index+index_range<=VertexBuffer->Get_Vertex_Count());
 	VertexBuffer->Add_Ref();
 	switch (VertexBuffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 #ifdef VERTEX_BUFFER_LOG
 		{
@@ -250,6 +269,7 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 			(unsigned char**)&Vertices,
 			0));	// Default (no) flags
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer+start_index;
 		break;
@@ -263,8 +283,11 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 
 VertexBufferClass::AppendLockClass::~AppendLockClass()
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (VertexBuffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 		DX8_Assert();
 #ifdef VERTEX_BUFFER_LOG
@@ -272,6 +295,7 @@ VertexBufferClass::AppendLockClass::~AppendLockClass()
 #endif
 		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		break;
 	default:
@@ -311,6 +335,7 @@ SortingVertexBufferClass::~SortingVertexBufferClass()
 
 //	bool dynamic=false,bool softwarevp=false);
 
+#ifndef RTS_DX11_GAME
 DX8VertexBufferClass::DX8VertexBufferClass(unsigned FVF, unsigned short vertex_count_, UsageType usage)
 	: DX8VertexBufferClass(FVF, vertex_count_, usage, true)
 {
@@ -425,7 +450,9 @@ DX8VertexBufferClass::~DX8VertexBufferClass()
 
 void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage, bool assert_on_failure)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(!VertexBuffer);
 
 #ifdef VERTEX_BUFFER_LOG
@@ -727,6 +754,8 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vec
 //
 // ----------------------------------------------------------------------------
 
+#endif
+
 DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned short vertex_count_)
 	:
 	Type(t),
@@ -735,12 +764,11 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 	VertexBuffer(nullptr)
 {
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
-	if (!Renderer::Supports_Legacy_Shader_Programs()) {
-		SortedStaging = Type == BUFFER_TYPE_DYNAMIC_SORTING;
-		Type = BUFFER_TYPE_DX11;
-		VertexBufferOffset = 0;
-		return;
-	}
+#ifdef RTS_DX11_GAME
+	SortedStaging = Type == BUFFER_TYPE_DYNAMIC_SORTING;
+	Type = BUFFER_TYPE_DX11;
+	VertexBufferOffset = 0;
+#else
 	WWASSERT(fvf==dynamic_fvf_type);
 
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
@@ -749,26 +777,37 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 	else {
 		Allocate_Sorting_Dynamic_Buffer();
 	}
+#endif
 }
 
 DynamicVBAccessClass::DynamicVBAccessClass(unsigned short vertex_count)
 	: FVFInfo(_DynamicFVFInfo), Type(BUFFER_TYPE_INVALID), VertexCount(vertex_count),
 	  VertexBufferOffset(0), VertexBuffer(nullptr)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
+#ifdef RTS_DX11_GAME
+	if (vertex_count)
+		Type = BUFFER_TYPE_DX11;
+#else
 	if (!vertex_count || _DynamicDX8VertexBufferInUse || !DX8Wrapper::_Get_D3D_Device8())
 		return;
 	Type = BUFFER_TYPE_DYNAMIC_DX8;
 	Allocate_DX8_Dynamic_Buffer(false);
+#endif
 }
 
 DynamicVBAccessClass::~DynamicVBAccessClass()
 {
+#ifndef RTS_DX11_GAME
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		_DynamicDX8VertexBufferInUse=false;
 		_DynamicDX8VertexBufferOffset+=(unsigned) VertexCount;
 	}
-	else if (Type == BUFFER_TYPE_DYNAMIC_SORTING) {
+	else
+#endif
+	if (Type == BUFFER_TYPE_DYNAMIC_SORTING) {
 		_DynamicSortingVertexArrayInUse=false;
 		_DynamicSortingVertexArrayOffset+=VertexCount;
 	}
@@ -780,11 +819,13 @@ DynamicVBAccessClass::~DynamicVBAccessClass()
 
 void DynamicVBAccessClass::_Deinit()
 {
+#ifndef RTS_DX11_GAME
 	WWASSERT ((_DynamicDX8VertexBuffer == nullptr) || (_DynamicDX8VertexBuffer->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicDX8VertexBuffer);
 	_DynamicDX8VertexBufferInUse=false;
 	_DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
 	_DynamicDX8VertexBufferOffset=0;
+#endif
 
 	WWASSERT ((_DynamicSortingVertexArray == nullptr) || (_DynamicSortingVertexArray->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicSortingVertexArray);
@@ -796,6 +837,7 @@ void DynamicVBAccessClass::_Deinit()
 	_DynamicSortingVertexArrayOffset=0;
 }
 
+#ifndef RTS_DX11_GAME
 void DynamicVBAccessClass::Allocate_DX8_Dynamic_Buffer(bool assert_on_failure)
 {
 	WWMEMLOG(MEM_RENDERER);
@@ -847,6 +889,8 @@ void DynamicVBAccessClass::Retire_DX8_Buffer()
 		REF_PTR_RELEASE(_DynamicDX8VertexBuffer);
 }
 
+#endif
+
 void DynamicVBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
@@ -894,7 +938,9 @@ void DynamicVBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 }
 
 // ----------------------------------------------------------------------------
+#ifndef RTS_DX11_GAME
 static int dx8_lock;
+#endif
 DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynamic_vb_access_)
 	:
 	DynamicVBAccess(dynamic_vb_access_)
@@ -903,8 +949,11 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 		Vertices = new VertexFormatXYZNDUV2[DynamicVBAccess->Get_Vertex_Count()]();
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (DynamicVBAccess->Get_Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DYNAMIC_DX8:
 #ifdef VERTEX_BUFFER_LOG
 		{
@@ -930,6 +979,7 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 			(unsigned char**)&Vertices,
 			D3DLOCK_NOSYSLOCK | (!DynamicVBAccess->VertexBufferOffset ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE)));
 		break;
+#endif
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(DynamicVBAccess->VertexBuffer)->VertexBuffer;
 		Vertices+=DynamicVBAccess->VertexBufferOffset;
@@ -950,8 +1000,11 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 		delete[] Vertices;
 		return;
 	}
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (DynamicVBAccess->Get_Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DYNAMIC_DX8:
 #ifdef VERTEX_BUFFER_LOG
 		dx8_lock--;
@@ -961,6 +1014,7 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;
 	default:
@@ -974,11 +1028,17 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 void DynamicVBAccessClass::_Reset(bool frame_changed)
 {
 	_DynamicSortingVertexArrayOffset=0;
+#ifndef RTS_DX11_GAME
 	if (frame_changed) _DynamicDX8VertexBufferOffset=0;
+#endif
 }
 
 unsigned short DynamicVBAccessClass::Get_Default_Vertex_Count()
 {
+#ifdef RTS_DX11_GAME
+	return DEFAULT_VB_SIZE;
+#else
 	return _DynamicDX8VertexBufferSize;
+#endif
 }
 

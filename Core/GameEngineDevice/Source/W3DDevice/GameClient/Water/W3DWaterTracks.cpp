@@ -62,8 +62,12 @@
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/assetmgr.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
 #include "WW3D2/ScopedTerrainDecalDepthBias.h"
 
 //number of vertex pages allocated - allows double buffering of vertex updates.
@@ -305,8 +309,8 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	// TheSuperHackers @tweak The wave movement time step is now decoupled from the render update.
 	m_elapsedMs += TheFramePacer->getLogicTimeStepMilliseconds();
 
+#ifdef RTS_DX11_GAME
 	// TheSuperHackers @feature Share the original wave animation with DX11.
-	if (!vertexBuffer)
 	{
 		static_assert(WATER_STRIP_X == 2 && WATER_STRIP_Y == 2);
 		VertexFormatXYZDUV1 wave[4];
@@ -324,6 +328,7 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 		return batchStart;
 	}
 
+#else
 	VertexFormatXYZDUV1 *vb;
 
 	if (batchStart < (WATER_VB_PAGES*WATER_STRIP_X*WATER_STRIP_Y-m_x*m_y))
@@ -350,6 +355,7 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	DX8Wrapper::Draw_Strip(0,idxCount-2,0,m_x*m_y);	//there are always n-2 primitives for n index strip.
 
 	return batchStart+m_x*m_y;	//return new offset into unused area of vertex buffer
+#endif
 }
 
 void WaterTracksObj::buildWaveVertices(VertexFormatXYZDUV1 *vb)
@@ -673,8 +679,7 @@ WaterTracksRenderSystem::~WaterTracksRenderSystem()
 //=============================================================================
 void WaterTracksRenderSystem::ReAcquireResources()
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-		return;
+#ifndef RTS_DX11_GAME
 	Int i,j,k;
 //	const Int numModules=16;	///@todo: Get a value out of gdf
 
@@ -716,6 +721,7 @@ void WaterTracksRenderSystem::ReAcquireResources()
 
 	m_vertexBuffer=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_stripSizeX*m_stripSizeY*WATER_VB_PAGES,DX8VertexBufferClass::USAGE_DYNAMIC));
 	m_batchStart=0;
+#endif
 }
 
 //=============================================================================
@@ -899,8 +905,6 @@ void WaterTracksRenderSystem::flush(RenderInfoClass & rinfo)
 May also try rendering all tracks with one call to W3D/D3D by grouping them by texture.
 Try improving the fit to vertical surfaces like cliffs.
 */
-	Int	diffuseLight;
-
 	if (!TheGlobalData->m_showSoftWaterEdge || TheWaterTransparency->m_transparentWaterDepth ==0 )
 		return;
 
@@ -947,23 +951,10 @@ Try improving the fit to vertical surfaces like cliffs.
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	//According to Nvidia there's a D3D bug that happens if you don't start with a
 	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.
 	m_batchStart = 0xffff;
-
-	// adjust shading for time of day.
-	Real shadeR, shadeG, shadeB;
-	shadeR = TheGlobalData->m_terrainAmbient[0].red;
-	shadeG = TheGlobalData->m_terrainAmbient[0].green;
-	shadeB = TheGlobalData->m_terrainAmbient[0].blue;
-	shadeR += TheGlobalData->m_terrainDiffuse[0].red/2;
-	shadeG += TheGlobalData->m_terrainDiffuse[0].green/2;
-	shadeB += TheGlobalData->m_terrainDiffuse[0].blue/2;
-	shadeR*=255.0f;
-	shadeG*=255.0f;
-	shadeB*=255.0f;
-
-	diffuseLight=REAL_TO_INT(shadeB) | (REAL_TO_INT(shadeG) << 8) | (REAL_TO_INT(shadeR) << 16);
 
 	Matrix3D tm(1);	///set to identity
 	Renderer::Set_Transform(RenderTransform_World,tm);	//position the water surface
@@ -1016,6 +1007,7 @@ Try improving the fit to vertical surfaces like cliffs.
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_EQUAL);
 		W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
 	}
+#endif
 }
 
 WaterTracksObj *WaterTracksRenderSystem::findTrack(Vector2 &start, Vector2 &end, waveType type)
@@ -1393,7 +1385,9 @@ void TestWaterUpdate()
 				Real ydiff=terrainPointEnd.y - terrainPointStart.y;
 				if (sqrt (xdiff * xdiff + ydiff * ydiff) <= waveTypeInfo[currentWaveType].m_finalWidth)
 				{	TheDisplay->drawLine(mouseAnchor.x, mouseAnchor.y, screenPoint.x, screenPoint.y,1,0xffccccff);
+#ifndef RTS_DX11_GAME
 					DX8Wrapper::Invalidate_Cached_Render_States();
+#endif
 					ShaderClass::Invalidate();
 				}
 

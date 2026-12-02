@@ -165,6 +165,8 @@ set_target_properties(g_gameenginedevice PROPERTIES OUTPUT_NAME gameenginedevice
 
 if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
     target_compile_definitions(g_gameenginedevice PRIVATE RTS_DX11_GAME)
+else()
+    target_link_libraries(g_gameenginedevice PRIVATE rts_dx8_headers)
 endif()
 
 target_sources(g_gameenginedevice PRIVATE ${GAMEENGINEDEVICE_SRC})
