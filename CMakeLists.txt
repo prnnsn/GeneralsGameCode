@@ -45,6 +45,8 @@ include(cmake/debug_strip.cmake)
 
 include(FetchContent)
 
+option(RTS_DX11_NO_DX8_SDK "Build DX11 targets without the DX8 SDK" OFF)
+
 # MinGW-w64 specific configuration
 if(MINGW)
     include(cmake/mingw.cmake)
@@ -58,7 +60,6 @@ endif()
 
 include(cmake/config.cmake)
 
-option(RTS_DX11_NO_DX8_SDK "Build the experimental DX11 targets without the DX8 SDK" OFF)
 if(RTS_DX11_NO_DX8_SDK)
     if((RTS_BUILD_GENERALS AND NOT RTS_BUILD_GENERALS_DX11_EXPERIMENTAL) OR
        (RTS_BUILD_ZEROHOUR AND NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL) OR

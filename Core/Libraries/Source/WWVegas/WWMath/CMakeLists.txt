@@ -84,7 +84,12 @@ target_sources(core_wwmath PRIVATE ${WWMATH_SRC})
 if(RTS_SIM_SSE_VEC4)
     target_sources(core_wwmath PRIVATE SimVec4.cpp SimVec4.h)
     # Keep the D3DX8 instruction order and SSE rounding local to these two operations.
-    set_source_files_properties(SimVec4.cpp PROPERTIES COMPILE_OPTIONS "/arch:SSE2;/fp:strict")
+    if(MSVC)
+        set_source_files_properties(SimVec4.cpp PROPERTIES COMPILE_OPTIONS "/arch:SSE2;/fp:strict")
+    elseif(MINGW)
+        set_source_files_properties(SimVec4.cpp PROPERTIES
+            COMPILE_OPTIONS "-msse2;-mfpmath=sse;-fno-fast-math;-ffp-contract=off")
+    endif()
 endif()
 
 target_link_libraries(core_wwmath PRIVATE

@@ -8,8 +8,9 @@ option(RTS_BUILD_OPTION_PROFILE_TRACY "Build code with Tracy profiling enabled."
 option(RTS_BUILD_OPTION_DEBUG "Build code with the \"Debug\" configuration." OFF)
 option(RTS_BUILD_OPTION_ASAN "Build code with Address Sanitizer." OFF)
 option(RTS_SIM_SSE_VEC4 "Use the SDK-independent SSE Bézier math candidate" OFF)
-if(RTS_SIM_SSE_VEC4 AND (NOT MSVC OR IS_VS6_BUILD OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4))
-    message(FATAL_ERROR "The SIM SSE Vec4 candidate requires a modern MSVC Win32 build")
+if(RTS_SIM_SSE_VEC4 AND (IS_VS6_BUILD OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+    NOT (MSVC OR (MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))))
+    message(FATAL_ERROR "The SIM SSE Vec4 candidate requires modern MSVC Win32 or MinGW-w64 i686 GCC")
 endif()
 
 option(RTS_BUILD_OPTION_VC6_FULL_DEBUG "Build VC6 with full debug info." OFF)
