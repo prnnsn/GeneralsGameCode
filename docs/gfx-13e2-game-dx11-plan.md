@@ -1319,4 +1319,21 @@ The source revision on the local GFX branch is `1e206173a04a3b63327ae44f6be1ee16
 
 Logs, executable hashes and runtime evidence are in `sdk-audit-msvc.json`, `sdk-audit-msvc-vcpkg.json`, `replays-msvc.json`, `replays-vcpkg-msvc.json`, `runtime.json` and `runtime-vcpkg.json`. Other CI presets, vcpkg FFmpeg and a new live LAN run remain validation items for the applicable checkpoints.
 
-The reviewed draft `GFX13f2-ZH-MSVC/13f2-zh-msvc-default-review.patch` selects the same DX11 build for fresh supported configurations. SIM confirmation of the MSVC SimVec4 default is pending. Apply the draft after that decision. Validate the default-switch checkpoint before retiring the DX8 renderer and SDK. The combined manual acceptance still covers Invasion, save/load, the editor, resolution and device recovery, and a matched-data Intel/AMD LAN run with different FPS limits.
+The reviewed draft `GFX13f2-ZH-MSVC/13f2-zh-msvc-default-review.patch` prepared the same SDK-free DX11 build for fresh supported configurations. The combined manual acceptance still covers Invasion, save/load, the editor, resolution and device recovery, and a matched-data Intel/AMD LAN run with different FPS limits.
+
+### 13f.2 Zero Hour DX11 default
+
+The owner confirmed the MSVC Win32 SimVec4 default. `2b80276057090c8ed1728d2b1530eb94897d2604` applies the reviewed build switch without changing the Bézier source. Fresh `win32` and `win32-vcpkg` caches select Zero Hour, SDK-free DX11 and SimVec4 with the standard executable names. Existing CMake caches retain their saved choices. Use a fresh build directory when checking defaults.
+
+`025fb3679` stages the vcpkg runtime DLLs from the build output during installation. Previously `z.dll` was present beside the built executables and absent from the install directory. The regular MSVC build uses its existing built-in compression dependency. The vcpkg check uses the base manifest features.
+
+| Check | Result |
+| --- | --- |
+| Fresh `win32` and `win32-vcpkg` Release | Default builds, standard game/editor EXE names and the current ZH tool targets pass. Cache, header, link and PE audits confirm SDK-free DX11 in both. |
+| CTest and DX11 lifecycle | Both builds pass 275/275 tests and the hardware/WARP lifecycle cases. One first WARP window-restore check failed during concurrent graphical checks and passed on a serial rerun. |
+| Modern strict replay | Both binaries exit 0 without CRC errors on Contra and the two Whiteout recordings and reach their expected terminal markers. |
+| Install and startup | Both staged games reach their stock menus. Both World Builder copies open Tournament Desert and exit 0. The vcpkg install includes the build's `z.dll`. The game startup harness ends the game after capture. |
+
+Archives and launchers are under `GFX13f2-ZH-Default`. The local acceptance launchers use the installed MSVC build with the existing Invasion working directory and an isolated ZH World Builder map fixture. Confirm gameplay, resolution and Alt+Tab, map reload and editor behavior before removing the active DX8 backend. Save/load and matched-data live LAN remain part of the final 13f acceptance.
+
+The source rollback point for this checkpoint is `4abae9427`. The archived DX8 reference and historical W3DView instructions remain under 13f.1. Preserve the DX8 renderer and provider until acceptance of the DX11 default checkpoint.
