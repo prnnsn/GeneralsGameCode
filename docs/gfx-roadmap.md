@@ -173,7 +173,7 @@ Never change authoritative SIM tick behavior, RNG/CRC, network or replay formats
 
 ### GFX 13f — DX8 retirement
 
-The [owner and MAIN approved development](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7344523102). Archive the DX8 reference and W3DView first, then validate the default DX11 configuration with SIM and CI. Remove the active DX8 backend after that checkpoint. Deliver one package with separate commits and a shared acceptance report. GFX 30–32 becomes the primary development priority after 13f acceptance.
+The [owner and MAIN approved development](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7344523102). Archive the DX8 reference and W3DView first, then validate the default DX11 configuration with SIM and CI. Modern MSVC Win32, including vcpkg, is the supported compiler. Keep MinGW and VC6 as historical configurations. Remove the active DX8 backend after the MSVC checkpoint. Deliver one package with separate commits and a shared acceptance report. GFX 30–32 becomes the primary development priority after 13f acceptance. [Compiler support decision](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7345881670)
 
 ## Review workflow
 
