@@ -67,13 +67,17 @@
 #include "WWLib/wwstring.h"
 #include "WWDebug/wwmemlog.h"
 #include "dazzle.h"
+#ifdef RTS_DX11_GAME
+#include "Renderer.h"
+#include "ww3dformat.h"
+#else
 #include "dx8wrapper.h"
-#include "dx8renderer.h"
+#endif
+#include "WW3D2/Renderer.h"
 #include "metalmap.h"
 #include "w3dexclusionlist.h"
 #include <WWLib/INI.h>
 #include <windows.h>
-#include <d3dx8core.h>
 #include "WWDebug/wwprofile.h"
 #include "assetstatus.h"
 #include "ringobj.h"
@@ -241,10 +245,19 @@ static void Log_Textures(bool inited,unsigned& total_count, unsigned& total_mem)
 		TextureClass * tex=ite.Peek_Value();
 		if (tex->Is_Initialized()!=inited) continue;
 
+		unsigned width, height;
+#ifdef RTS_DX11_GAME
+		WW3DFormat format;
+		if (!Renderer::Try_Describe_Texture_2D_Mip(*tex, 0, width, height, format)) continue;
+		StringClass tex_format;
+		Get_WW3D_Format_Name(format, tex_format);
+#else
 		D3DSURFACE_DESC desc;
 		IDirect3DTexture8* d3d_texture=tex->Peek_D3D_Texture();
 		if (!d3d_texture) continue;
 		DX8_ErrorCode(d3d_texture->GetLevelDesc(0,&desc));
+		width = desc.Width;
+		height = desc.Height;
 
 		StringClass tex_format="Unknown";
 		switch (desc.Format) {
@@ -286,6 +299,7 @@ static void Log_Textures(bool inited,unsigned& total_count, unsigned& total_mem)
 		case D3DFMT_D24X4S4: tex_format="D3DFMT_D24X4S4"; break;
 		default:	break;
 		}
+#endif
 
 		unsigned texmem=tex->Get_Texture_Memory_Usage();
 		total_mem+=texmem;
@@ -295,8 +309,8 @@ static void Log_Textures(bool inited,unsigned& total_count, unsigned& total_mem)
 
 		WWDEBUG_SAY(("%32s	%4d * %4d (%15s), init %d, size: %14s bytes, refs: %d",
 			tex->Get_Texture_Name().str(),
-			desc.Width,
-			desc.Height,
+			width,
+			height,
 			tex_format.str(),
 			tex->Is_Initialized(),
 			number.str(),
@@ -400,7 +414,7 @@ void WW3DAssetManager::Release_Unused_Assets()
 void WW3DAssetManager::Free_Assets_With_Exclusion_List(const DynamicVectorClass<StringClass> & exclusion_names)
 {
 	// Reset the dx8 mesh renderer
-	TheDX8MeshRenderer.Invalidate();
+	Renderer::Invalidate_Mesh_Cache();
 
 	// Build an exclusion list object that will do the real filtering work for us
 	W3DExclusionListClass exclusion_list(exclusion_names);

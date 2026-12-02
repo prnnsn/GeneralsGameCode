@@ -62,8 +62,8 @@
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "WW3D2/camera.h"
-#include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RewritableGeometry.h"
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
@@ -180,8 +180,8 @@ void RoadType::loadTexture(AsciiString path, Int ID)
 	m_roadTexture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 	m_roadTexture->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 
-	m_vertexRoad=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,TheGlobalData->m_maxRoadVertex+4,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_indexRoad=NEW_REF(DX8IndexBufferClass,(TheGlobalData->m_maxRoadIndex+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+	m_vertexRoad=RenderBuffers::CreateRewritableVertices(DX8_FVF_XYZDUV1, sizeof(VertexFormatXYZDUV1), TheGlobalData->m_maxRoadVertex + 4);
+	m_indexRoad=RenderBuffers::CreateRewritableIndices(TheGlobalData->m_maxRoadIndex + 4);
 	m_numRoadVertices=0;
 	m_numRoadIndices=0;
 
@@ -1242,10 +1242,19 @@ void W3DRoadBuffer::loadRoadsInVertexAndIndexBuffers()
 		this->m_roadTypes[m_curRoadType].setNumIndices(0);
 		return;
 	}
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_roadTypes[m_curRoadType].getIB());
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_roadTypes[m_curRoadType].getVB());
-	vb=(VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
-	ib = lockIdxBuffer.Get_Index_Array();
+	auto &road = m_roadTypes[m_curRoadType];
+	auto *indexBuffer = road.getIB();
+	auto *vertexBuffer = road.getVB();
+	Renderer::BufferWrite lockIdxBuffer(indexBuffer, 0, indexBuffer ? indexBuffer->Get_Index_Count() : 0);
+	Renderer::BufferWrite lockVtxBuffer(vertexBuffer, 0, vertexBuffer ? vertexBuffer->Get_Vertex_Count() : 0);
+	ib = static_cast<UnsignedShort *>(lockIdxBuffer.Data());
+	vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+	{
+		road.setNumVertices(0);
+		road.setNumIndices(0);
+		return;
+	}
 	// Add to the index buffer & vertex buffer.
 
 	Int curRoad;
@@ -1278,10 +1287,19 @@ void W3DRoadBuffer::loadLitRoadsInVertexAndIndexBuffers(RefRenderObjListIterator
 	VertexFormatXYZDUV1 *vb;
 	UnsignedShort *ib;
 	// Lock the buffers.
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_roadTypes[m_curRoadType].getIB());
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_roadTypes[m_curRoadType].getVB());
-	vb=(VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
-	ib = lockIdxBuffer.Get_Index_Array();
+	auto &road = m_roadTypes[m_curRoadType];
+	auto *indexBuffer = road.getIB();
+	auto *vertexBuffer = road.getVB();
+	Renderer::BufferWrite lockIdxBuffer(indexBuffer, 0, indexBuffer ? indexBuffer->Get_Index_Count() : 0);
+	Renderer::BufferWrite lockVtxBuffer(vertexBuffer, 0, vertexBuffer ? vertexBuffer->Get_Vertex_Count() : 0);
+	ib = static_cast<UnsignedShort *>(lockIdxBuffer.Data());
+	vb = static_cast<VertexFormatXYZDUV1 *>(lockVtxBuffer.Data());
+	if (!ib || !vb)
+	{
+		road.setNumVertices(0);
+		road.setNumIndices(0);
+		return;
+	}
 	// Add to the index buffer & vertex buffer.
 
 	Int curRoad;
@@ -3245,10 +3263,21 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 
 	Int devicePasses = 1;	//assume regular rendering
  	//Find number of passes required to render current shader
-	devicePasses=W3DShaderManager::getShaderPasses(st);
-
-	W3DShaderManager::setTexture(1,cloudTexture);	//cloud
-	W3DShaderManager::setTexture(2,noiseTexture);	//noise/lightmap
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (legacy)
+	{
+		devicePasses = W3DShaderManager::getShaderPasses(st);
+		W3DShaderManager::setTexture(1, cloudTexture);
+		W3DShaderManager::setTexture(2, noiseTexture);
+	}
+	else
+	{
+		ShaderClass shader = wireframe ? ShaderClass::_PresetOpaqueSolidShader : ShaderClass::_PresetAlphaShader;
+		shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+		Renderer::Set_Shader(shader);
+		Renderer::Set_Texture(1, nullptr);
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+	}
 
 	for (stacking=0; stacking <= maxStacking; stacking++) {
 		for (i=0; i<m_maxRoadTypes; i++) {
@@ -3271,13 +3300,13 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 	#endif
 			for (Int pass=0; pass < devicePasses; pass++)
 			{
-				if (!wireframe)
+				if (legacy && !wireframe)
 		 			W3DShaderManager::setShader(st, pass);
 				//Draw all this road type.
 				Renderer::Draw_Triangles(	0, m_roadTypes[i].getNumIndices()/3, 0,	m_roadTypes[i].getNumVertices());
 			}
 
-			if (!wireframe)	//shader was applied at least once?
+			if (legacy && !wireframe)	//shader was applied at least once?
  				W3DShaderManager::resetShader(st);
 		}
 	}

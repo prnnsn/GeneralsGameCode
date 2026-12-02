@@ -66,6 +66,92 @@ bool CopyTexture(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Textu
     return true;
 }
 
+bool VerifySpatialDDS(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    using namespace RenderTextures;
+    constexpr unsigned headerSize = 128;
+    const auto makeDDS = [headerSize](bool cube, unsigned blocks)
+    {
+        std::uint32_t header[32] = {};
+        header[0] = 0x20534444;
+        header[1] = 124;
+        header[3] = header[4] = 4;
+        header[6] = cube ? 0 : 2;
+        header[7] = 2;
+        header[19] = 32;
+        header[20] = 4;
+        header[21] = 0x31545844; // DXT1
+        header[28] = cube ? 0xfe00 : 0x200000;
+        std::vector<unsigned char> data(headerSize + blocks * 8, 0);
+        std::memcpy(data.data(), header, sizeof(header));
+        return data;
+    };
+    constexpr unsigned short rgb565[] = {0xf800, 0x07e0, 0x001f, 0xffff, 0xffe0, 0xf81f};
+    const std::array<unsigned char, 4> expected[] = {
+        {0, 0, 255, 255}, {0, 255, 0, 255}, {255, 0, 0, 255}, {255, 255, 255, 255},
+        {0, 255, 255, 255}, {255, 0, 255, 255}
+    };
+    auto cube = makeDDS(true, 12);
+    for (unsigned face = 0; face < 6; ++face)
+        std::memcpy(cube.data() + headerSize + (face * 2 + 1) * 8, &rgb565[face], sizeof(rgb565[face]));
+
+    SpatialTextureData decoded;
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (!DecodeSpatialDDS(cube.data(), cube.size(), true, 1, 1, decoded) || decoded.width != 2 ||
+        decoded.mipLevels != 1 || decoded.pixels.size() != 6 * 16 ||
+        !Check(DX11Textures::CreateSpatialTexture(device, decoded, view), "Upload decoded cube"))
+        return false;
+    const auto original = view;
+    if (DecodeSpatialDDS(cube.data(), cube.size() - 1, true, 1, 1, decoded) ||
+        DecodeSpatialDDS(cube.data(), cube.size(), false, 1, 1, decoded))
+        return false;
+    ComPtr<ID3D11Resource> resource;
+    view->GetResource(resource.GetAddressOf());
+    ComPtr<ID3D11Texture2D> texture, staging;
+    if (!Check(resource.As(&texture), "Read DDS cube faces") ||
+        !CopyTexture(device, context, *texture.Get(), DXGI_FORMAT_B8G8R8A8_UNORM, 1, staging))
+        return false;
+    for (unsigned face = 0; face < 6; ++face)
+    {
+        std::array<unsigned char, 16> pixels{};
+        for (unsigned i = 0; i < 4; ++i)
+            std::copy(expected[face].begin(), expected[face].end(), pixels.begin() + i * 4);
+        if (!ReadRows(context, *staging.Get(), face, pixels.data(), 8, 8, 2))
+            return false;
+    }
+    decoded.pixels.pop_back();
+    if (DX11Textures::CreateSpatialTexture(device, decoded, view) != E_INVALIDARG || view.Get() != original.Get())
+        return false;
+
+    auto volume = makeDDS(false, 3);
+    for (unsigned slice = 0; slice < 3; ++slice)
+        std::memcpy(volume.data() + headerSize + slice * 8, &rgb565[slice], sizeof(rgb565[slice]));
+    if (!DecodeSpatialDDS(volume.data(), volume.size(), false, 0, 0, decoded) || decoded.depth != 2 ||
+        decoded.mipLevels != 2 || decoded.pixels.size() != 144 ||
+        !Check(DX11Textures::CreateSpatialTexture(device, decoded, view), "Upload decoded volume"))
+        return false;
+    view->GetResource(resource.ReleaseAndGetAddressOf());
+    ComPtr<ID3D11Texture3D> volumeTexture, volumeStaging;
+    if (!Check(resource.As(&volumeTexture), "Read DDS volume slices"))
+        return false;
+    D3D11_TEXTURE3D_DESC desc{};
+    volumeTexture->GetDesc(&desc);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (!Check(device.CreateTexture3D(&desc, nullptr, volumeStaging.GetAddressOf()), "Create DDS volume staging"))
+        return false;
+    context.CopyResource(volumeStaging.Get(), volumeTexture.Get());
+    std::array<unsigned char, 144> pixels{};
+    for (unsigned i = 0; i < 36; ++i)
+    {
+        const auto &color = expected[i / 16];
+        std::copy(color.begin(), color.end(), pixels.begin() + i * 4);
+    }
+    return ReadRows(context, *volumeStaging.Get(), 0, pixels.data(), 16, 16, 4, 2, 64) &&
+           ReadRows(context, *volumeStaging.Get(), 1, pixels.data() + 128, 8, 8, 2);
+}
+
 bool VerifyCube(ID3D11Device &device, ID3D11DeviceContext &context)
 {
     const RenderTextures::CubeDesc desc = {4, 3, WW3D_FORMAT_A8R8G8B8};
@@ -210,9 +296,9 @@ bool RunTextureStorageTests(ID3D11Device &device, ID3D11DeviceContext &context)
             return false;
     }
     std::puts("DDS BC1/2/3 and five legacy formats verified");
-    if (!VerifyCube(device, context) || !VerifyVolume(device, context))
+    if (!VerifyCube(device, context) || !VerifyVolume(device, context) || !VerifySpatialDDS(device, context))
         return false;
-    std::puts("Cube face order and volume slice pitches verified");
+    std::puts("Cube DDS face and mip order, volume DDS slice pitches, and malformed input verified");
     return true;
 }
 

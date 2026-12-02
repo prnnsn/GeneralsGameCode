@@ -244,7 +244,8 @@ public:
 	static bool					Get_Thumbnail_Enabled() { return ThumbnailEnabled; }
 
 	static void					Enable_Sorting(bool onoff);
-	static bool					Is_Sorting_Enabled()					{ return IsSortingEnabled; }
+	static bool					Is_Sorting_Enabled();
+	static bool					Is_Sorting_Requested();
 
 	static void					Set_Screen_UV_Bias( bool onoff )			{ IsScreenUVBiased = onoff; }
 	static bool					Is_Screen_UV_Biased()				{ return IsScreenUVBiased; }

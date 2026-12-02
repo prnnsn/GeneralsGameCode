@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals(tm)
+**	Command & Conquer Generals Zero Hour(tm)
 **	Copyright 2025 Electronic Arts Inc.
 **
 **	This program is free software: you can redistribute it and/or modify
@@ -105,9 +105,9 @@ protected:
 	enum { INITIAL_BIB_VERTEX=256,
 					INITIAL_BIB_INDEX=384,
 					MAX_BIBS=1000};
-	DX8VertexBufferClass	*m_vertexBib;	///<Bib vertex buffer.
+	VertexBufferClass	*m_vertexBib;	///<Bib vertex buffer.
 	Int										m_vertexBibSize; ///< Num vertices in bib buffer.
-	DX8IndexBufferClass		*m_indexBib;	///<indices defining a triangles for the bib drawing.
+	IndexBufferClass		*m_indexBib;	///<indices defining a triangles for the bib drawing.
 	Int							  		m_indexBibSize;	///<indices available in m_indexBib.
 	TextureClass *m_bibTexture;	///<Bibs texture
 	TextureClass *m_highlightBibTexture;	///<Bibs texture
@@ -124,6 +124,7 @@ protected:
 	Bool		m_isTerrainPass;  ///< True if the terrain was drawn in this W3D scene render pass.
 
 	void loadBibsInVertexAndIndexBuffers(); ///< Fills the index and vertex buffers for drawing.
+	void fillBibs(UnsignedShort *indices, VertexFormatXYZDUV1 *vertices);
 	void allocateBibBuffers();							 ///< Allocates the buffers.
 	void freeBibBuffers();									 ///< Frees the index and vertex buffers.
 };

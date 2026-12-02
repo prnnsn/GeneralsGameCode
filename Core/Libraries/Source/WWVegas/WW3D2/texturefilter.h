@@ -37,6 +37,8 @@
 
 #pragma once
 
+#include "WW3D2/Renderer.h"
+
 #ifndef DX8_WRAPPER_H
 //#include "dx8wrapper.h"
 #endif
@@ -111,6 +113,7 @@ public:
 	TextureFilterClass(MipCountType mip_level_count=MIP_LEVELS_1);
 
 	void Apply(unsigned int stage);
+	Renderer::TextureSampler Get_Resolved_Sampler(unsigned stage) const;
 
 	// Filter and MIPmap settings:
 	FilterType Get_Min_Filter() const { return TextureMinFilter; }

@@ -29,12 +29,16 @@
 
 
 #include "Common/GameMemory.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
+#include "WW3D2/Renderer.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/hanim.h"
 #include "WW3D2/camera.h"
 
 #include "WW3D2/assetmgr.h"
+#include "WW3D2/textureloader.h"
 
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/W3DMouse.h"
@@ -108,6 +112,7 @@ W3DMouse::W3DMouse()
 
 W3DMouse::~W3DMouse()
 {
+#ifndef RTS_DX11_GAME
 	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
 	if (m_pDev)
@@ -115,6 +120,8 @@ W3DMouse::~W3DMouse()
 		m_pDev->ShowCursor(FALSE);	//kill DX8 cursor
 		Win32Mouse::setCursor(ARROW); //enable default windows cursor
 	}
+#endif
+
 
 	freeD3DAssets();
 	freeW3DAssets();
@@ -188,6 +195,27 @@ Bool W3DMouse::loadD3DCursorTextures(MouseCursor cursor)
 		animFrames = MAX_2D_CURSOR_ANIM_FRAMES;
 
 	m_currentFrames=0;
+
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		for (Int frame = 0; frame < animFrames; ++frame)
+		{
+			if (animFrames == 1)
+				snprintf(FrameName, ARRAY_SIZE(FrameName), "%s.tga", baseName);
+			else
+				snprintf(FrameName, ARRAY_SIZE(FrameName), "%s%04d.tga", baseName, frame);
+			auto *texture = am->Get_Texture(FrameName, MIP_LEVELS_1, WW3D_FORMAT_A8R8G8B8,
+				false, TextureBaseClass::TEX_REGULAR, false);
+			if (!texture)
+				continue;
+			TextureLoader::Request_Foreground_Loading(texture);
+			if (texture->Borrow_Resident_Texture(RenderTextures::TextureBackend::DX11) && !texture->Is_Missing_Texture())
+				cursorTextures[cursor][m_currentFrames++] = texture;
+			else
+				REF_PTR_RELEASE(texture);
+		}
+		return m_currentFrames > 0;
+	}
 
 	if (animFrames == 1)
 	{
@@ -340,7 +368,7 @@ void W3DMouse::init()
 
 
 	isThread=FALSE;
-	if (m_currentRedrawMode == RM_DX8)
+	if (m_currentRedrawMode == RM_DX8 && Renderer::Supports_Legacy_Shader_Programs())
 		thread.Execute();
 	thread.Set_Priority(0);
 
@@ -366,6 +394,14 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	CriticalSectionClass::LockClass m(mutex);
 
 	m_directionFrame=0;
+	if (m_currentRedrawMode == RM_DX8 && !Renderer::Supports_Legacy_Shader_Programs())
+	{
+		Mouse::setCursor(cursor);
+		m_currentCursor = cursor;
+		if (!m_lostFocus && (m_currentD3DCursor != cursor || m_currentFrames > 0 || !m_visible || cursor == NONE))
+			::SetCursor(nullptr);
+		return;
+	}
 	if (m_currentRedrawMode == RM_WINDOWS)
 	{
 		//Windows default cursor needs to refreshed whenever we get a WM_SETCURSOR
@@ -386,6 +422,7 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	if( m_currentCursor == cursor && m_currentD3DCursor == cursor)
 		return;
 
+#ifndef RTS_DX11_GAME
 	//make sure Windows didn't reset our cursor
 	if (m_currentRedrawMode == RM_DX8)
 	{
@@ -423,7 +460,9 @@ void W3DMouse::setCursor( MouseCursor cursor )
 			m_lastAnimTime=timeGetTime();
 		}
 	}
-	else if (m_currentRedrawMode == RM_POLYGON)
+	else
+#endif
+	if (m_currentRedrawMode == RM_POLYGON)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
 		m_currentD3DCursor=NONE;
@@ -474,6 +513,65 @@ void W3DMouse::setCursor( MouseCursor cursor )
 
 extern HWND ApplicationHWnd;
 
+// TheSuperHackers @feature Draw the authored texture cursor on the DX11 render thread.
+// The legacy cursor mode still selects the same animation, hotspot and frame rate.
+void W3DMouse::drawTexturedCursor()
+{
+	if (!m_visible || m_lostFocus || !isCursorInside() || !TheDisplay || !Renderer::Is_Device_Ready())
+		return;
+
+	const MouseCursor cursor = m_currentCursor;
+	const UnsignedInt now = timeGetTime();
+	if (m_currentD3DCursor != cursor)
+	{
+		releaseD3DCursorTextures(m_currentD3DCursor);
+		m_currentD3DCursor = cursor;
+		m_currentFrames = 0;
+		if (cursor != NONE)
+			loadD3DCursorTextures(cursor);
+		m_currentAnimFrame = 0.0f;
+		m_currentHotSpot = m_cursorInfo[cursor].hotSpotPosition;
+		m_currentFMS = max(0.0f, m_cursorInfo[cursor].fps / 1000.0f);
+		m_lastAnimTime = now;
+	}
+
+	if (cursor == NONE)
+		return;
+	if (!m_currentFrames)
+	{
+		setCursorDirection(cursor);
+		Win32Mouse::setCursor(cursor);
+		return;
+	}
+	::SetCursor(nullptr);
+	if (m_currentFrames > 1)
+		m_currentAnimFrame = std::fmod(m_currentAnimFrame + (now - m_lastAnimTime) * m_currentFMS,
+			static_cast<Real>(m_currentFrames));
+	m_lastAnimTime = now;
+
+	auto *texture = cursorTextures[cursor][static_cast<Int>(m_currentAnimFrame)];
+	const Int width = TheDisplay->getWidth();
+	const Int height = TheDisplay->getHeight();
+	if (width <= 0 || height <= 0)
+		return;
+
+	const Real left = m_currMouse.pos.x - m_currentHotSpot.x;
+	const Real top = m_currMouse.pos.y - m_currentHotSpot.y;
+	const Real x0 = left * 2.0f / width - 1.0f;
+	const Real y0 = 1.0f - top * 2.0f / height;
+	const Real x1 = x0 + texture->Get_Width() * 2.0f / width;
+	const Real y1 = y0 - texture->Get_Height() * 2.0f / height;
+	const Vector2 positions[] = {{x0, y0}, {x0, y1}, {x1, y0}, {x1, y1}};
+	const Vector2 uv[] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+	const unsigned long colors[] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
+	const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
+	const RenderViewport viewport{0, 0, static_cast<unsigned>(width), static_cast<unsigned>(height), 0.0f, 1.0f};
+	const Render2DTriangles batch{positions, uv, colors, indices, 4, 6, 0.0f};
+	ShaderClass shader = ShaderClass::_PresetAlpha2DShader;
+	shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	Renderer::Draw_2D_Triangles(batch, viewport, shader, texture, false);
+}
+
 void W3DMouse::draw()
 {
 	CriticalSectionClass::LockClass m(mutex);
@@ -483,7 +581,10 @@ void W3DMouse::draw()
 	//make sure the correct cursor image is selected
 	setCursor(m_currentCursor);
 
-	if (m_currentRedrawMode == RM_DX8 && m_currentD3DCursor != NONE)
+	if (m_currentRedrawMode == RM_DX8 && !Renderer::Supports_Legacy_Shader_Programs())
+		drawTexturedCursor();
+#ifndef RTS_DX11_GAME
+	else if (m_currentRedrawMode == RM_DX8 && m_currentD3DCursor != NONE)
 	{
 		//called from update thread or rendering loop.  Tells D3D where
 		//to draw the mouse cursor.
@@ -516,6 +617,7 @@ void W3DMouse::draw()
 			}
 		}
 	}
+#endif
 	else if (m_currentRedrawMode == RM_POLYGON)
 	{
 		const Image *image=cursorImages[m_currentPolygonCursor];
@@ -656,7 +758,7 @@ void W3DMouse::setRedrawMode(RedrawMode mode)
 			initD3DAssets();	//make sure textures loaded.
 			freeW3DAssets();
 			freePolygonAssets();
-			if (!thread.Is_Running())
+			if (Renderer::Supports_Legacy_Shader_Programs() && !thread.Is_Running())
 				thread.Execute();
 			m_currentW3DCursor = NONE;
 			m_currentPolygonCursor = NONE;

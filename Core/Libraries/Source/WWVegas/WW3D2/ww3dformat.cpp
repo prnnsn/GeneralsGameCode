@@ -39,9 +39,9 @@
 #include "WWMath/vector4.h"
 #include "WWDebug/wwdebug.h"
 #include "WWLib/TARGA.h"
-#include "dx8wrapper.h"
-#include "dx8caps.h"
-#include <d3d8.h>
+#include "RenderColor.h"
+#include "Renderer.h"
+#include "ww3d.h"
 
  /*
 	WW3D_FORMAT_UNKNOWN=0,
@@ -63,6 +63,20 @@
 	WW3D_FORMAT_A4L4,
 	WW3D_FORMAT_COUNT	// Used only to determine number of surface formats
 */
+
+WW3DFormat Get_WW3D_DDS_FourCC_Format(unsigned fourCC)
+{
+	constexpr unsigned dxt = 'D' | ('X' << 8) | ('T' << 16);
+	switch (fourCC)
+	{
+	case dxt | ('1' << 24): return WW3D_FORMAT_DXT1;
+	case dxt | ('2' << 24): return WW3D_FORMAT_DXT2;
+	case dxt | ('3' << 24): return WW3D_FORMAT_DXT3;
+	case dxt | ('4' << 24): return WW3D_FORMAT_DXT4;
+	case dxt | ('5' << 24): return WW3D_FORMAT_DXT5;
+	default: return WW3D_FORMAT_UNKNOWN;
+	}
+}
 
 void Get_WW3D_Format_Name(WW3DFormat format, StringClass& name)
 {
@@ -126,7 +140,7 @@ unsigned char RGB_to_CIEY(Vector4 color)
 void Vector4_to_Color(unsigned int *outc,const Vector4 &inc,const WW3DFormat format)
 {
 	// convert to ARGB 32-bit
-	unsigned int color=DX8Wrapper::Convert_Color(inc);
+	unsigned int color=RenderColor::Convert_Color(inc);
 	unsigned char *argb=(unsigned char*) &color;
 	unsigned char r,g,b,a,lum;
 
@@ -304,8 +318,18 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 {
 	int w,h,bits;
 	bool windowed;
+	WW3D::Get_Device_Resolution(w,h,bits,windowed);
+	if (WW3D::Get_Texture_Bitdepth()==16) bits=16;
+	const TextureFormatSupport support = {Renderer::Supports_Block_Compression(), bits, nullptr,
+		[](void *, WW3DFormat f) { return Renderer::Supports_Texture_2D_Format(f); }};
+	return Get_Valid_Texture_Format(format, is_compression_allowed, support);
+}
 
-	if (!DX8Wrapper::Get_Current_Caps()->Support_DXTC() ||
+WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allowed,
+                                    const TextureFormatSupport &support)
+{
+	const auto supports = [&support](WW3DFormat candidate) { return support.supports(support.context, candidate); };
+	if (!support.blockCompression ||
 		!is_compression_allowed) {
 		switch (format) {
 		case WW3D_FORMAT_DXT1: format=WW3D_FORMAT_R8G8B8; break;
@@ -320,8 +344,7 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		switch (format) {
 		case WW3D_FORMAT_DXT1:
 			// NVidia hack - switch to DXT2 is there is no DXT1 support (which is disabled on NVidia cards)
-			if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(WW3D_FORMAT_DXT1) &&
-				DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(WW3D_FORMAT_DXT2)) {
+			if (!supports(WW3D_FORMAT_DXT1) && supports(WW3D_FORMAT_DXT2)) {
 				format=WW3D_FORMAT_DXT2;
 			}
 			break;
@@ -329,7 +352,7 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		case WW3D_FORMAT_DXT3:
 		case WW3D_FORMAT_DXT4:
 		case WW3D_FORMAT_DXT5:
-			if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) format=WW3D_FORMAT_A8R8G8B8;
+			if (!supports(format)) format=WW3D_FORMAT_A8R8G8B8;
 			break;
 		}
 	}
@@ -338,11 +361,8 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 		format=WW3D_FORMAT_X8R8G8B8;
 	}
 
-	WW3D::Get_Device_Resolution(w,h,bits,windowed);
-	if (WW3D::Get_Texture_Bitdepth()==16) bits=16;
-
 	// if the device bitdepth is 16, don't allow 32 bit textures
-	if (bits<=16) {
+	if (support.colorBits<=16) {
 		switch (format) {
 		case WW3D_FORMAT_A8R8G8B8: return WW3D_FORMAT_A4R4G4B4;
 		case WW3D_FORMAT_X8R8G8B8:
@@ -361,17 +381,17 @@ WW3DFormat Get_Valid_Texture_Format(WW3DFormat format, bool is_compression_allow
 	}
 
 	// Fallback if the hardware doesn't support the texture format
-	if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) {
+	if (!supports(format)) {
 		format=WW3D_FORMAT_A8R8G8B8;
-		if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) {
+		if (!supports(format)) {
 			format=WW3D_FORMAT_A4R4G4B4;
-			if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) {
+			if (!supports(format)) {
 				// If still no luck, try non-alpha formats
 
 				format=WW3D_FORMAT_X8R8G8B8;
-				if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) {
+				if (!supports(format)) {
 					format=WW3D_FORMAT_R5G6B5;
-					if (!DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format)) {
+					if (!supports(format)) {
 						WWASSERT_PRINT(0,("No valid texture format found"));
 					}
 				}

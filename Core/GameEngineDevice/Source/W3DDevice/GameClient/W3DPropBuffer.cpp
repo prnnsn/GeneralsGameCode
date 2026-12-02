@@ -57,11 +57,12 @@
 #include "WW3D2/camera.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/light.h"
-#include "WW3D2/dx8wrapper.h"
 #include "WW3D2/dx8renderer.h"
+#include "WW3D2/lightenvironment.h"
 #include "W3DDevice/GameClient/Module/W3DPropDraw.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
+#include "WW3D2/Renderer.h"
 #include "GameLogic/PartitionManager.h"
 
 
@@ -351,6 +352,12 @@ void W3DPropBuffer::drawProps(RenderInfoClass &rinfo)
 			lightEnv.Add_Light(*m_light);
 	}
 
+	const bool native = !Renderer::Supports_Legacy_Shader_Programs();
+	RenderInfoClass::ShroudProjection projected = {};
+	if (native)
+		projected.texture = TheTerrainRenderObject->getProjectedShroud(projected.viewToTexture);
+	const auto *previousShroud = rinfo.shroud_projection;
+	auto *previousLighting = rinfo.light_environment;
 	rinfo.light_environment = &lightEnv;
 	for	(i=0; i<m_numProps; i++) {
 		if (!m_props[i].visible) {
@@ -373,7 +380,13 @@ void W3DPropBuffer::drawProps(RenderInfoClass &rinfo)
 		if (m_props[i].ss <= OBJECTSHROUD_INVALID) {
 			continue;
 		}
-		if (TheTerrainRenderObject->getShroud() && m_props[i].ss != CELLSHROUD_CLEAR) {
+		if (native)
+		{
+			// TheSuperHackers @feature Apply the world shroud without replacing the prop's material textures.
+			rinfo.shroud_projection = projected.texture && m_props[i].ss != OBJECTSHROUD_CLEAR ? &projected : previousShroud;
+			m_props[i].m_robj->Render(rinfo);
+		}
+		else if (TheTerrainRenderObject->getShroud() && m_props[i].ss != CELLSHROUD_CLEAR) {
 			rinfo.Push_Material_Pass(m_propShroudMaterialPass);
 			m_props[i].m_robj->Render(rinfo);
 			rinfo.Pop_Material_Pass();
@@ -381,7 +394,8 @@ void W3DPropBuffer::drawProps(RenderInfoClass &rinfo)
 			m_props[i].m_robj->Render(rinfo);
 		}
 	}
-	rinfo.light_environment = nullptr;
+	rinfo.shroud_projection = previousShroud;
+	rinfo.light_environment = native ? previousLighting : nullptr;
 
 }
 

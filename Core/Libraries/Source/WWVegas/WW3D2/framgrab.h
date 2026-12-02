@@ -69,6 +69,9 @@ public:
 	void Grab(void *BitmapPointer);
 
 	long * GetBuffer()			{ return Bitmap; }
+	long GetWidth() const { return BitmapInfoHeader.biWidth; }
+	long GetHeight() const { return BitmapInfoHeader.biHeight; }
+	DWORD GetBufferSize() const { return BitmapInfoHeader.biSizeImage; }
 	float	GetFrameRate()			{ return FrameRate; }
 
 protected:
@@ -83,7 +86,7 @@ protected:
 
 	// avi settings
 	PAVIFILE				AVIFile;
-	long					*Bitmap;
+	long					*Bitmap = nullptr;
 	PAVISTREAM			Stream;
 	AVISTREAMINFO		AVIStreamInfo;
 	BITMAPINFOHEADER	BitmapInfoHeader;

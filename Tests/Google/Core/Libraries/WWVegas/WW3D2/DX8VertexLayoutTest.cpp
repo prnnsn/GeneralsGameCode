@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "WW3D2/Backend/DX8VertexLayout.h"
+#include <d3d8.h>
 
 using namespace RenderBuffers;
 

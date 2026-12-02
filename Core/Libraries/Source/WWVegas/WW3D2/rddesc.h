@@ -34,127 +34,74 @@
 
 #pragma once
 
-#include "WWLib/Vector.h"
-#include "WWLib/wwstring.h"
-#include <d3d8types.h>
-#include <d3d8caps.h>
+#include <string>
+#include <vector>
 
 class ResolutionDescClass
 {
 public:
-	ResolutionDescClass() : Width(0), Height(0), BitDepth(0) { }
-	ResolutionDescClass(int w,int h,int bits) : Width(w), Height(h), BitDepth(bits) { }
-	bool operator == (const ResolutionDescClass & src) { return ((Width==src.Width) && (Height==src.Height) && (BitDepth==src.BitDepth)); }
-	bool operator != (const ResolutionDescClass & src) { return ((Width!=src.Width) || (Height!=src.Height) || (BitDepth!=src.BitDepth)); }
+	ResolutionDescClass() : ResolutionDescClass(0, 0, 0) {}
+	ResolutionDescClass(int width, int height, int bitDepth)
+		: Width(width), Height(height), BitDepth(bitDepth), RefreshRate(0) {}
 
-	int			Width;
-	int			Height;
-	int			BitDepth;
-	int			RefreshRate;
+	bool operator == (const ResolutionDescClass &other) const
+	{
+		return Width == other.Width && Height == other.Height && BitDepth == other.BitDepth;
+	}
+
+	bool operator != (const ResolutionDescClass &other) const { return !(*this == other); }
+
+	int Width;
+	int Height;
+	int BitDepth;
+	int RefreshRate;
 };
-
 
 class RenderDeviceDescClass
 {
-
 public:
+	bool operator == (const RenderDeviceDescClass &) const { return false; }
+	bool operator != (const RenderDeviceDescClass &) const { return true; }
 
-	RenderDeviceDescClass() : DeviceName(), DeviceVendor(), DevicePlatform(),
-											DriverName(), DriverVendor(), DriverVersion(),
-											HardwareName(), HardwareVendor(), HardwareChipset()
-	{
-	}
+	const char *Get_Device_Name() const { return DeviceName.c_str(); }
+	const char *Get_Device_Vendor() const { return DeviceVendor.c_str(); }
+	const char *Get_Device_Platform() const { return DevicePlatform.c_str(); }
+	const char *Get_Driver_Name() const { return DriverName.c_str(); }
+	const char *Get_Driver_Vendor() const { return DriverVendor.c_str(); }
+	const char *Get_Driver_Version() const { return DriverVersion.c_str(); }
+	const char *Get_Hardware_Name() const { return HardwareName.c_str(); }
+	const char *Get_Hardware_Vendor() const { return HardwareVendor.c_str(); }
+	const char *Get_Hardware_Chipset() const { return HardwareChipset.c_str(); }
 
-	~RenderDeviceDescClass()
-	{
-	}
-
-	RenderDeviceDescClass & operator = (const RenderDeviceDescClass & src)
-	{
-		set_device_name(src.Get_Device_Name());
-		set_device_vendor(src.Get_Device_Vendor());
-		set_device_platform(src.Get_Device_Platform());
-		set_driver_name(src.Get_Driver_Name());
-		set_driver_vendor(src.Get_Driver_Vendor());
-		set_driver_version(src.Get_Driver_Version());
-		set_hardware_name(src.Get_Hardware_Name());
-		set_hardware_vendor(src.Get_Hardware_Vendor());
-		set_hardware_chipset(src.Get_Hardware_Chipset());
-		Caps=src.Caps;
-		AdapterIdentifier=src.AdapterIdentifier;
-		ResArray = src.ResArray;
-		return *this;
-	}
-
-	bool operator == (const RenderDeviceDescClass & /*src*/) { return false; }
-	bool operator != (const RenderDeviceDescClass & /*src*/) { return true; }
-
-	const char *		Get_Device_Name() const			{ return DeviceName; }
-	const char *		Get_Device_Vendor() const		{ return DeviceVendor; }
-	const char *		Get_Device_Platform() const	{ return DevicePlatform; }
-
-	const char *		Get_Driver_Name() const			{ return DriverName; }
-	const char *		Get_Driver_Vendor() const		{ return DriverVendor; }
-	const char *		Get_Driver_Version() const		{ return DriverVersion; }
-
-	const char *		Get_Hardware_Name() const		{ return HardwareName; }
-	const char *		Get_Hardware_Vendor() const	{ return HardwareVendor; }
-	const char *		Get_Hardware_Chipset() const	{ return HardwareChipset; }
-
-	const DynamicVectorClass<ResolutionDescClass> & Enumerate_Resolutions() const	{ return ResArray; }
-	const D3DCAPS8& 	Get_Caps() const { return Caps; }
-	const D3DADAPTER_IDENTIFIER8& Get_Adapter_Identifier() const { return AdapterIdentifier; }
+	const std::vector<ResolutionDescClass> &Enumerate_Resolutions() const { return ResArray; }
 
 private:
+	void set_device_name(const char *name) { DeviceName = name; }
+	void set_driver_name(const char *name) { DriverName = name; }
+	void set_driver_version(const char *name) { DriverVersion = name; }
 
-	void set_device_name(const char * name)		{ DeviceName=name; }
-	void set_device_vendor(const char * name)		{ DeviceVendor=name; }
-	void set_device_platform(const char * name)	{ DevicePlatform=name; }
-	void set_driver_name(const char * name)		{ DriverName=name; }
-	void set_driver_vendor(const char * name)		{ DriverVendor=name; }
-	void set_driver_version(const char * name)	{ DriverVersion=name; }
-	void set_hardware_name(const char * name)		{ HardwareName=name; }
-	void set_hardware_vendor(const char * name)	{ HardwareVendor=name; }
-	void set_hardware_chipset(const char * name)	{ HardwareChipset=name; }
-
-	void reset_resolution_list()					{ ResArray.Delete_All(); }
-	void add_resolution(int w,int h,int bits);
-
-	StringClass			DeviceName;
-	StringClass			DeviceVendor;
-	StringClass			DevicePlatform;
-
-	StringClass			DriverName;
-	StringClass			DriverVendor;
-	StringClass			DriverVersion;
-
-	StringClass			HardwareName;
-	StringClass			HardwareVendor;
-	StringClass			HardwareChipset;
-
-	D3DCAPS8				Caps;
-	D3DADAPTER_IDENTIFIER8 AdapterIdentifier;
-
-	DynamicVectorClass<ResolutionDescClass>	ResArray;
-
-	friend class WW3D;
-	friend class DX8Wrapper;
-};
-
-
-inline void RenderDeviceDescClass::add_resolution(int w,int h,int bits)
-{
-	bool found = false;
-	for (int i=0; i<ResArray.Count(); i++) {
-		if (	(ResArray[i].Width == w) &&
-				(ResArray[i].Height == h) &&
-				(ResArray[i].BitDepth == bits))
+	void add_resolution(int width, int height, int bitDepth)
+	{
+		const ResolutionDescClass mode(width, height, bitDepth);
+		for (const auto &existing : ResArray)
 		{
-			found = true;
+			if (existing == mode)
+				return;
 		}
+		ResArray.push_back(mode);
 	}
 
-	if (!found) {
-		ResArray.Add(ResolutionDescClass(w,h,bits));
-	}
-}
+	std::string DeviceName;
+	std::string DeviceVendor;
+	std::string DevicePlatform;
+	std::string DriverName;
+	std::string DriverVendor;
+	std::string DriverVersion;
+	std::string HardwareName;
+	std::string HardwareVendor;
+	std::string HardwareChipset;
+	std::vector<ResolutionDescClass> ResArray;
+
+	friend class DX8Wrapper;
+	friend class Renderer;
+};

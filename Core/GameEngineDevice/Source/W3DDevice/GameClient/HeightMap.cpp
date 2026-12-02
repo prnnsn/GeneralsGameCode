@@ -81,10 +81,15 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/shader.h"
+#include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
+#include "WWMath/matrix4.h"
 #include "W3DDevice/GameClient/W3DPoly.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 
@@ -153,6 +158,11 @@ Int HeightMapRenderObjClass::freeMapResources()
 //=============================================================================
 
 DX8VertexBufferClass *HeightMapRenderObjClass::getVertexBufferTile(Int x, Int y)
+{
+	return static_cast<DX8VertexBufferClass *>(getRenderVertexBufferTile(x, y));
+}
+
+VertexBufferClass *HeightMapRenderObjClass::getRenderVertexBufferTile(Int x, Int y)
 {
 	return m_vertexBufferTiles[y*m_numVBTilesX+x];
 }
@@ -300,7 +310,7 @@ data is expected to be an array same dimensions as current heightmap
 mapped into this VB.
 */
 //=============================================================================
-Int HeightMapRenderObjClass::updateVB(DX8VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, WorldHeightMap *pMap, RefRenderObjListIterator *pLightsIterator)
+Int HeightMapRenderObjClass::updateVB(VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, WorldHeightMap *pMap, RefRenderObjListIterator *pLightsIterator)
 {
 	Int i,j;
 	Vector3 lightRay[MAX_GLOBAL_LIGHTS];
@@ -323,8 +333,10 @@ Int HeightMapRenderObjClass::updateVB(DX8VertexBufferClass	*pVB, VERTEX_FORMAT *
 			lightRay[lightIndex].Set(-lightPos.x, -lightPos.y, -lightPos.z);
 		}
 
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(pVB);
-		VERTEX_FORMAT *vbHardware = (VERTEX_FORMAT*)lockVtxBuffer.Get_Vertex_Array();
+		Renderer::BufferWrite lockVtxBuffer(pVB, 0, HEIGHTMAP_VERTEX_NUM);
+		auto *vbHardware = static_cast<VERTEX_FORMAT *>(lockVtxBuffer.Data());
+		if (!vbHardware)
+			return 0;
 		VERTEX_FORMAT *vBase = data;
 		// Note that we are building the vertex buffer data in the memory buffer, data.
 		// At the bottom, we will copy the final vertex data for one cell into the
@@ -544,7 +556,7 @@ Int HeightMapRenderObjClass::updateVB(DX8VertexBufferClass	*pVB, VERTEX_FORMAT *
 /** Update the dynamic lighting values only in a rectangular block of the given Vertex Buffer.
 The vertex locations and texture coords are unchanged.
 */
-Int HeightMapRenderObjClass::updateVBForLight(DX8VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, W3DDynamicLight *pLights[], Int numLights)
+Int HeightMapRenderObjClass::updateVBForLight(VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, W3DDynamicLight *pLights[], Int numLights)
 {
 
 #if (OPTIMIZED_HEIGHTMAP_LIGHTING)	// (gth) if optimizations are enabled, jump over to the "optimized" version of this function.
@@ -562,8 +574,10 @@ Int HeightMapRenderObjClass::updateVBForLight(DX8VertexBufferClass	*pVB, VERTEX_
 		assert(x0 >= originX && y0 >= originY && x1>x0 && y1>y0 && x1<=originX+VERTEX_BUFFER_TILE_LENGTH && y1<=originY+VERTEX_BUFFER_TILE_LENGTH);
 #endif
 
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(pVB);
-		VERTEX_FORMAT *vBase = (VERTEX_FORMAT*)lockVtxBuffer.Get_Vertex_Array();
+		Renderer::BufferWrite lockVtxBuffer(pVB, 0, HEIGHTMAP_VERTEX_NUM);
+		auto *vBase = static_cast<VERTEX_FORMAT *>(lockVtxBuffer.Data());
+		if (!vBase)
+			return 0;
 		VERTEX_FORMAT *vb;
 
 		for (j=y0; j<y1; j++)
@@ -689,7 +703,7 @@ Int HeightMapRenderObjClass::updateVBForLight(DX8VertexBufferClass	*pVB, VERTEX_
 }
 
 
-Int HeightMapRenderObjClass::updateVBForLightOptimized(DX8VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, W3DDynamicLight *pLights[], Int numLights)
+Int HeightMapRenderObjClass::updateVBForLightOptimized(VertexBufferClass	*pVB, VERTEX_FORMAT *data, Int x0, Int y0, Int x1, Int y1, Int originX, Int originY, W3DDynamicLight *pLights[], Int numLights)
 {
 	Int i,j,k;
 	Int vn0,un0,vp1,up1;
@@ -702,8 +716,10 @@ Int HeightMapRenderObjClass::updateVBForLightOptimized(DX8VertexBufferClass	*pVB
 		assert(x0 >= originX && y0 >= originY && x1>x0 && y1>y0 && x1<=originX+VERTEX_BUFFER_TILE_LENGTH && y1<=originY+VERTEX_BUFFER_TILE_LENGTH);
 #endif
 
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(pVB);
-		VERTEX_FORMAT *vBase = (VERTEX_FORMAT*)lockVtxBuffer.Get_Vertex_Array();
+		Renderer::BufferWrite lockVtxBuffer(pVB, 0, HEIGHTMAP_VERTEX_NUM);
+		auto *vBase = static_cast<VERTEX_FORMAT *>(lockVtxBuffer.Data());
+		if (!vBase)
+			return 0;
 		VERTEX_FORMAT *vb;
 
 		//
@@ -1007,7 +1023,7 @@ Int HeightMapRenderObjClass::updateBlock(Int x0, Int y0, Int x1, Int y1,  WorldH
 			if (xMin >= xMax) {
 				continue;
 			}
-			DX8VertexBufferClass *pVB = getVertexBufferTile(i, j);
+			VertexBufferClass *pVB = getRenderVertexBufferTile(i, j);
 			VERTEX_FORMAT *pData = getVertexBufferBackup(i, j);
 			updateVB(pVB, pData, xMin, yMin, xMax, yMax, originX, originY, pMap, pLightsIterator);
 		}
@@ -1282,11 +1298,17 @@ Int HeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pMap, 
 		//requested heightmap different from old one.
 		freeIndexVertexBuffers();
 		//Create static index buffers.  These will index the vertex buffers holding the map.
-		m_indexBuffer=NEW_REF(DX8IndexBufferClass,(VERTEX_BUFFER_TILE_LENGTH*VERTEX_BUFFER_TILE_LENGTH*2*3));
+		constexpr unsigned indexCount = VERTEX_BUFFER_TILE_LENGTH * VERTEX_BUFFER_TILE_LENGTH * 2 * 3;
+		const RenderBuffers::BufferDesc indices = {RenderBuffers::Role::Index, RenderBuffers::Storage::Gpu,
+			RenderBuffers::Update::Rewritable, RenderBuffers::Recreation::Regenerate,
+			indexCount, sizeof(UnsignedShort), RenderBuffers::IndexFormat::UInt16, {}};
+		m_indexBuffer = Renderer::Create_Rewritable_Index_Buffer(indices);
 
 		// Fill up the IB
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		Renderer::BufferWrite lockIdxBuffer(m_indexBuffer, 0, indexCount);
+		auto *ib = static_cast<UnsignedShort *>(lockIdxBuffer.Data());
+		if (!ib)
+			return 0;
 
 		for (j=0; j<(VERTEX_BUFFER_TILE_LENGTH*VERTEX_BUFFER_TILE_LENGTH*4); j+=VERTEX_BUFFER_TILE_LENGTH*4)
 		{
@@ -1324,15 +1346,21 @@ Int HeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pMap, 
 		m_x=x;
 		m_y=y;
 
-		m_vertexBufferTiles = NEW DX8VertexBufferClass*[m_numVertexBufferTiles];
+		m_vertexBufferTiles = NEW VertexBufferClass*[m_numVertexBufferTiles];
 		m_vertexBufferBackup = NEW VERTEX_FORMAT [m_numVertexBufferTiles * HEIGHTMAP_VERTEX_NUM];
 
-		for (i=0; i<m_numVertexBufferTiles; i++) {
+		RenderBuffers::VertexLayout layout = {};
 #ifdef USE_NORMALS
-			m_vertexBufferTiles[i] = NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNUV2,HEIGHTMAP_VERTEX_NUM,DX8VertexBufferClass::USAGE_DEFAULT));
+		constexpr unsigned fvf = DX8_FVF_XYZNUV2;
 #else
-			m_vertexBufferTiles[i] = NEW_REF(DX8VertexBufferClass,(DX8_VERTEX_FORMAT,HEIGHTMAP_VERTEX_NUM,DX8VertexBufferClass::USAGE_DEFAULT));
+		constexpr unsigned fvf = DX8_VERTEX_FORMAT;
 #endif
+		const bool hasLayout = DX8VertexLayout::TryDecode(fvf, sizeof(VERTEX_FORMAT), layout);
+		const RenderBuffers::BufferDesc vertices = {RenderBuffers::Role::Vertex, RenderBuffers::Storage::Gpu,
+			RenderBuffers::Update::Rewritable, RenderBuffers::Recreation::Regenerate,
+			HEIGHTMAP_VERTEX_NUM, sizeof(VERTEX_FORMAT), RenderBuffers::IndexFormat::Absent, layout};
+		for (i=0; i<m_numVertexBufferTiles; i++) {
+			m_vertexBufferTiles[i] = hasLayout ? Renderer::Create_Rewritable_Vertex_Buffer(vertices) : nullptr;
 		}
 
 		//go with a preset material for now.
@@ -1524,7 +1552,7 @@ void HeightMapRenderObjClass::On_Frame_Update()
 				if (!intersect) {
 					continue;
 				}
-				DX8VertexBufferClass *pVB = getVertexBufferTile(i, j);
+				VertexBufferClass *pVB = getRenderVertexBufferTile(i, j);
 				VERTEX_FORMAT *pData = getVertexBufferBackup(i, j);
 				updateVBForLight(pVB, pData, xMin, yMin, xMax, yMax, originX,originY, enabledLights, numDynaLights);
 			}
@@ -1883,6 +1911,154 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(Terrain_Render)
+#ifdef RTS_DX11_GAME
+	{
+		if (!m_vertexBufferTiles || !m_indexBuffer || Is_Hidden())
+			return;
+		if (m_treeBuffer)
+			m_treeBuffer->setIsTerrain();
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		Renderer::Set_Material(m_vertexMaterialClass);
+		Renderer::Set_Texture(0, m_disableTextures ? nullptr : m_stageZeroTexture);
+		Renderer::Set_Texture(1, nullptr);
+		Renderer::Set_Texture_Address_U(0, Renderer::TextureAddress::Clamp);
+		Renderer::Set_Texture_Address_V(0, Renderer::TextureAddress::Clamp);
+		const auto filter = TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex ?
+			Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point;
+		Renderer::Set_Texture_Min_Filter(0, filter);
+		Renderer::Set_Texture_Mag_Filter(0, filter);
+		Renderer::Set_Texture_Mip_Filter(0, TheGlobalData->m_trilinearTerrainTex ?
+			Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
+		Renderer::Set_Index_Buffer(m_indexBuffer, 0);
+		const auto oldMask = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+		Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+		const auto drawTiles = [this]() {
+			for (Int tile = 0; tile < m_numVertexBufferTiles; ++tile)
+			{
+				if (m_vertexBufferTiles[tile])
+				{
+					Renderer::Set_Vertex_Buffer(m_vertexBufferTiles[tile]);
+					Renderer::Draw_Triangles(0, HEIGHTMAP_POLYGON_NUM, 0, HEIGHTMAP_VERTEX_NUM);
+				}
+			}
+		};
+		if (Renderer::Is_Projected_Alpha_Mask_Active())
+		{
+			Renderer::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
+			drawTiles();
+			Renderer::Set_Color_Write_Mask(oldMask);
+			Renderer::Set_Texture(0, nullptr);
+			return;
+		}
+		const unsigned passes = m_disableTextures ? 1 : 2;
+		for (unsigned pass = 0; pass < passes; ++pass)
+		{
+			ShaderClass shader = m_disableTextures ? ShaderClass::_PresetOpaqueSolidShader : m_shaderClass;
+			if (pass == 1)
+			{
+				shader.Set_Src_Blend_Func(ShaderClass::SRCBLEND_SRC_ALPHA);
+				shader.Set_Dst_Blend_Func(ShaderClass::DSTBLEND_ONE_MINUS_SRC_ALPHA);
+				shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+			}
+			Renderer::Set_Shader(shader);
+			Renderer::Set_Passthrough_Coordinates(0, pass);
+			drawTiles();
+		}
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+		const bool whiteBlendTiles = TheGlobalData->m_use3WayTerrainBlends == 2;
+		if (!m_disableTextures && TheGlobalData->m_use3WayTerrainBlends && !whiteBlendTiles)
+			renderExtraBlendTiles();
+#ifdef DO_ROADS
+		if (m_roadBuffer && !ShaderClass::Is_Backface_Culling_Inverted())
+		{
+			const Int x = m_map->getDrawOrgX() - m_map->getBorderSizeInline();
+			const Int y = m_map->getDrawOrgY() - m_map->getBorderSizeInline();
+			Renderer::Set_Material(m_vertexMaterialClass);
+			m_roadBuffer->drawRoads(&rinfo.Camera, nullptr, nullptr, m_disableTextures,
+				x, x + m_x - 1, y, y + m_y - 1, nullptr);
+		}
+#endif
+		// TheSuperHackers @feature Modulate the completed terrain and road color with the world projections.
+		// The base terrain supplies depth. Marks, bridge decks and shroud draw after this pass.
+		if (!m_disableTextures && WW3D::Is_Texturing_Enabled() && !ShaderClass::Is_Backface_Culling_Inverted())
+		{
+			TextureClass *cloud = useCloud() ? m_stageTwoTexture : nullptr;
+			TextureClass *lightMap = TheGlobalData->m_useLightMap ? m_stageThreeTexture : nullptr;
+			Matrix4x4 cloudProjection, lightMapProjection;
+			if (cloud)
+				W3DShaderManager::updateCloud();
+			if ((cloud || lightMap) && W3DShaderManager::getTerrainTextureProjections(cloudProjection, lightMapProjection))
+			{
+				const auto bindProjection = [](unsigned stage, TextureClass *texture, const Matrix4x4 &projection, bool cloudTexture) {
+					Renderer::Set_Texture(stage, texture);
+					Renderer::Set_Texture_Address_U(stage, Renderer::TextureAddress::Wrap);
+					Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Wrap);
+					Renderer::Set_Texture_Min_Filter(stage, cloudTexture ? Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
+					Renderer::Set_Texture_Mag_Filter(stage, Renderer::TextureFilter::Linear);
+					Renderer::Set_Texture_Mip_Filter(stage, TheGlobalData->m_trilinearTerrainTex ?
+						Renderer::TextureFilter::Linear : Renderer::TextureFilter::Point);
+					Renderer::Set_Affine_Texture_Coordinates(stage, 0, projection);
+					Renderer::Set_Camera_Space_Texture_Coordinates(stage);
+				};
+				ShaderClass shader = ShaderClass::_PresetMultiplicativeSpriteShader;
+				shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+				if (cloud && lightMap)
+				{
+					shader.Set_Post_Detail_Color_Func(ShaderClass::DETAILCOLOR_SCALE);
+					bindProjection(1, lightMap, lightMapProjection, false);
+				}
+				Renderer::Set_Shader(shader);
+				Renderer::Set_Transform(RenderTransform_World, Transform);
+				Renderer::Set_Material(m_vertexMaterialClass);
+				Renderer::Set_Index_Buffer(m_indexBuffer, 0);
+				bindProjection(0, cloud ? cloud : lightMap, cloud ? cloudProjection : lightMapProjection, cloud != nullptr);
+				drawTiles();
+				Renderer::Set_Texture(1, nullptr);
+				Renderer::Set_Passthrough_Coordinates(1, 0);
+				Renderer::Set_Passthrough_Coordinates(0, 0);
+			}
+		}
+		if (whiteBlendTiles)
+			renderExtraBlendTiles();
+		if (m_propBuffer)
+			m_propBuffer->drawProps(rinfo);
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		// TheSuperHackers @feature Draw terrain marks before applying the shroud to the terrain color.
+		drawScorches();
+		if (TheTerrainTracksRenderObjClassSystem)
+			TheTerrainTracksRenderObjClassSystem->flush();
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		m_bridgeBuffer->drawBridges(&rinfo.Camera, m_disableTextures, nullptr);
+		if (rinfo.Additional_Pass_Count())
+		{
+			Matrix4x4 projection;
+			if (auto *texture = getProjectedShroud(projection))
+			{
+				Renderer::Set_Transform(RenderTransform_World, Transform);
+				Renderer::Set_Material(m_vertexMaterialClass);
+				Renderer::Set_Index_Buffer(m_indexBuffer, 0);
+				ShaderClass shader = texture->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+					ShaderClass::_PresetAlphaSpriteShader : ShaderClass::_PresetMultiplicativeSpriteShader;
+				shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
+				shader.Set_Depth_Compare(ShaderClass::PASS_EQUAL);
+				Renderer::Set_Shader(shader);
+				Renderer::Set_Texture(0, texture);
+				Renderer::Set_Affine_Texture_Coordinates(0, 0, projection);
+				Renderer::Set_Camera_Space_Texture_Coordinates(0);
+				drawTiles();
+			}
+		}
+		renderShoreLines(&rinfo.Camera);
+		// TheSuperHackers @feature Draw the building placement overlay after shroud and shore alpha.
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+		Renderer::Set_Transform(RenderTransform_World, Transform);
+		Renderer::Set_Material(m_vertexMaterialClass);
+		m_bibBuffer->renderBibs();
+		Renderer::Set_Color_Write_Mask(oldMask);
+		Renderer::Set_Texture(0, nullptr);
+		return;
+	}
+#else
 
 	Int i,j,devicePasses;
 	W3DShaderManager::ShaderTypes st;
@@ -2045,7 +2221,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		for (j=0; j<m_numVBTilesY; j++)
 			for (i=0; i<m_numVBTilesX; i++)
 			{
-				Renderer::Set_Vertex_Buffer(getVertexBufferTile(i, j));
+				Renderer::Set_Vertex_Buffer(getRenderVertexBufferTile(i, j));
 #ifdef PRE_TRANSFORM_VERTEX
 				if (m_xformedVertexBuffer && pass==0) {
 					// Note - m_xformedVertexBuffer should only be used for non T&L hardware.  jba.
@@ -2147,6 +2323,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	ShaderClass::Invalidate();
 	Renderer::Set_Material(nullptr);
 
+#endif
 }
 
 
@@ -2163,7 +2340,7 @@ void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 	for (Int j=0; j<m_numVBTilesY; j++)
 		for (Int i=0; i<m_numVBTilesX; i++)
 		{
-			Renderer::Set_Vertex_Buffer(getVertexBufferTile(i, j));
+			Renderer::Set_Vertex_Buffer(getRenderVertexBufferTile(i, j));
 #ifdef PRE_TRANSFORM_VERTEX
 			if (m_xformedVertexBuffer && pass==0) {
 				// Note - m_xformedVertexBuffer should only be used for non T&L hardware.  jba.
@@ -2194,6 +2371,8 @@ void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 blended together.  Used primarily for corner cases where 3 different textures meet.*/
 void HeightMapRenderObjClass::renderExtraBlendTiles()
 {
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	const bool whiteBlendTiles = !legacy && TheGlobalData->m_use3WayTerrainBlends == 2;
 	Int vertexCount = 0;
 	Int indexCount = 0;
 	Int xExtent = m_map->getXExtent();
@@ -2263,7 +2442,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[0]<<24)|(getStaticDiffuse(x,y) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[0]) << 24) | (getStaticDiffuse(x,y) & 0x00ffffff);
 				vb->u1=U[0];
 				vb->v1=V[0];
 				vb->u2=0;
@@ -2276,7 +2455,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[1]<<24)|(getStaticDiffuse(x+1,y) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[1]) << 24) | (getStaticDiffuse(x+1,y) & 0x00ffffff);
 				vb->u1=U[1];
 				vb->v1=V[1];
 				vb->u2=0;
@@ -2289,7 +2468,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[2]<<24)|(getStaticDiffuse(x+1,y+1) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[2]) << 24) | (getStaticDiffuse(x+1,y+1) & 0x00ffffff);
 				vb->u1=U[2];
 				vb->v1=V[2];
 				vb->u2=0;
@@ -2302,7 +2481,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				vb->nx=0;
 				vb->ny=0;
 				vb->nz=0;
-				vb->diffuse=(alpha[3]<<24)|(getStaticDiffuse(x,y+1) & 0x00ffffff);
+				vb->diffuse = whiteBlendTiles ? 0xffffffffu : (UnsignedInt(alpha[3]) << 24) | (getStaticDiffuse(x,y+1) & 0x00ffffff);
 				vb->u1=U[3];
 				vb->v1=V[3];
 				vb->u2=0;
@@ -2341,11 +2520,25 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 			maxBlendTiles += 16;	//enlarge by 16 to reduce trashing.
 
 		ShaderClass::Invalidate();	//invalidate to force shader to reset since we directly changed states
-		DX8Wrapper::Set_Index_Buffer(ib_access,0);
-		DX8Wrapper::Set_Vertex_Buffer(vb_access);
+		Renderer::Set_Index_Buffer(ib_access, 0);
+		Renderer::Set_Vertex_Buffer(vb_access);
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		Renderer::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);
+
+		if (!legacy)
+		{
+			// TheSuperHackers @feature Blend the third layer from the same mipmapped atlas as the first two layers.
+			ShaderClass shader = whiteBlendTiles ? ShaderClass::_PresetOpaqueSolidShader : ShaderClass::_PresetAlphaShader;
+			shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+			Renderer::Set_Shader(shader);
+			if (whiteBlendTiles)
+				Renderer::Set_Texture(0, nullptr);
+			Renderer::Draw_Triangles(0, indexCount / 3, 0, vertexCount);
+			m_numVisibleExtraBlendTiles += indexCount / 6;
+			return;
+		}
+#ifndef RTS_DX11_GAME
 		ShaderClass shader=ShaderClass::_PresetOpaqueShader;
 		shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);	//disable writes to z
 		DX8Wrapper::Set_Shader(shader);
@@ -2398,6 +2591,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 			}
 			W3DShaderManager::resetShader(st);
 		}
+#endif
   }
 }
 #endif

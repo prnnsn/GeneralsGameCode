@@ -21,8 +21,10 @@
 #include "ddsfile.h"
 #include "WWLib/ffactory.h"
 #include "WWLib/bufffile.h"
+#ifndef RTS_DX11_GAME
 #include "formconv.h"
 #include "dx8wrapper.h"
+#endif
 #include "bitmaphandler.h"
 #include "colorspace.h"
 #include <ddraw.h>
@@ -87,7 +89,11 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 		return;
 	}
 
-	Format=D3DFormat_To_WW3DFormat((D3DFORMAT)SurfaceDesc.PixelFormat.FourCC);
+	Format = Get_WW3D_DDS_FourCC_Format(SurfaceDesc.PixelFormat.FourCC);
+#ifndef RTS_DX11_GAME
+	if (Format == WW3D_FORMAT_UNKNOWN)
+		Format = D3DFormat_To_WW3DFormat(static_cast<D3DFORMAT>(SurfaceDesc.PixelFormat.FourCC));
+#endif
 	WWASSERT(
 		Format==WW3D_FORMAT_DXT1 ||
 		Format==WW3D_FORMAT_DXT2 ||
@@ -332,6 +338,7 @@ WWINLINE static unsigned short ARGB8888_To_RGB565(unsigned argb_)
 }
 
 
+#ifndef RTS_DX11_GAME
 // ----------------------------------------------------------------------------
 //
 // Copy mipmap level to D3D surface. The copying is performed using another
@@ -362,6 +369,7 @@ void DDSFileClass::Copy_Level_To_Surface(unsigned level,IDirect3DSurface8* d3d_s
 	// Finally, unlock the surface
 	DX8_ErrorCode(d3d_surface->UnlockRect());
 }
+#endif
 
 // ----------------------------------------------------------------------------
 //

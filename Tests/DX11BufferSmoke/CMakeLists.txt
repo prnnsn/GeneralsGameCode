@@ -13,6 +13,8 @@ add_executable(gfx_dx11_buffer_smoke
     TextureUploadSmoke.cpp
     TextureStorageSmoke.cpp
     "${wwvegas}/WW3D2/RenderTexture.cpp"
+    "${wwvegas}/WW3D2/SpatialDDS.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11FixedFunctionProgram.cpp"
     "${wwvegas}/WW3D2/Backend/DX11FixedFunctionStates.cpp"
     "${wwvegas}/WW3D2/Backend/DX11ImmutableBuffer.cpp"
     "${wwvegas}/WW3D2/Backend/DX11IndexedDraw.cpp"
@@ -20,6 +22,7 @@ add_executable(gfx_dx11_buffer_smoke
     "${wwvegas}/WW3D2/Backend/DX11TextureSubresources.cpp"
     "${wwvegas}/WW3D2/Backend/DX11InputLayout.cpp"
     "${wwvegas}/WW3D2/Backend/DX11RenderTargets.cpp"
+    "${wwvegas}/WW3D2/Backend/DX11RewritableBuffer.cpp"
     "${wwvegas}/WW3D2/Backend/DX11SurfaceReadback.cpp"
     "${wwvegas}/WW3D2/Backend/DX11StreamingBuffer.cpp"
 )

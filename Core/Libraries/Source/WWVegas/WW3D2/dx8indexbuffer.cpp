@@ -37,8 +37,13 @@
 //#define INDEX_BUFFER_LOG
 
 #include "dx8indexbuffer.h"
+#include "Renderer.h"
+#include "RenderBuffer.h"
+#include "VertexFormats.h"
+#ifndef RTS_DX11_GAME
 #include "dx8wrapper.h"
 #include "dx8caps.h"
+#endif
 #include "WWMath/sphere.h"
 #include "WWLib/thread.h"
 #include "WWDebug/wwmemlog.h"
@@ -56,10 +61,12 @@ static constexpr unsigned short SORTING_INDEX_ARRAY_CAPACITY = 65535;
 static constexpr int MAX_RETIRED_SORTING_INDEX_ARRAYS = 4;
 static SortingIndexBufferClass *_RetiredSortingIndexArrays[MAX_RETIRED_SORTING_INDEX_ARRAYS] = {};
 
+#ifndef RTS_DX11_GAME
 static bool _DynamicDX8IndexBufferInUse=false;
 static DX8IndexBufferClass* _DynamicDX8IndexBuffer=nullptr;
 static unsigned short _DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
 static unsigned short _DynamicDX8IndexBufferOffset=0;
+#endif
 
 static int _IndexBufferCount;
 static int _IndexBufferTotalIndices;
@@ -77,7 +84,7 @@ IndexBufferClass::IndexBufferClass(unsigned type_, unsigned short index_count_)
 	type(type_),
 	engine_refs(0)
 {
-	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING);
+	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING || type==BUFFER_TYPE_DX11);
 	WWASSERT(index_count);
 
 	_IndexBufferCount++;
@@ -188,11 +195,14 @@ void IndexBufferClass::Copy(unsigned short* indices,unsigned first_index,unsigne
 
 IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_, int flags) : index_buffer(index_buffer_)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(index_buffer);
 	WWASSERT(!index_buffer->Engine_Refs());
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->Get_DX8_Index_Buffer()->Lock(
@@ -201,6 +211,7 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 			(unsigned char**)&indices,
 			flags));
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer;
 		break;
@@ -217,12 +228,16 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 
 IndexBufferClass::WriteLockClass::~WriteLockClass()
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (index_buffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		break;
 	default:
@@ -238,12 +253,15 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 	:
 	index_buffer(index_buffer_)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(start_index+index_range<=index_buffer->Get_Index_Count());
 	WWASSERT(index_buffer);
 	WWASSERT(!index_buffer->Engine_Refs());
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Lock(
@@ -252,6 +270,7 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 			(unsigned char**)&indices,
 			0));
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer+start_index;
 		break;
@@ -265,12 +284,16 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 
 IndexBufferClass::AppendLockClass::~AppendLockClass()
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (index_buffer->Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DX8:
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_SORTING:
 		break;
 	default:
@@ -286,6 +309,7 @@ IndexBufferClass::AppendLockClass::~AppendLockClass()
 //
 // ----------------------------------------------------------------------------
 
+#ifndef RTS_DX11_GAME
 DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_, UsageType usage)
 	: DX8IndexBufferClass(index_count_, usage, true)
 {
@@ -296,7 +320,9 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_, UsageType 
 	IndexBufferClass(BUFFER_TYPE_DX8,index_count_),
 	index_buffer(nullptr)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	WWASSERT(index_count);
 	unsigned usage_flags=
 		D3DUSAGE_WRITEONLY|
@@ -363,6 +389,8 @@ DX8IndexBufferClass::~DX8IndexBufferClass()
 //
 // ----------------------------------------------------------------------------
 
+#endif
+
 SortingIndexBufferClass::SortingIndexBufferClass(unsigned short index_count_)
 	:
 	IndexBufferClass(BUFFER_TYPE_SORTING,index_count_)
@@ -393,32 +421,48 @@ DynamicIBAccessClass::DynamicIBAccessClass(unsigned short type_, unsigned short 
 	Type(type_)
 {
 	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
+#ifdef RTS_DX11_GAME
+	SortedStaging = Type == BUFFER_TYPE_DYNAMIC_SORTING;
+	Type = BUFFER_TYPE_DX11;
+	IndexBufferOffset = 0;
+#else
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		Allocate_DX8_Dynamic_Buffer();
 	}
 	else {
 		Allocate_Sorting_Dynamic_Buffer();
 	}
+#endif
 }
 
 DynamicIBAccessClass::DynamicIBAccessClass(unsigned short index_count)
 	: Type(BUFFER_TYPE_INVALID), IndexCount(index_count), IndexBufferOffset(0), IndexBuffer(nullptr)
 {
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
+#ifdef RTS_DX11_GAME
+	if (index_count)
+		Type = BUFFER_TYPE_DX11;
+#else
 	if (!index_count || _DynamicDX8IndexBufferInUse || !DX8Wrapper::_Get_D3D_Device8())
 		return;
 	Type = BUFFER_TYPE_DYNAMIC_DX8;
 	Allocate_DX8_Dynamic_Buffer(false);
+#endif
 }
 
 DynamicIBAccessClass::~DynamicIBAccessClass()
 {
 	REF_PTR_RELEASE(IndexBuffer);
+#ifndef RTS_DX11_GAME
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
 		_DynamicDX8IndexBufferInUse=false;
 		_DynamicDX8IndexBufferOffset+=IndexCount;
 	}
-	else if (Type == BUFFER_TYPE_DYNAMIC_SORTING) {
+	else
+#endif
+	if (Type == BUFFER_TYPE_DYNAMIC_SORTING) {
 		_DynamicSortingIndexArrayInUse=false;
 		_DynamicSortingIndexArrayOffset+=IndexCount;
 	}
@@ -426,11 +470,13 @@ DynamicIBAccessClass::~DynamicIBAccessClass()
 
 void DynamicIBAccessClass::_Deinit()
 {
+#ifndef RTS_DX11_GAME
 	WWASSERT ((_DynamicDX8IndexBuffer == nullptr) || (_DynamicDX8IndexBuffer->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicDX8IndexBuffer);
 	_DynamicDX8IndexBufferInUse=false;
 	_DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
 	_DynamicDX8IndexBufferOffset=0;
+#endif
 
 	WWASSERT ((_DynamicSortingIndexArray == nullptr) || (_DynamicSortingIndexArray->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicSortingIndexArray);
@@ -451,9 +497,16 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 	:
 	DynamicIBAccess(ib_access_)
 {
+	if (DynamicIBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Indices = new unsigned short[DynamicIBAccess->Get_Index_Count()]();
+		return;
+	}
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	DynamicIBAccess->IndexBuffer->Add_Ref();
 	switch (DynamicIBAccess->Get_Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DYNAMIC_DX8:
 		WWASSERT(DynamicIBAccess);
 //		WWASSERT(!dynamic_dx8_index_buffer->Engine_Refs());
@@ -465,6 +518,7 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 			(unsigned char**)&Indices,
 			!DynamicIBAccess->IndexBufferOffset ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE));
 		break;
+#endif
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		Indices=static_cast<SortingIndexBufferClass*>(DynamicIBAccess->IndexBuffer)->index_buffer;
 		Indices+=DynamicIBAccess->IndexBufferOffset;
@@ -477,12 +531,21 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 
 DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 {
+	if (DynamicIBAccess->Get_Type() == BUFFER_TYPE_DX11) {
+		Renderer::Upload_Dynamic_Indices(*DynamicIBAccess, Indices);
+		delete[] Indices;
+		return;
+	}
+#ifndef RTS_DX11_GAME
 	DX8_THREAD_ASSERT();
+#endif
 	switch (DynamicIBAccess->Get_Type()) {
+#ifndef RTS_DX11_GAME
 	case BUFFER_TYPE_DYNAMIC_DX8:
 		DX8_Assert();
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Unlock());
 		break;
+#endif
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;
 	default:
@@ -498,6 +561,7 @@ DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 //
 // ----------------------------------------------------------------------------
 
+#ifndef RTS_DX11_GAME
 void DynamicIBAccessClass::Allocate_DX8_Dynamic_Buffer(bool assert_on_failure)
 {
 	WWMEMLOG(MEM_RENDERER);
@@ -548,6 +612,8 @@ void DynamicIBAccessClass::Retire_DX8_Buffer()
 		REF_PTR_RELEASE(_DynamicDX8IndexBuffer);
 }
 
+#endif
+
 void DynamicIBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
@@ -597,10 +663,16 @@ void DynamicIBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 void DynamicIBAccessClass::_Reset(bool frame_changed)
 {
 	_DynamicSortingIndexArrayOffset=0;
+#ifndef RTS_DX11_GAME
 	if (frame_changed) _DynamicDX8IndexBufferOffset=0;
+#endif
 }
 
 unsigned short DynamicIBAccessClass::Get_Default_Index_Count()
 {
+#ifdef RTS_DX11_GAME
+	return DEFAULT_IB_SIZE;
+#else
 	return _DynamicDX8IndexBufferSize;
+#endif
 }

@@ -2282,9 +2282,13 @@ void DX8MeshRendererClass::Invalidate( bool shutdown)
 	texture_category_container_lists_rigid.Delete_All();
 }
 
-
-
-
-
-
-
+// Plug our material settings into D3D.
+void MaterialPassClass::Install_Materials() const
+{
+	DX8Wrapper::Set_Material(Peek_Material());
+	DX8Wrapper::Set_Shader(Peek_Shader());
+	for (int i=0;i<DX8Wrapper::Get_Current_Caps()->Get_Max_Textures_Per_Pass();++i)
+	{
+		DX8Wrapper::Set_Texture(i,Peek_Texture(i));
+	}
+}

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
+#include "WW3D2/Backend/DX11RewritableBuffer.h"
 #include "WW3D2/Backend/DX11StreamingBuffer.h"
 #include "IndexedDrawSmoke.h"
 #include "ResourceRecoverySmoke.h"
 #include "TextureUploadSmoke.h"
 #include "TextureStorageSmoke.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -85,6 +87,45 @@ bool VerifyBuffer(ID3D11Device &device, ID3D11DeviceContext &context, ID3D11Buff
 
     std::printf("%s: verified %zu bytes\n", name, expectedBytes);
     return true;
+}
+
+template <typename T, std::size_t N>
+bool VerifyRewritable(ID3D11Device &device, ID3D11DeviceContext &context, RenderBuffers::BufferDesc desc,
+                      const std::array<T, N> &data, UINT binding, const char *name)
+{
+    static_assert(N >= 4);
+    const D3D11_BUFFER_DESC expectedDesc = {sizeof(T) * N, D3D11_USAGE_DEFAULT, binding, 0, 0, 0};
+    desc.update = RenderBuffers::Update::Rewritable;
+    DX11Buffers::RewritableBuffer buffer;
+    if (!Check(buffer.Create(device, desc), "Create rewritable buffer") || buffer.Begin(N, 1) || buffer.Begin(0, 0))
+        return false;
+
+    const auto *identity = buffer.Get();
+    auto *write = buffer.Begin(1, N - 2);
+    if (!write || buffer.Begin(0, 1) || buffer.Create(device, desc) != E_UNEXPECTED || buffer.Get() != identity)
+        return false;
+    std::memcpy(write, data.data() + 1, (N - 2) * sizeof(T));
+    if (!buffer.Finish(context) || buffer.Finish(context))
+        return false;
+
+    std::array<T, N> expected = {};
+    std::copy(data.begin() + 1, data.end() - 1, expected.begin() + 1);
+    if (!VerifyBuffer(device, context, *buffer.Get(), expectedDesc, expected.data(), sizeof(expected), name))
+        return false;
+
+    ComPtr<ID3D11DeviceContext> deferred;
+    if (!Check(device.CreateDeferredContext(0, deferred.GetAddressOf()), "Create rejected deferred rewrite context"))
+        return false;
+    write = buffer.Begin(1, 1);
+    if (!write)
+        return false;
+    std::memset(write, 0xfe, sizeof(T));
+    if (buffer.Finish(*deferred.Get()))
+        return false;
+
+    const void *retained = buffer.Begin(1, 1);
+    return retained && std::memcmp(retained, data.data() + 1, sizeof(T)) == 0 && buffer.Finish(context) &&
+        VerifyBuffer(device, context, *buffer.Get(), expectedDesc, expected.data(), sizeof(expected), name);
 }
 
 template <typename T, std::size_t N>
@@ -211,6 +252,11 @@ bool RunBufferTests(ID3D11Device &device, ID3D11DeviceContext &context)
         return false;
 
     std::puts("Invalid inputs rejected and existing buffer preserved");
+    if (!VerifyRewritable(device, context, vertexDesc, vertices, D3D11_BIND_VERTEX_BUFFER, "Rewritable vertex buffer") ||
+        !VerifyRewritable(device, context, indexDesc, indices, D3D11_BIND_INDEX_BUFFER, "Rewritable UInt16 index buffer"))
+        return false;
+    std::puts("DX11 rewritable geometry passed: partial writes, retained bytes and rejected deferred updates");
+
     if (!VerifyStreaming(device, context, vertexDesc, vertices, D3D11_BIND_VERTEX_BUFFER, "Streaming vertex buffer") ||
         !VerifyStreaming(device, context, indexDesc, indices, D3D11_BIND_INDEX_BUFFER, "Streaming UInt16 index buffer"))
         return false;

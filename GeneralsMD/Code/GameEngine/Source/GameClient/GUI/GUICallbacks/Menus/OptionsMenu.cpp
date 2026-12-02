@@ -929,9 +929,9 @@ static void saveOptions()
 				prefString.format("%d %d", xres, yres );
 				(*pref)["Resolution"] = prefString;
 
-				TheShell->recreateWindowLayouts();
-
+				// TheSuperHackers @bugfix Rebuild the HUD before the shell so fullscreen HUD windows cannot cover the menus.
 				TheInGameUI->recreateControlBar();
+				TheShell->recreateWindowLayouts();
 				TheInGameUI->refreshCustomUiResources();
 			}
 		}

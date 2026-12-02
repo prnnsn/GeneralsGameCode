@@ -54,7 +54,6 @@
 #include <WW3D2/coltest.h>
 #include <WW3D2/rinfo.h>
 #include <WW3D2/camera.h>
-#include <d3dx8core.h>
 
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
@@ -82,8 +81,11 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#if !defined(RTS_DX11_GAME) || defined(EXTENDED_STATS)
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/ShorelineAlpha.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
@@ -307,7 +309,9 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 #else
 	m_shroud = NEW W3DShroud;
 #endif
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::SetCleanupHook(this);
+#endif
 }
 
 void BaseHeightMapRenderObjClass::scheduleFullUpdate()
@@ -1457,8 +1461,10 @@ RenderObjClass *	 BaseHeightMapRenderObjClass::Clone() const
 //=============================================================================
 void BaseHeightMapRenderObjClass::loadRoadsAndBridges(W3DTerrainLogic *pTerrainLogic, Bool saveGame)
 {
+#ifndef RTS_DX11_GAME
 	if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != D3D_OK)
 		return;	//device not ready to render anything
+#endif
 
 #ifdef DO_ROADS
 	if (m_roadBuffer) {
@@ -2281,6 +2287,30 @@ void BaseHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 
 }
 
+TextureClass *BaseHeightMapRenderObjClass::getProjectedShroud(Matrix4x4 &projection) const
+{
+	if (!m_shroud)
+		return nullptr;
+	auto *texture = m_shroud->getShroudTexture();
+	const float cellWidth = m_shroud->getCellWidth(), cellHeight = m_shroud->getCellHeight();
+	const float worldWidth = cellWidth * m_shroud->getTextureWidth();
+	const float worldHeight = cellHeight * m_shroud->getTextureHeight();
+	if (!texture || worldWidth <= 0 || worldHeight <= 0)
+		return nullptr;
+
+	Matrix4x4 view, inverseView;
+	Renderer::Get_Transform(RenderTransform_View, view);
+	if (!Matrix4x4::Inverse(&inverseView, nullptr, &view))
+		return nullptr;
+
+	// The shroud texture reserves its first row and column for the border.
+	Matrix4x4 worldToShroud(true);
+	worldToShroud[0].Set(1.0f / worldWidth, 0, 0, (cellWidth - m_shroud->getDrawOriginX()) / worldWidth);
+	worldToShroud[1].Set(0, 1.0f / worldHeight, 0, (cellHeight - m_shroud->getDrawOriginY()) / worldHeight);
+	projection = worldToShroud * inverseView;
+	return texture;
+}
+
 /**Render parts of terrain that are along the coast line and have vertices directly under the
 water plane.  Applying a custom render to these polygons allows for a smoother land->water
 transition*/
@@ -2810,7 +2840,7 @@ void BaseHeightMapRenderObjClass::renderTrees(CameraClass * camera)
 	if (Scene==nullptr) return;
 	if (m_treeBuffer) {
 		Renderer::Set_Transform(RenderTransform_World,Transform);
-		DX8Wrapper::Set_Material(m_vertexMaterialClass);
+		Renderer::Set_Material(m_vertexMaterialClass);
 		RTS3DScene *pMyScene = (RTS3DScene *)Scene;
 		RefRenderObjListIterator pDynamicLightsIterator(pMyScene->getDynamicLights());
 		m_treeBuffer->drawTrees(camera, &pDynamicLightsIterator);

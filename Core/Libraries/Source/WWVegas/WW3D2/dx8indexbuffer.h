@@ -110,6 +110,7 @@ class DynamicIBAccessClass
 	friend class Renderer;
 
 	unsigned Type;
+	bool SortedStaging = false;
 	unsigned short IndexCount;
 	unsigned short IndexBufferOffset;
 	IndexBufferClass* IndexBuffer;
@@ -194,6 +195,7 @@ class SortingIndexBufferClass : public IndexBufferClass
 	friend IndexBufferClass::AppendLockClass;
 	friend DynamicIBAccessClass::WriteLockClass;
 public:
+	const unsigned short *Peek_Indices() const { return index_buffer; }
 	SortingIndexBufferClass(unsigned short index_count);
 	virtual ~SortingIndexBufferClass() override;
 

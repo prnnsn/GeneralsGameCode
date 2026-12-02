@@ -36,6 +36,10 @@
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
 
+#ifdef RTS_DX11_GAME
+#include "GameClient/Display.h"
+#endif
+
 
 // EXTERN /////////////////////////////////////////////////////////////////////////////////////////
 extern Win32Mouse *TheWin32Mouse;
@@ -210,8 +214,8 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 			POINT p;
 
 			// translate the screen mouse position to be relative to the application window
-			p.x = LOWORD( lParam );
-			p.y = HIWORD( lParam );
+			p.x = static_cast<short>(LOWORD(lParam));
+			p.y = static_cast<short>(HIWORD(lParam));
 			ScreenToClient( ApplicationHWnd, &p );
 
 			// note the short cast here to keep signed information in tact
@@ -234,6 +238,19 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 
 	}
 
+#ifdef RTS_DX11_GAME
+	// Borderless presentation stretches the game frame to the monitor client
+	// area. Apply the inverse transform to clicks, moves and wheel events.
+	if (TheDisplay && !TheDisplay->getWindowed())
+	{
+		RECT client = {};
+		if (GetClientRect(ApplicationHWnd, &client) && client.right > 0 && client.bottom > 0)
+		{
+			result->pos.x = result->pos.x * static_cast<Int>(TheDisplay->getWidth()) / client.right;
+			result->pos.y = result->pos.y * static_cast<Int>(TheDisplay->getHeight()) / client.bottom;
+		}
+	}
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

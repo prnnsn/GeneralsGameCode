@@ -50,11 +50,6 @@ if(MINGW)
     include(cmake/mingw.cmake)
 endif()
 
-# Find/Add build dependencies and stubs shared by all projects
-if((WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows") AND ${CMAKE_SIZEOF_VOID_P} EQUAL 4)
-    include(cmake/dx8.cmake)
-endif()
-
 if (IS_VS6_BUILD)
     include(cmake/stlport.cmake)
 else()
@@ -62,6 +57,18 @@ else()
 endif()
 
 include(cmake/config.cmake)
+
+option(RTS_DX11_NO_DX8_SDK "Build the experimental DX11 targets without the DX8 SDK" OFF)
+if(RTS_DX11_NO_DX8_SDK)
+    if((RTS_BUILD_GENERALS AND NOT RTS_BUILD_GENERALS_DX11_EXPERIMENTAL) OR
+       (RTS_BUILD_ZEROHOUR AND NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL) OR
+       NOT RTS_SIM_SSE_VEC4)
+        message(FATAL_ERROR "The DX8 SDK-free build requires DX11 for every enabled game and RTS_SIM_SSE_VEC4")
+    endif()
+elseif((WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows") AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    include(cmake/dx8.cmake)
+endif()
+
 include(cmake/gamespy.cmake)
 if (IS_VS6_BUILD)
     add_library(gamemath INTERFACE)

@@ -238,7 +238,7 @@ target_compile_definitions(g_ww3d2 PRIVATE
 
 target_precompile_headers(g_ww3d2 PRIVATE
     [["Precompiled/BasePrecomp.h"]] # Must be first
-    [["dx8wrapper.h"]]
+    "$<$<NOT:$<BOOL:${RTS_BUILD_GENERALS_DX11_EXPERIMENTAL}>>:\"dx8wrapper.h\">"
     [["WWLib/always.h"]]
     [["Utility/STLUtils.h"]]
     [["WWLib/win.h"]]
@@ -247,9 +247,19 @@ target_precompile_headers(g_ww3d2 PRIVATE
     <windows.h>
 )
 
+set(g_ww3d2_backend corei_ww3d2_dx8)
+if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+    if(NOT TARGET corei_ww3d2_dx11 OR RTS_BUILD_GENERALS_EXTRAS)
+        message(FATAL_ERROR "Experimental DX11 Generals requires modern Windows and a configuration without extras")
+    endif()
+    set(g_ww3d2_backend corei_ww3d2_dx11)
+    target_compile_definitions(g_ww3d2 PRIVATE RTS_DX11_GAME)
+endif()
+
 target_link_libraries(g_ww3d2 PRIVATE
     core_wwdebug
     corei_ww3d2
+    ${g_ww3d2_backend}
     g_wwcommon
     gi_always
 )

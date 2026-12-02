@@ -37,13 +37,7 @@
 #include "font3d.h"
 #include "WWMath/rect.h"
 #include "texture.h"
-#include "WWMath/matrix4.h"
 #include "WWMath/matrix3d.h"
-#include "dx8indexbuffer.h"
-#include "dx8vertexbuffer.h"
-#include "sortingrenderer.h"
-#include "vertmaterial.h"
-#include "dx8fvf.h"
 #include "WWDebug/wwprofile.h"
 #include "WWDebug/wwmemlog.h"
 #include "assetmgr.h"
@@ -522,22 +516,24 @@ void	Render2DClass::Add_Outline( const RectClass & rect, float width, const Rect
 	Add_Line (Vector2 (rect.Right, rect.Bottom),	Vector2 (rect.Left + 1, rect.Bottom),	width, color);
 }
 
+bool Render2DClass::Get_Triangle_Batch(Render2DTriangles &batch) const
+{
+	if (!Indices.Count() || !Vertices.Count() || UVCoordinates.Count() < Vertices.Count() ||
+		Colors.Count() < Vertices.Count() || IsHidden) {
+		return false;
+	}
+	batch = { &Vertices[0], &UVCoordinates[0], &Colors[0], &Indices[0],
+		static_cast<unsigned>(Vertices.Count()), static_cast<unsigned>(Indices.Count()), ZValue };
+	return true;
+}
+
 void Render2DClass::Render()
 {
-	if ( !Indices.Count() || IsHidden) {
+	Render2DTriangles batch;
+	if (!Get_Triangle_Batch(batch)) {
 		return;
 	}
 
-	// save the view and projection matrices since we're nuking them
-	Matrix4x4 view,proj;
-	Matrix4x4 identity(true);
-
-	Renderer::Get_Transform(RenderTransform_View,view);
-	Renderer::Get_Transform(RenderTransform_Projection,proj);
-
-	//
-	//	Configure the viewport for entire screen
-	//
 	RenderViewport vp;
 	vp.x			= (unsigned int)ScreenResolution.Left;
 	vp.y			= (unsigned int)ScreenResolution.Top;
@@ -545,63 +541,7 @@ void Render2DClass::Render()
 	vp.height	= (unsigned int)ScreenResolution.Height ();
 	vp.min_z		= 0;
 	vp.max_z		= 1;
-	Renderer::Set_Viewport(vp);
-
-
-	Renderer::Set_Texture(0,Texture);
-
-	VertexMaterialClass *vm=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	Renderer::Set_Material(vm);
-	REF_PTR_RELEASE(vm);
-
-	Renderer::Set_World_Identity();
-	Renderer::Set_View_Identity();
-	Renderer::Set_Transform(RenderTransform_Projection,identity);
-
-	DynamicVBAccessClass vb(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,Vertices.Count());
-	{
-		DynamicVBAccessClass::WriteLockClass Lock(&vb);
-		const FVFInfoClass &fi=vb.FVF_Info();
-		unsigned char *vb=(unsigned char*)Lock.Get_Formatted_Vertex_Array();
-		int i;
-
-		for (i=0; i<Vertices.Count(); i++)
-		{
-			Vector3 temp(Vertices[i].X,Vertices[i].Y,ZValue);
-			*(Vector3*)(vb+fi.Get_Location_Offset())=temp;
-			*(unsigned int*)(vb+fi.Get_Diffuse_Offset())=Colors[i];
-			*(Vector2*)(vb+fi.Get_Tex_Offset(0))=UVCoordinates[i];
-			vb+=fi.Get_FVF_Size();
-		}
-	}
-
-	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_DX8,Indices.Count());
-	{
-		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
-		for (int i=0; i<Indices.Count(); i++)
-			mem[i]=Indices[i];
-	}
-
-	Renderer::Set_Vertex_Buffer(vb);
-	Renderer::Set_Index_Buffer(ib,0);
-
-	if (IsGrayScale)
-	{
-		Renderer::Apply_2D_Grayscale_State();
-	}
-	else
-		Renderer::Set_Shader(Shader);
-
-	Renderer::Draw_Triangles(0,Indices.Count()/3,0,Vertices.Count());
-//	SphereClass sphere(Vector3(0.0f,0.0f,0.0f),0.0f);
-//	SortingRendererClass::Insert_Triangles(sphere,0,Indices.Count()/3,0,Vertices.Count());
-
-	Renderer::Set_Transform(RenderTransform_View,view);
-	Renderer::Set_Transform(RenderTransform_Projection,proj);
-	if (IsGrayScale)
-		ShaderClass::Invalidate();	//force both stages to be reset.
-
+	Renderer::Draw_2D_Triangles(batch, vp, Shader, Texture, IsGrayScale);
 }
 
 

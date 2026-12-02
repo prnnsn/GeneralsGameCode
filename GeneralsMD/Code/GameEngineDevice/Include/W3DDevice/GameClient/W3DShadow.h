@@ -24,6 +24,8 @@
 
 #pragma once
 
+// Draw an untextured quad with the current native stencil state.
+
 #include "WWMath/matrix4.h"
 #include "GameClient/Shadow.h"
 

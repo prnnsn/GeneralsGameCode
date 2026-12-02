@@ -13,7 +13,6 @@ set(WW3D2_SRC
     #assetmgr.h
     assetstatus.cpp
     assetstatus.h
-    Backend/DX8Backend.cpp
     Backend/DX8ManagedBufferWrite.h
     Backend/DX8StreamingBufferWrite.h
     Backend/DX8TextureMipWrite.h
@@ -40,6 +39,7 @@ set(WW3D2_SRC
     #ddsfile.cpp
     #ddsfile.h
     ddsfilepacked.cpp
+    SpatialDDS.cpp
     #decalmsh.cpp
     #decalmsh.h
     decalsys.cpp
@@ -47,31 +47,26 @@ set(WW3D2_SRC
     distlod.cpp
     distlod.h
     dllist.h
-    dx8caps.cpp
     dx8caps.h
+    dx8cleanuphook.h
     dx8convert.h
     dx8fvf.cpp
     dx8fvf.h
     dx8indexbuffer.cpp
     dx8indexbuffer.h
     dx8list.h
-    dx8polygonrenderer.cpp
     dx8polygonrenderer.h
-    dx8renderer.cpp
     dx8renderer.h
     dx8rendererdebugger.cpp
     dx8rendererdebugger.h
-    dx8texman.cpp
     dx8texman.h
     dx8vertexbuffer.cpp
     dx8vertexbuffer.h
-    dx8wrapper.cpp
     dx8wrapper.h
     dynamesh.cpp
     dynamesh.h
     font3d.cpp
     font3d.h
-    formconv.cpp
     formconv.h
     FramGrab.cpp
     framgrab.h
@@ -130,7 +125,6 @@ set(WW3D2_SRC
     meshmdlio.cpp
     metalmap.cpp
     metalmap.h
-    missingtexture.cpp
     missingtexture.h
     motchan.cpp
     motchan.h
@@ -163,9 +157,14 @@ set(WW3D2_SRC
     render2dsentence.cpp
     render2dsentence.h
     RenderBuffer.h
+    RenderColor.h
+    RenderStartup.h
+    RenderShaderOutput.h
     Renderer.h
     RenderTexture.cpp
     RenderTexture.h
+    RenderReadback.cpp
+    RenderReadback.h
     RenderTargetDesc.h
     RenderTextureSubresources.h
     SurfaceFormat.h
@@ -216,7 +215,6 @@ set(WW3D2_SRC
     textdraw.h
     texture.cpp
     texture.h
-    textureatlas.cpp
     textureatlas.h
     texturefilter.cpp
     texturefilter.h
@@ -224,6 +222,7 @@ set(WW3D2_SRC
     textureloader.h
     texturethumbnail.cpp
     texturethumbnail.h
+    VertexFormats.h
     vertmaterial.cpp
     vertmaterial.h
     visrasterizer.cpp
@@ -256,3 +255,71 @@ target_link_libraries(corei_ww3d2 INTERFACE
     core_wwlib
     core_wwmath
 )
+
+if(TARGET d3d8lib)
+    add_library(corei_ww3d2_dx8 INTERFACE)
+    target_sources(corei_ww3d2_dx8 INTERFACE
+        Backend/DX8Backend.cpp
+        dx8caps.cpp
+        dx8convert.cpp
+        dx8polygonrenderer.cpp
+        dx8renderer.cpp
+        dx8texman.cpp
+        dx8wrapper.cpp
+        formconv.cpp
+        missingtexture.cpp
+        textureatlas.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
+endif()
+
+if(WIN32 AND NOT IS_VS6_BUILD)
+    add_library(core_ww3d2_dx11_native STATIC EXCLUDE_FROM_ALL)
+    target_sources(core_ww3d2_dx11_native PRIVATE
+        Backend/DX11Backend.cpp
+        Backend/DX11FixedFunctionProgram.cpp
+        Backend/DX11FixedFunctionStates.cpp
+        Backend/DX11FrameReadback.cpp
+        Backend/DX11ImmutableBuffer.cpp
+        Backend/DX11IndexedDraw.cpp
+        Backend/DX11InputLayout.cpp
+        Backend/DX11RenderTargets.cpp
+        Backend/DX11RewritableBuffer.cpp
+        Backend/DX11StreamingBuffer.cpp
+        Backend/DX11SurfaceReadback.cpp
+        Backend/DX11SwapChain.cpp
+        Backend/DX11Texture2D.cpp
+        Backend/DX11TextureSubresources.cpp
+        Backend/DX11WorldDraw.cpp
+    )
+    target_include_directories(core_ww3d2_dx11_native PRIVATE ..)
+    target_compile_definitions(core_ww3d2_dx11_native PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(core_ww3d2_dx11_native PRIVATE core_config d3d11 d3dcompiler dxgi)
+
+    add_library(corei_ww3d2_dx11_runtime INTERFACE)
+    target_sources(corei_ww3d2_dx11_runtime INTERFACE
+        Backend/DX11Render2D.cpp
+        Backend/DX11TextureLoadDevice.cpp
+        Backend/DX11W3DTexture.cpp
+        Backend/DX11W3DSurface.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx11_runtime INTERFACE core_ww3d2_dx11_native)
+
+    # Select this together with the common W3D library when the DX11-only link closes.
+    add_library(corei_ww3d2_dx11 INTERFACE)
+    target_sources(corei_ww3d2_dx11 INTERFACE
+        Backend/DX11Renderer2D.cpp
+        Backend/DX11RendererBuffers.cpp
+        Backend/DX11RendererLifecycle.cpp
+        Backend/DX11RendererMesh.cpp
+        Backend/DX11RendererProfile.cpp
+        Backend/DX11RendererReadback.cpp
+        Backend/DX11RendererSamplers.cpp
+        Backend/DX11RendererStates.cpp
+        Backend/DX11RendererSurfaces.cpp
+        Backend/DX11RendererTargets.cpp
+        Backend/DX11RendererTextures.cpp
+        Backend/DX11RendererWorld.cpp
+    )
+    target_link_libraries(corei_ww3d2_dx11 INTERFACE corei_ww3d2_dx11_runtime)
+endif()

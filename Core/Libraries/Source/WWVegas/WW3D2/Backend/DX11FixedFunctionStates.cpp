@@ -61,8 +61,8 @@ BlendFactors Factors(Renderer::BlendFactor value)
     return Convert(value, table);
 }
 
-template <typename Key, typename State, typename Create>
-HRESULT FindOrCreate(std::map<Key, Microsoft::WRL::ComPtr<State>> &cache, const Key &key,
+template <typename Key, typename State, typename Less, typename Create>
+HRESULT FindOrCreate(std::map<Key, Microsoft::WRL::ComPtr<State>, Less> &cache, const Key &key,
                      Microsoft::WRL::ComPtr<State> &result, Create create)
 {
     auto found = cache.find(key);
@@ -102,15 +102,22 @@ HRESULT Cache::Get(const DepthStencil &state, Microsoft::WRL::ComPtr<ID3D11Depth
 
 HRESULT Cache::Get(Renderer::Cull cull, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result)
 {
-    return FindOrCreate(rasterizer_, cull, result, [&](ID3D11RasterizerState **out)
+    return Get({cull, Renderer::FillMode::Solid}, result);
+}
+
+HRESULT Cache::Get(const Rasterizer &state, Microsoft::WRL::ComPtr<ID3D11RasterizerState> &result)
+{
+    return FindOrCreate(rasterizer_, state, result, [&](ID3D11RasterizerState **out)
     {
         constexpr D3D11_CULL_MODE table[] = {D3D11_CULL_NONE, D3D11_CULL_BACK, D3D11_CULL_BACK};
         D3D11_RASTERIZER_DESC desc = {};
-        desc.FillMode = D3D11_FILL_SOLID;
-        desc.CullMode = Convert(cull, table);
-        if (!desc.CullMode)
+        constexpr D3D11_FILL_MODE fillModes[] = {D3D11_FILL_SOLID, D3D11_FILL_WIREFRAME, {}};
+        desc.FillMode = Convert(state.fill, fillModes);
+        desc.CullMode = Convert(state.cull, table);
+        if (!desc.CullMode || !desc.FillMode)
             return E_INVALIDARG;
-        desc.FrontCounterClockwise = cull == Renderer::Cull::Clockwise;
+        desc.FrontCounterClockwise = state.cull == Renderer::Cull::Clockwise;
+        desc.DepthBias = state.depthBias;
         desc.DepthClipEnable = TRUE;
         return device_->CreateRasterizerState(&desc, out);
     });
@@ -122,14 +129,31 @@ HRESULT Cache::Get(const Blend &state, Microsoft::WRL::ComPtr<ID3D11BlendState> 
     {
         const auto source = Factors(state.source);
         const auto dest = Factors(state.destination);
-        if (!source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat ||
+        constexpr D3D11_BLEND_OP operations[] = {D3D11_BLEND_OP_ADD, D3D11_BLEND_OP_REV_SUBTRACT};
+        const auto operation = Convert(state.operation, operations);
+        if (!operation || !source.color || !dest.color || state.destination == Renderer::BlendFactor::SrcAlphaSat ||
             (state.colorWriteMask & ~D3D11_COLOR_WRITE_ENABLE_ALL))
             return E_INVALIDARG;
         D3D11_BLEND_DESC desc = {};
-        desc.RenderTarget[0] = {state.enabled, source.color, dest.color, D3D11_BLEND_OP_ADD, source.alpha,
-                                dest.alpha, D3D11_BLEND_OP_ADD, state.colorWriteMask};
+        desc.RenderTarget[0] = {state.enabled, source.color, dest.color, operation, source.alpha,
+                                dest.alpha, operation, state.colorWriteMask};
         return device_->CreateBlendState(&desc, out);
     });
+}
+
+Sampler ResolveLegacySampler(Sampler state)
+{
+    using Filter = Renderer::TextureFilter;
+    // D3D11 cannot express anisotropy for only min or mag, or with point mip selection.
+    if (state.min != Filter::Anisotropic || state.mag != Filter::Anisotropic || state.mip == Filter::Point)
+    {
+        if (state.min == Filter::Anisotropic) state.min = Filter::Linear;
+        if (state.mag == Filter::Anisotropic) state.mag = Filter::Linear;
+        state.maxAnisotropy = 1;
+    }
+    if (state.min == Filter::None) state.min = Filter::Point;
+    if (state.mag == Filter::None) state.mag = Filter::Point;
+    return state;
 }
 
 HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerState> &result)
@@ -140,14 +164,14 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
         D3D11_SAMPLER_DESC desc = {};
         desc.AddressU = Address(state.u);
         desc.AddressV = Address(state.v);
-        desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.AddressW = Address(state.w);
         desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-        if (!desc.AddressU || !desc.AddressV || state.maxAnisotropy < 1 ||
+        if (!desc.AddressU || !desc.AddressV || !desc.AddressW || state.maxAnisotropy < 1 ||
             state.maxAnisotropy > D3D11_MAX_MAXANISOTROPY ||
             (state.mip != Filter::None && state.mip != Filter::Point && state.mip != Filter::Linear))
             return E_INVALIDARG;
 
-        if (state.min == Filter::Anisotropic && state.mag == Filter::Anisotropic && state.mip == Filter::Linear)
+        if (state.min == Filter::Anisotropic && state.mag == Filter::Anisotropic && state.mip != Filter::Point)
         {
             desc.Filter = D3D11_FILTER_ANISOTROPIC;
             desc.MaxAnisotropy = state.maxAnisotropy;
@@ -172,5 +196,78 @@ HRESULT Cache::Get(const Sampler &state, Microsoft::WRL::ComPtr<ID3D11SamplerSta
         desc.BorderColor[3] = (state.borderArgb >> 24) / 255.0f;
         return device_->CreateSamplerState(&desc, out);
     });
+}
+
+HRESULT Cache::SetTexture(unsigned stage, ID3D11ShaderResourceView *view)
+{
+    if (stage >= ShaderTextureSlots)
+        return E_INVALIDARG;
+    // The slot owns the validated view and its resource. Repeated requests
+    // need no GetDevice/GetResource; Apply still binds and checks hazards.
+    if (textures_[stage].Get() == view)
+        return S_OK;
+    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+    if (view)
+    {
+        Microsoft::WRL::ComPtr<ID3D11Device> owner;
+        view->GetDevice(owner.GetAddressOf());
+        if (owner.Get() != device_.Get())
+            return E_INVALIDARG;
+        view->GetResource(resource.GetAddressOf());
+    }
+    textures_[stage] = view;
+    sampledResources_[stage] = std::move(resource);
+    return S_OK;
+}
+
+HRESULT Cache::Apply(ID3D11DeviceContext &context, const ID3D11Resource *output)
+{
+    Microsoft::WRL::ComPtr<ID3D11Device> owner;
+    context.GetDevice(owner.GetAddressOf());
+    if (owner.Get() != device_.Get() || context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        return E_INVALIDARG;
+
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> blend;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
+    HRESULT result = Get(requestedPipeline_.depthStencil, depth);
+    if (SUCCEEDED(result))
+        result = Get(requestedPipeline_.blend, blend);
+    if (SUCCEEDED(result))
+        result = Get(requestedPipeline_.rasterizer, rasterizer);
+    if (SUCCEEDED(result))
+        result = ApplySamplers(context);
+    if (FAILED(result))
+        return result;
+
+    context.OMSetDepthStencilState(depth.Get(), requestedPipeline_.stencilReference);
+    context.OMSetBlendState(blend.Get(), nullptr, D3D11_DEFAULT_SAMPLE_MASK);
+    context.RSSetState(rasterizer.Get());
+    ID3D11ShaderResourceView *views[ShaderTextureSlots];
+    for (unsigned stage = 0; stage < ShaderTextureSlots; ++stage)
+        views[stage] = sampledResources_[stage].Get() == output ? nullptr : textures_[stage].Get();
+    context.PSSetShaderResources(0, ShaderTextureSlots, views);
+    return S_OK;
+}
+
+HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
+{
+    ID3D11SamplerState *states[ShaderTextureSlots];
+    for (unsigned stage = 0; stage < ShaderTextureSlots; ++stage)
+    {
+        const auto &requested = requestedSamplers_[stage];
+        auto &resolved = resolvedSamplers_[stage];
+        if (!resolved.native || SamplerKey(resolved.requested) != SamplerKey(requested))
+        {
+            const HRESULT result = Get(ResolveLegacySampler(requested), resolved.native);
+            if (FAILED(result))
+                return result;
+            resolved.requested = requested;
+        }
+        states[stage] = resolved.native.Get();
+    }
+    // Other passes may change the context bindings even when the requests match.
+    context.PSSetSamplers(0, ShaderTextureSlots, states);
+    return S_OK;
 }
 }

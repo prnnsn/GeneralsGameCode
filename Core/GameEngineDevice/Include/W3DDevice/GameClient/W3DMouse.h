@@ -76,15 +76,16 @@ public:
 
 private:
 	MouseCursor m_currentD3DCursor;	///< keep track of last cursor image sent to D3D.
-	SurfaceClass *m_currentD3DSurface[MAX_2D_CURSOR_ANIM_FRAMES];
+	SurfaceClass *m_currentD3DSurface[MAX_2D_CURSOR_ANIM_FRAMES] = {};
 	ICoord2D m_currentHotSpot;
 	Int	m_currentFrames;	///< total number of frames in current 2D cursor animation.
 	Real m_currentAnimFrame;///< current frame of 2D cursor animation.
 	Int m_currentD3DFrame;	///< current frame actually sent to the hardware.
-	Int m_lastAnimTime;		///< ms at last animation update.
+	UnsignedInt m_lastAnimTime = 0;		///< ms at last animation update.
 	Real m_currentFMS;		///< frames per ms.
 	Bool m_drawing;			///< flag to indicate mouse cursor is currently in the act of drawing.
 ///@todo: remove the textures if we only need surfaces
+	void drawTexturedCursor();
 	void initD3DAssets();		///< load textures for mouse cursors, etc.
 	void freeD3DAssets();		///< unload textures used by mouse cursors.
 	Bool loadD3DCursorTextures(MouseCursor cursor);	///<load the textures/animation for given cursor.

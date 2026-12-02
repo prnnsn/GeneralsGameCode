@@ -70,6 +70,13 @@ HRESULT CreateLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &la
 }
 }
 
+HRESULT CreatePositionLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                             const void *shader, std::size_t shaderBytes,
+                             Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 0, false, false, shader, shaderBytes, output, false);
+}
+
 HRESULT CreatePositionDiffuseLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
                                     const void *shader, std::size_t shaderBytes,
                                     Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
@@ -96,6 +103,13 @@ HRESULT CreateLitPositionDiffuseUV2Layout(ID3D11Device &device, const RenderBuff
                                           Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
 {
     return CreateLayout(device, layout, 2, true, false, shader, shaderBytes, output);
+}
+
+HRESULT CreateTreePositionDiffuseUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,
+                                          const void *shader, std::size_t shaderBytes,
+                                          Microsoft::WRL::ComPtr<ID3D11InputLayout> &output)
+{
+    return CreateLayout(device, layout, 1, true, false, shader, shaderBytes, output);
 }
 
 HRESULT CreateLitPositionUVLayout(ID3D11Device &device, const RenderBuffers::VertexLayout &layout,

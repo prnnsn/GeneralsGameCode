@@ -40,7 +40,7 @@
 #include "static_sort_list.h"
 
 #include "rendobj.h"
-#include "dx8renderer.h"
+#include "Renderer.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Initialization Functions ////////////////////////////////////////////////////////////////////////
@@ -89,7 +89,7 @@ void DefaultStaticSortListClass::Render_And_Clear(RenderInfoClass & rinfo)
 				render = true;
 			}
 		}
-		if (render) TheDX8MeshRenderer.Flush();
+		if (render) Renderer::Flush_Meshes();
 	}
 }
 

@@ -62,11 +62,17 @@
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "WW3D2/camera.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+
+#include <algorithm>
+#include <cstddef>
 
 static const Real TEE_WIDTH_ADJUSTMENT = 1.03f;
 
@@ -135,8 +141,10 @@ RoadType::RoadType():
 m_roadTexture(nullptr),
 m_vertexRoad(nullptr),
 m_indexRoad(nullptr),
-m_stackingOrder(0),
-m_uniqueID(-1)
+m_numRoadVertices(0),
+m_numRoadIndices(0),
+m_uniqueID(-1),
+m_stackingOrder(0)
 {
 }
 
@@ -159,7 +167,10 @@ RoadType::~RoadType()
 //=============================================================================
 void RoadType::applyTexture()
 {
- 	W3DShaderManager::setTexture(0,m_roadTexture);
+	if (Renderer::Supports_Legacy_Shader_Programs())
+		W3DShaderManager::setTexture(0, m_roadTexture);
+	else
+		Renderer::Set_Texture(0, m_roadTexture);
 	Renderer::Set_Index_Buffer(m_indexRoad,0);
 	Renderer::Set_Vertex_Buffer(m_vertexRoad);
 }
@@ -184,8 +195,13 @@ void RoadType::loadTexture(AsciiString path, Int ID)
 	m_roadTexture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 	m_roadTexture->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 
-	m_vertexRoad=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,TheGlobalData->m_maxRoadVertex+4, (s_dynamic?DX8VertexBufferClass::USAGE_DYNAMIC:DX8VertexBufferClass::USAGE_DEFAULT)));
-	m_indexRoad=NEW_REF(DX8IndexBufferClass,(TheGlobalData->m_maxRoadIndex+4, (s_dynamic?DX8IndexBufferClass::USAGE_DYNAMIC:DX8IndexBufferClass::USAGE_DEFAULT)));
+#ifndef RTS_DX11_GAME
+	if (Renderer::Supports_Legacy_Shader_Programs())
+	{
+		m_vertexRoad=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,TheGlobalData->m_maxRoadVertex+4, (s_dynamic?DX8VertexBufferClass::USAGE_DYNAMIC:DX8VertexBufferClass::USAGE_DEFAULT)));
+		m_indexRoad=NEW_REF(DX8IndexBufferClass,(TheGlobalData->m_maxRoadIndex+4, (s_dynamic?DX8IndexBufferClass::USAGE_DYNAMIC:DX8IndexBufferClass::USAGE_DEFAULT)));
+	}
+#endif
 	m_numRoadVertices=0;
 	m_numRoadIndices=0;
 
@@ -193,6 +209,32 @@ void RoadType::loadTexture(AsciiString path, Int ID)
 	m_texturePath = path;
 #endif
 	m_uniqueID = ID;
+}
+
+bool RoadType::allocateBuffers()
+{
+	using namespace RenderBuffers;
+	const Int vertexLimit = TheGlobalData->m_maxRoadVertex;
+	const Int indexLimit = TheGlobalData->m_maxRoadIndex;
+	if (vertexLimit <= 0 || indexLimit <= 0 || vertexLimit > MaxElements - 4 || indexLimit > MaxElements - 4)
+		return false;
+
+	const VertexLayout layout = { sizeof(VertexFormatXYZDUV1), 3, {
+		{ Semantic::Position, 0, ElementType::Float3, offsetof(VertexFormatXYZDUV1, x) },
+		{ Semantic::Diffuse, 0, ElementType::PackedArgb8, offsetof(VertexFormatXYZDUV1, diffuse) },
+		{ Semantic::TexCoord, 0, ElementType::Float2, offsetof(VertexFormatXYZDUV1, u1) }
+	} };
+	const BufferDesc vertices = { Role::Vertex, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+		static_cast<unsigned>(vertexLimit + 4), sizeof(VertexFormatXYZDUV1), IndexFormat::Absent, layout };
+	const BufferDesc indices = { Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+		static_cast<unsigned>(indexLimit + 4), sizeof(UnsignedShort), IndexFormat::UInt16, {} };
+	m_vertexRoad = Renderer::Create_Rewritable_Vertex_Buffer(vertices);
+	m_indexRoad = Renderer::Create_Rewritable_Index_Buffer(indices);
+	if (m_vertexRoad && m_indexRoad)
+		return true;
+	REF_PTR_RELEASE(m_vertexRoad);
+	REF_PTR_RELEASE(m_indexRoad);
+	return false;
 }
 
 #ifdef LOAD_TEST_ASSETS
@@ -1230,33 +1272,59 @@ void W3DRoadBuffer::loadRoadsInVertexAndIndexBuffers()
 	}
 	m_curNumRoadVertices = 0;
 	m_curNumRoadIndices = 0;
-	VertexFormatXYZDUV1 *vb;
-	UnsignedShort *ib;
-	// Lock the buffers.
-	if (m_roadTypes[m_curRoadType].getIB() == nullptr) {
-		this->m_roadTypes[m_curRoadType].setNumVertices(0);
-		this->m_roadTypes[m_curRoadType].setNumIndices(0);
-		return;
-	}
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_roadTypes[m_curRoadType].getIB(), s_dynamic?D3DLOCK_DISCARD:0);
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_roadTypes[m_curRoadType].getVB(), s_dynamic?D3DLOCK_DISCARD:0);
-	vb=(VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
-	ib = lockIdxBuffer.Get_Index_Array();
-	// Add to the index buffer & vertex buffer.
-
-	Int curRoad;
-
-	// Do road segments.
-	TCorner corner;
-	for (corner = SEGMENT; corner < NUM_JOINS; corner = (TCorner)(corner+1)) {
-		for (curRoad=0; curRoad<m_numRoads; curRoad++) {
-			if (m_roads[curRoad].m_type == corner) {
-				loadRoadSegment(ib, vb, &m_roads[curRoad]);
-			}
+	auto &roadType = m_roadTypes[m_curRoadType];
+	roadType.setNumVertices(0);
+	roadType.setNumIndices(0);
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (!roadType.getIB() || !roadType.getVB())
+	{
+		// Allocate DX11 geometry only for a road type that appears in view.
+		if (legacy || !std::any_of(m_roads, m_roads + m_numRoads, [this](const RoadSegment &road) {
+			return road.m_visible && road.m_uniqueID == m_curUniqueID;
+		}))
+			return;
+		if (!roadType.allocateBuffers())
+		{
+			m_rebuildBuffers = true;
+			return;
 		}
 	}
-	this->m_roadTypes[m_curRoadType].setNumVertices(m_curNumRoadVertices);
-	this->m_roadTypes[m_curRoadType].setNumIndices(m_curNumRoadIndices);
+
+	const auto fill = [this](UnsignedShort *indices, VertexFormatXYZDUV1 *vertices) {
+		for (TCorner corner = SEGMENT; corner < NUM_JOINS; corner = TCorner(corner + 1))
+			for (Int road = 0; road < m_numRoads; ++road)
+				if (m_roads[road].m_type == corner)
+					loadRoadSegment(indices, vertices, &m_roads[road]);
+	};
+#ifndef RTS_DX11_GAME
+	if (legacy)
+	{
+		const int flags = s_dynamic ? D3DLOCK_DISCARD : 0;
+		IndexBufferClass::WriteLockClass indices(roadType.getIB(), flags);
+		VertexBufferClass::WriteLockClass vertices(roadType.getVB(), flags);
+		fill(indices.Get_Index_Array(), reinterpret_cast<VertexFormatXYZDUV1 *>(vertices.Get_Vertex_Array()));
+	}
+	else
+#endif
+	{
+		Renderer::BufferWrite indices(roadType.getIB(), 0, roadType.getIB()->Get_Index_Count());
+		Renderer::BufferWrite vertices(roadType.getVB(), 0, roadType.getVB()->Get_Vertex_Count());
+		if (!indices.Data() || !vertices.Data())
+		{
+			m_rebuildBuffers = true;
+			return;
+		}
+		fill(static_cast<UnsignedShort *>(indices.Data()), static_cast<VertexFormatXYZDUV1 *>(vertices.Data()));
+		const bool indicesReady = indices.Finish();
+		const bool verticesReady = vertices.Finish();
+		if (!indicesReady || !verticesReady)
+		{
+			m_rebuildBuffers = true;
+			return;
+		}
+	}
+	roadType.setNumVertices(m_curNumRoadVertices);
+	roadType.setNumIndices(m_curNumRoadIndices);
 }
 
 //=============================================================================
@@ -3207,6 +3275,7 @@ void W3DRoadBuffer::loadRoads()
 	insertCrossTypeJoins();
 	preloadRoadsInVertexAndIndexBuffers();
 	m_updateBuffers = true;
+	m_rebuildBuffers = true;
 	//ticks = ::GetTickCount() - ticks;
 	//char buf[256];
 	//sprintf(buf, "%d road segs, %d milisec.\n", m_numRoads, ticks);
@@ -3253,6 +3322,7 @@ void W3DRoadBuffer::updateLighting()
 		m_roads[curRoad].updateSegLighting();
 	}
 	m_updateBuffers = true;
+	m_rebuildBuffers = true;
 }
 
 //=============================================================================
@@ -3273,6 +3343,9 @@ void W3DRoadBuffer::updateCenter()
 void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, TextureClass *noiseTexture, Bool wireframe,
 															Int minX, Int maxX, Int minY, Int maxY, RefRenderObjListIterator *pDynamicLightsIterator)
 {
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+	if (!legacy && (!m_initialized || !m_roadTypes || m_numRoads == 0))
+		return;
 	IRegion2D bounds;
 	bounds.lo.x = minX*MAP_XY_FACTOR;
 	bounds.hi.x = maxX*MAP_XY_FACTOR;
@@ -3308,21 +3381,27 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 	if (noiseTexture)
 		st=W3DShaderManager::ST_ROAD_BASE_NOISE2;
 
-	Int devicePasses = 1;	//assume regular rendering
- 	//Find number of passes required to render current shader
-	devicePasses=W3DShaderManager::getShaderPasses(st);
-
-	W3DShaderManager::setTexture(1,cloudTexture);	//cloud
-	W3DShaderManager::setTexture(2,noiseTexture);	//noise/lightmap
-
-
-	Bool loadBuffers = false;
-	if (m_updateBuffers) {
-		if (visibilityChanged(bounds)) {
-			loadBuffers = true;
-		}
+	Int devicePasses = 1;
+	if (legacy)
+	{
+		devicePasses = W3DShaderManager::getShaderPasses(st);
+		W3DShaderManager::setTexture(1, cloudTexture);
+		W3DShaderManager::setTexture(2, noiseTexture);
 	}
+	else
+	{
+		// TheSuperHackers @feature Use the road alpha blend before the terrain shroud pass.
+		ShaderClass shader = wireframe ? ShaderClass::_PresetOpaqueSolidShader : ShaderClass::_PresetAlphaShader;
+		shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+		Renderer::Set_Shader(shader);
+		Renderer::Set_Texture(1, nullptr);
+		Renderer::Set_Passthrough_Coordinates(0, 0);
+	}
+
+	const bool visibilityUpdated = m_updateBuffers && visibilityChanged(bounds);
+	const bool loadBuffers = visibilityUpdated || (!legacy && m_rebuildBuffers);
 	m_updateBuffers = false;
+	m_rebuildBuffers = false;
 
 	for (stacking=0; stacking <= maxStacking; stacking++) {
 		for (i=0; i<m_maxRoadTypes; i++) {
@@ -3344,8 +3423,8 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 	#endif
 			for (Int pass=0; pass < devicePasses; pass++)
 			{
-				if (!wireframe)
-		 			W3DShaderManager::setShader(st, pass);
+				if (legacy && !wireframe)
+					W3DShaderManager::setShader(st, pass);
 				//Draw all this road type.
 				Renderer::Draw_Triangles(	0, m_roadTypes[i].getNumIndices()/3, 0,	m_roadTypes[i].getNumVertices());
 #ifdef LOG_STATS
@@ -3353,8 +3432,8 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 #endif
 			}
 
-			if (!wireframe)	//shader was applied at least once?
- 				W3DShaderManager::resetShader(st);
+			if (legacy && !wireframe)
+				W3DShaderManager::resetShader(st);
 		}
 	}
 #ifdef LOG_STATS

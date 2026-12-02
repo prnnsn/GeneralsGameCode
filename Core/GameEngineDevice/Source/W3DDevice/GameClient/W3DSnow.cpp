@@ -21,7 +21,10 @@
 #include "W3DDevice/GameClient/W3DSnow.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "GameClient/View.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
@@ -61,8 +64,11 @@ void W3DSnowManager::ReleaseResources()
 {
 	REF_PTR_RELEASE(m_snowTexture);
 
+#ifndef RTS_DX11_GAME
 	if (m_VertexBufferD3D)
 		m_VertexBufferD3D->Release();
+#endif
+
 
 	m_VertexBufferD3D=nullptr;
 
@@ -77,7 +83,10 @@ Bool W3DSnowManager::ReAcquireResources()
 	if (!TheWeatherSetting->m_snowEnabled)
 		return TRUE;	//no need for resources if snow is disabled.
 
-	if (TheWeatherSetting->m_usePointSprites && DX8Wrapper::Get_Current_Caps()->Support_PointSprites())
+
+#ifndef RTS_DX11_GAME
+	if (Renderer::Supports_Legacy_Shader_Programs() &&
+		TheWeatherSetting->m_usePointSprites && DX8Wrapper::Get_Current_Caps()->Support_PointSprites())
 	{
 		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
@@ -99,13 +108,25 @@ Bool W3DSnowManager::ReAcquireResources()
 		}
 	}
 	else
+#endif
 	{
-		m_indexBuffer=NEW_REF(DX8IndexBufferClass,(SNOW_BATCH_SIZE *6));	//allocate 2 triangles per flake, each with 3 indices.
+		using namespace RenderBuffers;
+		constexpr unsigned indexCount = SNOW_BATCH_SIZE * 6;
+		const BufferDesc indices = { Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+			indexCount, sizeof(UnsignedShort), IndexFormat::UInt16, {} };
+		m_indexBuffer = Renderer::Create_Rewritable_Index_Buffer(indices);
+		if (!m_indexBuffer)
+			return FALSE;
 
-		// Fill up the IB with static vertex indices that will be used for all smudges.
+		// Use the same two triangles for each flake in every batch.
 		{
-			DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-			UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+			Renderer::BufferWrite write(m_indexBuffer, 0, indexCount);
+			auto *ib = static_cast<UnsignedShort *>(write.Data());
+			if (!ib)
+			{
+				REF_PTR_RELEASE(m_indexBuffer);
+				return FALSE;
+			}
 			//quad of 4 triangles:
 			//	0-----3
 			//  |\   /|
@@ -126,6 +147,11 @@ Bool W3DSnowManager::ReAcquireResources()
 
 				vbCount += 4;
 				ib+=6;
+			}
+			if (!write.Finish())
+			{
+				REF_PTR_RELEASE(m_indexBuffer);
+				return FALSE;
 			}
 		}
 	}
@@ -172,6 +198,7 @@ void W3DSnowManager::update()
 /*Recursively subdivide the large snow box enclosing the camera until we reach some predefined leaf size.  This
 method is used so that very few off-screen particles end up getting rendered.  Culling them individually would
 be too expensive since we're dealing with 1000's for this effect.*/
+#ifndef RTS_DX11_GAME
 void W3DSnowManager::renderSubBox(RenderInfoClass &rinfo, Int originX, Int originY, Int cubeDimX, Int cubeDimY )
 {
 	//check if this box is too large and needs subdivision
@@ -323,12 +350,24 @@ flush_particles:
 	}
 }
 
+#endif
+
 void W3DSnowManager::render(RenderInfoClass &rinfo)
 {
-	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible)
+	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible || !TheTerrainRenderObject)
 		return;
 
-	Int usePointSprites = DX8Wrapper::Get_Current_Caps()->Support_PointSprites() && TheWeatherSetting->m_usePointSprites;
+	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
+#ifdef RTS_DX11_GAME
+	constexpr bool usePointSprites = false;
+#else
+	const bool usePointSprites = legacy && TheWeatherSetting->m_usePointSprites &&
+		DX8Wrapper::Get_Current_Caps()->Support_PointSprites();
+#endif
+	if ((usePointSprites ? !m_VertexBufferD3D : !m_indexBuffer) && !ReAcquireResources())
+		return;
+	if (!m_snowTexture)
+		return;
 
 	//make sure the noise table is powers of 2 in dimensions.
 	WWASSERT(ISPOW2(SNOW_NOISE_X) && ISPOW2(SNOW_NOISE_Y));
@@ -397,27 +436,29 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 	Matrix4x4 identity(true);
 	Renderer::Set_Transform(RenderTransform_World,identity);
 
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
+	Renderer::Set_Shader(ShaderClass::_PresetAlphaShader);
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	Renderer::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);
 
-	//make sure we have all the resources we need
-	if (usePointSprites && !m_VertexBufferD3D)
-		ReAcquireResources();
-
-	if (!usePointSprites && !m_indexBuffer)
-		ReAcquireResources();
-
-	DX8Wrapper::Set_Texture(0,m_snowTexture);
+	Renderer::Set_Texture(0, m_snowTexture);
 
 	if (!usePointSprites)
 	{
+		Matrix4x4 previousView;
+		if (!legacy)
+		{
+			Renderer::Get_Transform(RenderTransform_View, previousView);
+			Renderer::Set_Passthrough_Coordinates(0, 0);
+		}
 		renderAsQuads(rinfo,cubeOriginX,cubeOriginY,cubeDimX,cubeDimY);
+		if (!legacy)
+			Renderer::Set_Transform(RenderTransform_View, previousView);
 		return;
 	}
 
+#ifndef RTS_DX11_GAME
 	Vector3 snowCenter;
 
 	DX8Wrapper::Apply_Render_State_Changes();
@@ -448,6 +489,7 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSPRITEENABLE, FALSE );
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSCALEENABLE,  FALSE );
 
+#endif
 }
 
 /**For hardware that doesn't support point sprites*/
@@ -488,7 +530,7 @@ void W3DSnowManager::renderAsQuads(RenderInfoClass &rinfo, Int cubeOriginX, Int 
 	Matrix4x4 identity(true);
 	Renderer::Set_Transform(RenderTransform_View,identity);
 
-	DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
+	Renderer::Set_Index_Buffer(m_indexBuffer, 0);
 
 	Int y=cubeOriginY;	//loop counter.
 	Int cubeOriginXRemainder = cubeOriginX;	//loop counter - adjusted when not all particles fit into render buffer.
@@ -511,6 +553,8 @@ void W3DSnowManager::renderAsQuads(RenderInfoClass &rinfo, Int cubeOriginX, Int 
 		{
 			DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 			VertexFormatXYZNDUV2* verts=lock.Get_Formatted_Vertex_Array();
+			if (!verts)
+				return;
 
 			for (;y<cubeDimY; y++)
 			{
@@ -566,8 +610,8 @@ flush_particles:
 		//Render any particles that may be queued up.
 		if (numberInBatch)
 		{
-			DX8Wrapper::Set_Vertex_Buffer(vb_access);
-			DX8Wrapper::Draw_Triangles(	0,numberInBatch*2, 0, numberInBatch*4);
+			Renderer::Set_Vertex_Buffer(vb_access);
+			Renderer::Draw_Triangles(0, numberInBatch * 2, 0, numberInBatch * 4);
 			totalPart -= numberInBatch;
 		}
 	}

@@ -93,7 +93,10 @@ static void drawFramerateBar();
 #include "WW3D2/predlod.h"
 #include "WW3D2/part_emt.h"
 #include "WW3D2/part_ldr.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8caps.h"
+#endif
+#include "WW3D2/statistics.h"
 #include "WW3D2/ww3dformat.h"
 #include "WW3D2/agg_def.h"
 #include "WW3D2/render2dsentence.h"
@@ -505,7 +508,7 @@ inline Bool isResolutionSupported(const ResolutionDescClass &res)
 Int W3DDisplay::getDisplayModeCount()
 {
 	const RenderDeviceDescClass &devDesc=WW3D::Get_Render_Device_Desc(0);
-	const DynamicVectorClass <ResolutionDescClass> &resolutions=devDesc.Enumerate_Resolutions();
+	const auto &resolutions=devDesc.Enumerate_Resolutions();
 
 	Int numResolutions=0;
 /*	Bool needStencil=false;
@@ -521,10 +524,10 @@ Int W3DDisplay::getDisplayModeCount()
 	{	minBitDepth=32;
 	}
 */
-	for (int res = 0; res < resolutions.Count ();  res ++)
+	for (const auto &mode : resolutions)
 	{
 		// Is this the resolution we are looking for?
-		if (isResolutionSupported(resolutions[res]))
+		if (isResolutionSupported(mode))
 		{
 			numResolutions++;
 		}
@@ -537,19 +540,19 @@ void W3DDisplay::getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, 
 {
 	Int numResolutions=0;
 	const RenderDeviceDescClass &devDesc=WW3D::Get_Render_Device_Desc(0);
-	const DynamicVectorClass <ResolutionDescClass> &resolutions=devDesc.Enumerate_Resolutions();
+	const auto &resolutions=devDesc.Enumerate_Resolutions();
 
-	for (int res = 0; res < resolutions.Count ();  res ++)
+	for (const auto &mode : resolutions)
 	{
 		// Is this the resolution we are looking for?
-		if (isResolutionSupported(resolutions[res]))
+		if (isResolutionSupported(mode))
 		{
 			if (numResolutions == modeIndex)
 			{
 				//found the mode
-				*xres=resolutions[res].Width;
-				*yres=resolutions[res].Height;
-				*bitDepth=resolutions[res].BitDepth;
+				*xres=mode.Width;
+				*yres=mode.Height;
+				*bitDepth=mode.BitDepth;
 				return;
 			}
 			numResolutions++;
@@ -835,6 +838,7 @@ void W3DDisplay::init()
 	{
 
 		const OptionPreferences options;
+#ifndef RTS_DX11_GAME
 		const AsciiString renderWorkers = options.getAsciiString("RenderWorkers", AsciiString::TheEmptyString);
 		SortingRendererClass::ConfigureQuadDepthWorkers(renderWorkers.str());
 
@@ -842,6 +846,7 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
+#endif
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 
@@ -849,7 +854,7 @@ void W3DDisplay::init()
 		WW3D::Set_Collision_Box_Display_Mask(0x00);	///<set to 0xff to make collision boxes visible
 		WW3D::Enable_Static_Sort_Lists(true);
 		WW3D::Set_Thumbnail_Enabled(false);
-		WW3D::Set_Screen_UV_Bias( TRUE );  ///< this makes text look good :)
+		WW3D::Set_Screen_UV_Bias(Renderer::Requires_Screen_UV_Bias());
 
 		setWindowed( TheGlobalData->m_windowed );
 
@@ -1915,7 +1920,7 @@ void W3DDisplay::update()
 	WW3D::Sync(TheGameLogic->hasUpdated());
 
 	// update all views of the world - recomputes data which will affect drawing
-	if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) == D3D_OK)
+	if (Renderer::Is_Device_Ready())
 	{
 		// Checking if we have the device before updating views because the heightmap crashes otherwise while
 		// trying to refresh the visible terrain geometry.
@@ -2072,7 +2077,7 @@ AGAIN:
 
 	do {
 
-		if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) == D3D_OK)
+		if (Renderer::Is_Device_Ready())
 		{
 			// TheSuperHackers @info The views are updated in W3DDisplay::update, except in the repeated passes
 			// of this loop, which keep moving the camera while the time is frozen for a camera movement.
@@ -3036,26 +3041,26 @@ VideoBuffer*	W3DDisplay::createVideoBuffer()
 
 	WW3DFormat displayFormat = Renderer::Get_Back_Buffer_Format();
 
-	if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( displayFormat ))
+	if ( Renderer::Supports_Texture_2D_Format( displayFormat ))
 	{
 		format = W3DVideoBuffer::W3DFormatToType( displayFormat );
 	}
 
 	if ( format == VideoBuffer::TYPE_UNKNOWN )
 	{
-		if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_X8R8G8B8 ))
+		if ( Renderer::Supports_Texture_2D_Format( WW3D_FORMAT_X8R8G8B8 ))
 		{
 			format = VideoBuffer::TYPE_X8R8G8B8;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_R8G8B8 ))
+		else if ( Renderer::Supports_Texture_2D_Format( WW3D_FORMAT_R8G8B8 ))
 		{
 			format = VideoBuffer::TYPE_R8G8B8;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_R5G6B5 ))
+		else if ( Renderer::Supports_Texture_2D_Format( WW3D_FORMAT_R5G6B5 ))
 		{
 			format = VideoBuffer::TYPE_R5G6B5;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_X1R5G5B5 ))
+		else if ( Renderer::Supports_Texture_2D_Format( WW3D_FORMAT_X1R5G5B5 ))
 		{
 			format = VideoBuffer::TYPE_X1R5G5B5;
 		}

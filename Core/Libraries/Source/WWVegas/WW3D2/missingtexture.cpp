@@ -21,8 +21,6 @@
 #include "texture.h"
 #include "dx8wrapper.h"
 
-static unsigned missing_image_width=128;
-static unsigned missing_image_height=128;
 static unsigned missing_image_depth=24;
 
 extern unsigned int missing_image_palette[];
@@ -56,14 +54,15 @@ IDirect3DSurface8* MissingTexture::_Create_Missing_Surface()
 	return surface;
 }
 
+#ifndef RTS_DX11_GAME
 void MissingTexture::_Init()
 {
 	WWASSERT(!_MissingTexture);
 
 	IDirect3DTexture8* tex=DX8Wrapper::_Create_DX8_Texture
 	(
-		missing_image_width,
-		missing_image_height,
+		Width,
+		Height,
 		WW3D_FORMAT_A8R8G8B8,
 		MIP_LEVELS_ALL
 	);
@@ -81,7 +80,7 @@ void MissingTexture::_Init()
 			unsigned *buffer=reinterpret_cast<unsigned*>(static_cast<unsigned char*>(locked_rect.pBits)+y*locked_rect.Pitch);
 			for (unsigned x=0;x<desc.Width;x++)
 			{
-				buffer[x]=0x7FFF00FF;
+				buffer[x]=Color;
 			}
 		}
 
@@ -127,6 +126,7 @@ void MissingTexture::_Init()
 	}
 */
 }
+#endif
 
 void MissingTexture::_Deinit()
 {

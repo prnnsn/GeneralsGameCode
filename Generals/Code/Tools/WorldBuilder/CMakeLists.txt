@@ -210,6 +210,10 @@ target_precompile_headers(g_worldbuilder PRIVATE
     [["WWLib/WWCommon.h"]]
 )
 
+if(NOT RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+    target_link_libraries(g_worldbuilder PRIVATE rts_dx8_headers)
+endif()
+
 target_link_libraries(g_worldbuilder PRIVATE
     g_gameenginedevice
     gi_always
@@ -222,7 +226,12 @@ if(WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows")
     target_link_options(g_worldbuilder PRIVATE /NODEFAULTLIB:libci.lib /NODEFAULTLIB:libc.lib)
 
     target_sources(g_worldbuilder PRIVATE res/WorldBuilder.rc)
-    set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderV${RTS_BUILD_OUTPUT_SUFFIX}")
+    if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+        target_compile_definitions(g_worldbuilder PRIVATE RTS_DX11_GAME)
+        set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderV-dx11${RTS_BUILD_OUTPUT_SUFFIX}")
+    else()
+        set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderV${RTS_BUILD_OUTPUT_SUFFIX}")
+    endif()
 else()
     set_target_properties(g_worldbuilder PROPERTIES OUTPUT_NAME "worldbuilderv${RTS_BUILD_OUTPUT_SUFFIX}")
 endif()

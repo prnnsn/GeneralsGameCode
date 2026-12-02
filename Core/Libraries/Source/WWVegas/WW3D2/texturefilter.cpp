@@ -36,7 +36,6 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "texturefilter.h"
-#include "dx8wrapper.h" // MAX_TEXTURE_STAGES and legacy common definitions
 #include "Renderer.h"
 
 const char* const TextureFilterClass::TextureFilterModeString[] = {
@@ -58,9 +57,9 @@ TextureFilterClass::TextureFilterMode TextureFilterClass::getTextureFilterMode(c
 	return TextureFilterClass::TEXTURE_FILTER_NONE;
 }
 
-Renderer::TextureFilter _MinTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
-Renderer::TextureFilter _MagTextureFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
-Renderer::TextureFilter _MipMapFilters[MAX_TEXTURE_STAGES][TextureFilterClass::FILTER_TYPE_COUNT];
+Renderer::TextureFilter _MinTextureFilters[Renderer::TextureStageCount][TextureFilterClass::FILTER_TYPE_COUNT];
+Renderer::TextureFilter _MagTextureFilters[Renderer::TextureStageCount][TextureFilterClass::FILTER_TYPE_COUNT];
+Renderer::TextureFilter _MipMapFilters[Renderer::TextureStageCount][TextureFilterClass::FILTER_TYPE_COUNT];
 
 /*************************************************************************
 **                             TextureFilterClass
@@ -87,31 +86,25 @@ TextureFilterClass::TextureFilterClass(MipCountType mip_level_count)
 */
 void TextureFilterClass::Apply(unsigned int stage)
 {
-	Renderer::Set_Texture_Min_Filter(stage, _MinTextureFilters[stage][TextureMinFilter]);
-	Renderer::Set_Texture_Mag_Filter(stage, _MagTextureFilters[stage][TextureMagFilter]);
-	Renderer::Set_Texture_Mip_Filter(stage, _MipMapFilters[stage][MipMapFilter]);
+	const auto sampler = Get_Resolved_Sampler(stage);
+	Renderer::Set_Texture_Min_Filter(stage, sampler.min);
+	Renderer::Set_Texture_Mag_Filter(stage, sampler.mag);
+	Renderer::Set_Texture_Mip_Filter(stage, sampler.mip);
+	if (UAddressMode == TEXTURE_ADDRESS_REPEAT || UAddressMode == TEXTURE_ADDRESS_CLAMP)
+		Renderer::Set_Texture_Address_U(stage, sampler.u);
+	if (VAddressMode == TEXTURE_ADDRESS_REPEAT || VAddressMode == TEXTURE_ADDRESS_CLAMP)
+		Renderer::Set_Texture_Address_V(stage, sampler.v);
+}
 
-	switch (Get_U_Addr_Mode())
-	{
-	case TEXTURE_ADDRESS_REPEAT:
-		Renderer::Set_Texture_Address_U(stage, Renderer::TextureAddress::Wrap);
-		break;
-
-	case TEXTURE_ADDRESS_CLAMP:
-		Renderer::Set_Texture_Address_U(stage, Renderer::TextureAddress::Clamp);
-		break;
-	}
-
-	switch (Get_V_Addr_Mode())
-	{
-	case TEXTURE_ADDRESS_REPEAT:
-		Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Wrap);
-		break;
-
-	case TEXTURE_ADDRESS_CLAMP:
-		Renderer::Set_Texture_Address_V(stage, Renderer::TextureAddress::Clamp);
-		break;
-	}
+Renderer::TextureSampler TextureFilterClass::Get_Resolved_Sampler(unsigned stage) const
+{
+	Renderer::TextureSampler sampler;
+	sampler.min = _MinTextureFilters[stage][TextureMinFilter];
+	sampler.mag = _MagTextureFilters[stage][TextureMagFilter];
+	sampler.mip = _MipMapFilters[stage][MipMapFilter];
+	sampler.u = UAddressMode == TEXTURE_ADDRESS_CLAMP ? Renderer::TextureAddress::Clamp : Renderer::TextureAddress::Wrap;
+	sampler.v = VAddressMode == TEXTURE_ADDRESS_CLAMP ? Renderer::TextureAddress::Clamp : Renderer::TextureAddress::Wrap;
+	return sampler;
 }
 
 //**********************************************************************************************
@@ -252,8 +245,8 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode texture_filter, Anisotr
 
 
 	// For stages above zero, set best filter to the same as the stage zero
-	int i=1;
-	for (;i<MAX_TEXTURE_STAGES;++i) {
+	unsigned i=1;
+	for (;i<Renderer::TextureStageCount;++i) {
 		_MinTextureFilters[i][FILTER_TYPE_NONE]=_MinTextureFilters[0][FILTER_TYPE_NONE];
 		_MagTextureFilters[i][FILTER_TYPE_NONE]=_MagTextureFilters[0][FILTER_TYPE_NONE];
 		_MipMapFilters[i][FILTER_TYPE_NONE]=_MipMapFilters[0][FILTER_TYPE_NONE];
@@ -281,7 +274,7 @@ void TextureFilterClass::_Init_Filters(TextureFilterMode texture_filter, Anisotr
 	}
 
 	// Set default to best. The level of best filter mode is controlled by the input parameter.
-	for (i=0;i<MAX_TEXTURE_STAGES;++i) {
+	for (i=0;i<Renderer::TextureStageCount;++i) {
 		_MinTextureFilters[i][FILTER_TYPE_DEFAULT]=_MinTextureFilters[i][FILTER_TYPE_BEST];
 		_MagTextureFilters[i][FILTER_TYPE_DEFAULT]=_MagTextureFilters[i][FILTER_TYPE_BEST];
 		_MipMapFilters[i][FILTER_TYPE_DEFAULT]=_MipMapFilters[i][FILTER_TYPE_BEST];
@@ -310,7 +303,7 @@ void TextureFilterClass::Set_Mip_Mapping(FilterType mipmap)
 */
 void TextureFilterClass::_Set_Max_Anisotropy(AnisotropicFilterMode mode)
 {
-	for (int stage = 0; stage < MAX_TEXTURE_STAGES; ++stage)
+	for (unsigned stage = 0; stage < Renderer::TextureStageCount; ++stage)
 		Renderer::Set_Texture_Max_Anisotropy(stage, mode);
 }
 
@@ -320,7 +313,7 @@ void TextureFilterClass::_Set_Max_Anisotropy(AnisotropicFilterMode mode)
 */
 void TextureFilterClass::_Set_Default_Min_Filter(FilterType filter)
 {
-	for (int i=0;i<MAX_TEXTURE_STAGES;++i)
+	for (unsigned i=0;i<Renderer::TextureStageCount;++i)
 	{
 		_MinTextureFilters[i][FILTER_TYPE_DEFAULT]=_MinTextureFilters[i][filter];
 	}
@@ -333,7 +326,7 @@ void TextureFilterClass::_Set_Default_Min_Filter(FilterType filter)
 */
 void TextureFilterClass::_Set_Default_Mag_Filter(FilterType filter)
 {
-	for (int i=0;i<MAX_TEXTURE_STAGES;++i)
+	for (unsigned i=0;i<Renderer::TextureStageCount;++i)
 	{
 		_MagTextureFilters[i][FILTER_TYPE_DEFAULT]=_MagTextureFilters[i][filter];
 	}
@@ -345,7 +338,7 @@ void TextureFilterClass::_Set_Default_Mag_Filter(FilterType filter)
 */
 void TextureFilterClass::_Set_Default_Mip_Filter(FilterType filter)
 {
-	for (int i=0;i<MAX_TEXTURE_STAGES;++i)
+	for (unsigned i=0;i<Renderer::TextureStageCount;++i)
 	{
 		_MipMapFilters[i][FILTER_TYPE_DEFAULT]=_MipMapFilters[i][filter];
 	}

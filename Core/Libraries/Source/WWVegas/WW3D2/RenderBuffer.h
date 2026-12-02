@@ -4,6 +4,16 @@
 
 #include <cstdint>
 
+// W3D buffer storage identifiers shared by both renderers.
+enum {
+	BUFFER_TYPE_DX8,
+	BUFFER_TYPE_SORTING,
+	BUFFER_TYPE_DYNAMIC_DX8,
+	BUFFER_TYPE_DYNAMIC_SORTING,
+	BUFFER_TYPE_INVALID,
+	BUFFER_TYPE_DX11
+};
+
 // Value descriptions only. No native API, allocation, mapping or ownership.
 namespace RenderBuffers
 {

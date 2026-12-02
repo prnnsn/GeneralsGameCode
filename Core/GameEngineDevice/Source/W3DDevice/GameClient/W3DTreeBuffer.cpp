@@ -82,19 +82,28 @@ enum
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "WW3D2/camera.h"
-#include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBuffer.h"
+#include "WW3D2/VertexFormats.h"
+#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/dx8vertexbuffer.h"
+#include "WW3D2/Backend/DX8VertexLayout.h"
+#include "WWMath/matrix4.h"
+
+#include <cstring>
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/matinfo.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
+#ifndef RTS_DX11_GAME
+#include "WW3D2/dx8wrapper.h"
+#include "d3dx8math.h"
 #include "d3dx8tex.h"
+#endif
 
 
 // If TEST_AND_BLEND is defined, it will do an alpha test and blend.  Otherwise just alpha test. jba. [5/30/2003]
 #define dontTEST_AND_BLEND 1
-
-#define USE_STATIC 1
 
 #define END_OF_PARTITION (-1)
 
@@ -133,6 +142,49 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 	Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 	Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 
+#ifdef RTS_DX11_GAME
+	{
+		// TheSuperHackers @feature Publish the packed tree atlas and each tile's existing BGRA mip chain.
+		constexpr unsigned tileLevels = MIP_LEVELS_7;
+		const unsigned firstMip = clamp(WW3D::Get_Texture_Reduction(), 0, int(tileLevels - 1));
+		const unsigned width = Get_Width(), height = Get_Height();
+		const unsigned mipCount = tileLevels - firstMip;
+		auto atlas = Renderer::Create_Load_Texture_2D(width >> firstMip, height >> firstMip, WW3D_FORMAT_A8R8G8B8, mipCount);
+		unsigned char *pixels[tileLevels] = {};
+		unsigned pitch[tileLevels] = {};
+		const unsigned mapped = Renderer::Map_Texture_2D_Mips(atlas, pixels, pitch, tileLevels);
+		bool published = false;
+		if (mapped == mipCount)
+		{
+			for (unsigned level = 0; level < mapped; ++level)
+			{
+				const unsigned mip = level + firstMip;
+				const unsigned tileSize = TILE_PIXEL_EXTENT >> mip;
+				const unsigned tileRowBytes = tileSize * TILE_BYTES_PER_PIXEL;
+				std::memset(pixels[level], 0, pitch[level] * (height >> mip));
+				for (Int tileIndex = 0; tileIndex < buffer->getNumTiles(); ++tileIndex)
+				{
+					auto *tile = buffer->getSourceTile(tileIndex);
+					if (!tile || tile->m_tileLocationInTexture.x < 0)
+						continue;
+					const auto &position = tile->m_tileLocationInTexture;
+					const unsigned x = unsigned(position.x) >> mip, y = unsigned(position.y) >> mip;
+					const auto *source = tile->getRGBDataForWidth(tileSize);
+					for (unsigned row = 0; row < tileSize; ++row)
+					{
+						auto *dest = pixels[level] + (y + row) * pitch[level] + x * TILE_BYTES_PER_PIXEL;
+						std::memcpy(dest, source + (tileSize - 1 - row) * tileRowBytes, tileRowBytes);
+					}
+				}
+			}
+			if (Renderer::Unmap_Texture_2D_Mips(atlas, pixels, pitch, mapped))
+				published = Renderer::Apply_Load_Texture_2D(*this, atlas, true);
+		}
+		Renderer::Release_Texture_2D(atlas);
+		return published ? height : 0;
+	}
+
+#else
 	IDirect3DSurface8 *surface_level;
 	D3DSURFACE_DESC surface_desc;
 	D3DLOCKED_RECT locked_rect;
@@ -195,6 +247,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
 	}
 	return(surface_desc.Height);
+#endif
 }
 
 
@@ -205,9 +258,11 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 //=============================================================================
 void W3DTreeBuffer::W3DTreeTextureClass::setLOD(Int LOD) const
 {
+#ifndef RTS_DX11_GAME
 	if (Peek_D3D_Texture()) {
 		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)LOD));
 	}
+#endif
 }
 //=============================================================================
 // W3DTreeBuffer::W3DTreeTextureClass::Apply
@@ -482,6 +537,7 @@ void W3DTreeBuffer::updateTexture()
 				if (m_treeTypes[j].m_data->m_textureName.compareNoCase(m_treeTypes[i].m_data->m_textureName)==0) {
 					m_treeTypes[i].m_firstTile = 0;
 					m_treeTypes[i].m_tileWidth = width;
+					m_treeTypes[i].m_halfTile = m_treeTypes[j].m_halfTile;
 					m_treeTypes[i].m_numTiles = 0;
 					texFound = true;
 					break;
@@ -604,8 +660,16 @@ void W3DTreeBuffer::updateTexture()
 	DEBUG_ASSERTCRASH(maxHeight<=m_textureWidth, ("Bad max height."));
 	W3DTreeTextureClass *tex = new W3DTreeTextureClass((DWORD)m_textureWidth, (DWORD)m_textureWidth);
 	m_textureHeight = tex->update(this);
-
-	m_treeTexture = tex;
+	if (m_textureHeight)
+	{
+		m_treeTexture = tex;
+		m_anythingChanged = true;
+	}
+	else
+	{
+		REF_PTR_RELEASE(tex);
+		m_needToUpdateTexture = true;
+	}
 
 	for (i=0; i<m_numTiles; i++) {
 		REF_PTR_RELEASE (m_sourceTiles[i]);
@@ -620,6 +684,11 @@ some point since it wastes a lot of system memory on low-end systems. -MW
 */
 void W3DTreeBuffer::setTextureLOD(Int lod)
 {
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		m_needToUpdateTexture = m_numTreeTypes > 0;
+		return;
+	}
 	if (m_treeTexture)
 		((W3DTreeTextureClass*)m_treeTexture)->setLOD(lod);
 }
@@ -720,18 +789,15 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 		if (curTree >= m_numTrees) {
 			break;
 		}
-		VertexFormatXYZNDUV1 *vb;
-		UnsignedShort *ib;
-		// Lock the buffers.
-	#ifdef USE_STATIC
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], 0);
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
-	#else
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], D3DLOCK_DISCARD);
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], D3DLOCK_DISCARD);
-	#endif
-		vb=(VertexFormatXYZNDUV1*)lockVtxBuffer.Get_Vertex_Array();
-		ib = lockIdxBuffer.Get_Index_Array();
+		Renderer::BufferWrite writeVertices(m_vertexTree[bNdx], 0, m_vertexTree[bNdx]->Get_Vertex_Count());
+		Renderer::BufferWrite writeIndices(m_indexTree[bNdx], 0, m_indexTree[bNdx]->Get_Index_Count());
+		auto *vb = static_cast<VertexFormatXYZNDUV1 *>(writeVertices.Data());
+		auto *ib = static_cast<UnsignedShort *>(writeIndices.Data());
+		if (!vb || !ib)
+		{
+			m_anythingChanged = true;
+			break;
+		}
 		// Add to the index buffer & vertex buffer.
 		Vector2 lookAtVector(m_cameraLookAtVector.X, m_cameraLookAtVector.Y);
 		lookAtVector.Normalize();
@@ -782,8 +848,6 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 
 
 			Int startVertex = m_curNumTreeVertices[bNdx];
-			m_trees[curTree].firstIndex = startVertex;
-			m_trees[curTree].bufferNdx = bNdx;
 			Int i;
 			Int numVertex = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Count();
 			Vector3 *pVert = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Array();
@@ -801,6 +865,10 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 			}
 
 			const Vector2*uvs=m_treeTypes[type].m_mesh->Peek_Model()->Get_UV_Array_By_Index(0);
+			if (!uvs)
+				continue;
+			m_trees[curTree].firstIndex = startVertex;
+			m_trees[curTree].bufferNdx = bNdx;
 
 			const Vector3*normals = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Normal_Array();
 			const unsigned *vecDiffuse = m_treeTypes[type].m_mesh->Peek_Model()->Get_Color_Array(0, false);
@@ -901,6 +969,13 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 				m_curNumTreeIndices[bNdx]+=3;
 			}
 		}
+		const bool verticesReady = writeVertices.Finish();
+		const bool indicesReady = writeIndices.Finish();
+		if (!verticesReady || !indicesReady)
+		{
+			m_curNumTreeIndices[bNdx] = 0;
+			m_anythingChanged = true;
+		}
 	}
 
 }
@@ -919,15 +994,11 @@ void W3DTreeBuffer::updateVertexBuffer()
 		if (m_curNumTreeIndices[bNdx]==0) {
 			break;
 		}
-		VertexFormatXYZNDUV1 *vb;
-		// Lock the buffers.
-	#ifdef USE_STATIC
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
-	#else
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], D3DLOCK_DISCARD);
-	#endif
-		vb=(VertexFormatXYZNDUV1*)lockVtxBuffer.Get_Vertex_Array();
-		if (!vb) {
+		Renderer::BufferWrite write(m_vertexTree[bNdx], 0, m_curNumTreeVertices[bNdx]);
+		auto *vb = static_cast<VertexFormatXYZNDUV1 *>(write.Data());
+		if (!vb)
+		{
+			m_anyPushChanged = true;
 			continue;
 		}
 
@@ -988,6 +1059,8 @@ void W3DTreeBuffer::updateVertexBuffer()
 				curVb++;
 			}
 		}
+		if (!write.Finish())
+			m_anyPushChanged = true;
 	}
 }
 
@@ -1030,6 +1103,7 @@ W3DTreeBuffer::W3DTreeBuffer()
 		m_curNumTreeIndices[i]=0;
 	}
 	m_treeTexture = nullptr;
+	m_numTiles = 0;
 	m_dwTreeVertexShader = 0;
 	m_dwTreePixelShader = 0;
 	clearAllTrees();
@@ -1055,6 +1129,7 @@ void W3DTreeBuffer::freeTreeBuffers()
 		REF_PTR_RELEASE(m_indexTree[i]);
 	}
 
+#ifndef RTS_DX11_GAME
 	if (m_dwTreePixelShader)
 		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwTreePixelShader);
 	m_dwTreePixelShader = 0;
@@ -1062,6 +1137,7 @@ void W3DTreeBuffer::freeTreeBuffers()
 	if (m_dwTreeVertexShader)
 		DX8Wrapper::_Get_D3D_Device8()->DeleteVertexShader(m_dwTreeVertexShader);
 	m_dwTreeVertexShader = 0;
+#endif
 }
 
 //=============================================================================
@@ -1150,22 +1226,38 @@ void W3DTreeBuffer::unitMoved(Object *unit)
 //=============================================================================
 void W3DTreeBuffer::allocateTreeBuffers()
 {
-	Int i;
-	for	(i=0; i<MAX_BUFFERS; i++) {
-	#ifdef USE_STATIC
-		m_vertexTree[i]=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,DX8VertexBufferClass::USAGE_DEFAULT));
-		m_indexTree[i]=NEW_REF(DX8IndexBufferClass,(MAX_TREE_INDEX+4, DX8IndexBufferClass::USAGE_DEFAULT));
-	#else
-		m_vertexTree[i]=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
-		m_indexTree[i]=NEW_REF(DX8IndexBufferClass,(MAX_TREE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));
-	#endif
+	for (Int i = 0; i < MAX_BUFFERS; ++i)
+	{
+#ifndef RTS_DX11_GAME
+		m_vertexTree[i] = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZNDUV1, MAX_TREE_VERTEX + 4, DX8VertexBufferClass::USAGE_DEFAULT));
+		m_indexTree[i] = NEW_REF(DX8IndexBufferClass, (MAX_TREE_INDEX + 4, DX8IndexBufferClass::USAGE_DEFAULT));
+#else
+		{
+			using namespace RenderBuffers;
+			VertexLayout layout;
+			if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZNDUV1, sizeof(VertexFormatXYZNDUV1), layout))
+				return;
+			const BufferDesc vertices = {Role::Vertex, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+				MAX_TREE_VERTEX + 4, sizeof(VertexFormatXYZNDUV1), IndexFormat::Absent, layout};
+			const BufferDesc indices = {Role::Index, Storage::Gpu, Update::Rewritable, Recreation::Regenerate,
+				MAX_TREE_INDEX + 4, sizeof(UnsignedShort), IndexFormat::UInt16, {}};
+			m_vertexTree[i] = Renderer::Create_Rewritable_Vertex_Buffer(vertices);
+			m_indexTree[i] = Renderer::Create_Rewritable_Index_Buffer(indices);
+			if (!m_vertexTree[i] || !m_indexTree[i])
+			{
+				freeTreeBuffers();
+				return;
+			}
+		}
+#endif
 		m_curNumTreeVertices[i]=0;
 		m_curNumTreeIndices[i]=0;
 	}
 	// TheSuperHackers @bugfix arcticdolphin 09/10/2026 Refill the new buffers after a device reset.
 	m_anythingChanged = true;
 
-		//shader decleration
+#ifndef RTS_DX11_GAME
+	// Shader declaration
 	// DX8_FVF_XYZNDUV1
 	DWORD Declaration[] =
 	{
@@ -1185,6 +1277,7 @@ void W3DTreeBuffer::allocateTreeBuffers()
 	hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\Trees.pso", &Declaration[0], 0, false, &m_dwTreePixelShader);
 	if (FAILED(hr))
 		return;
+#endif
 }
 
 //=============================================================================
@@ -1195,6 +1288,10 @@ void W3DTreeBuffer::allocateTreeBuffers()
 void W3DTreeBuffer::clearAllTrees()
 {
 	m_numTrees=0;
+	m_isTerrainPass = false;
+	m_updateAllKeys = true;
+	m_anyPushChanged = false;
+	m_needToUpdateTexture = false;
 	m_bounds.lo.x = m_bounds.lo.y = 0;
 	m_bounds.hi.x = m_bounds.hi.y = 1;
 	REF_PTR_RELEASE(m_treeTexture);
@@ -1462,9 +1559,13 @@ DECLARE_PERF_TIMER(Tree_Render)
 void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pDynamicLightsIterator)
 {
 	USE_PERF_TIMER(Tree_Render)
-	if (!m_isTerrainPass) {
+	if (!m_isTerrainPass)
 		return;
-	}
+	m_isTerrainPass = false;
+	if (!Renderer::Supports_Legacy_Shader_Programs() && m_numTrees > 0 && !m_vertexTree[0])
+		allocateTreeBuffers();
+	if (!m_vertexTree[0])
+		return;
 
 	// if breeze changes, always process the full update, even if not visible,
 	// so that things offscreen won't 'pop' when first viewed
@@ -1485,6 +1586,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			m_curSwayOffset[i] -= NUM_SWAY_ENTRIES-1;
 		}
 		Int minOffset = REAL_TO_INT_FLOOR(m_curSwayOffset[i]);
+		swayFactor[i].Set(0, 0, 0);
 		if (minOffset>=0 && minOffset+1<NUM_SWAY_ENTRIES) {
 			Real f2 = m_curSwayOffset[i] - minOffset;
 			Real f1 = 1.0f - f2;
@@ -1492,8 +1594,6 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			swayFactor[i] *= m_curSwayFactor[i];
 		}
 	}
-
-	m_isTerrainPass = false;
 
 	if (m_needToUpdateTexture) {
 		m_needToUpdateTexture = false;
@@ -1565,14 +1665,13 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 
 	if (m_anythingChanged) {
 		loadTreesInVertexAndIndexBuffers(pDynamicLightsIterator);
-		m_anythingChanged = false;
 	} else if (m_anyPushChanged) {
 		m_anyPushChanged = false;
 		updateVertexBuffer();
 	}
 
 //#define DEBUG_TEXTURE 1
-#ifdef DEBUG_TEXTURE // Draw the combined texture for debugging. jba. [4/21/2003]
+#if defined(DEBUG_TEXTURE) && !defined(RTS_DX11_GAME) // Draw the combined texture for debugging. jba. [4/21/2003]
 	// Setup the vertex buffer, shader & texture.
 	DX8Wrapper::Set_Shader(detailAlphaShader);
 	DX8Wrapper::Set_Texture(0,m_treeTexture);
@@ -1640,6 +1739,12 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	if (m_curNumTreeIndices[0] == 0) {
 		return;
 	}
+	if (!Renderer::Supports_Legacy_Shader_Programs())
+	{
+		drawNativeTrees(swayFactor);
+		return;
+	}
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::Set_Shader(detailAlphaShader);
 
 	DX8Wrapper::Set_Texture(0,m_treeTexture);
@@ -1731,7 +1836,41 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
 	DX8Wrapper::Set_Pixel_Shader(0);
 	DX8Wrapper::Invalidate_Cached_Render_States();	//code above mucks around with W3D states so make sure we reset
+#endif
 
+}
+
+void W3DTreeBuffer::drawNativeTrees(const Vector3 *swayFactor)
+{
+	// TheSuperHackers @feature Preserve alpha-tested leaves and project the world shroud in the tree pass.
+	ShaderClass shader = detailAlphaShader;
+	Renderer::Set_Texture(0, m_treeTexture);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Passthrough_Coordinates(0, 0);
+	Matrix4x4 projection;
+	if (auto *shroud = TheTerrainRenderObject->getProjectedShroud(projection))
+	{
+		Renderer::Set_Texture(1, shroud);
+		Renderer::Set_Affine_Texture_Coordinates(1, 0, projection);
+		Renderer::Set_Camera_Space_Texture_Coordinates(1);
+		shader.Set_Post_Detail_Color_Func(shroud->Get_Texture_Format() == WW3D_FORMAT_A4R4G4B4 ?
+			ShaderClass::DETAILCOLOR_BLEND : ShaderClass::DETAILCOLOR_SCALE);
+	}
+	const auto channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+	Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+	Renderer::Set_Shader(shader);
+	Renderer::Set_Tree_Sway(swayFactor, MAX_SWAY_TYPES);
+	for (Int buffer = 0; buffer < MAX_BUFFERS && m_curNumTreeIndices[buffer] > 0; ++buffer)
+	{
+		Renderer::Set_Vertex_Buffer(m_vertexTree[buffer]);
+		Renderer::Set_Index_Buffer(m_indexTree[buffer], 0);
+		Renderer::Draw_Triangles(0, m_curNumTreeIndices[buffer] / 3, 0, m_curNumTreeVertices[buffer]);
+	}
+	Renderer::Set_Tree_Sway(nullptr, 0);
+	Renderer::Set_Texture(0, nullptr);
+	Renderer::Set_Texture(1, nullptr);
+	Renderer::Set_Passthrough_Coordinates(1, 0);
+	Renderer::Set_Color_Write_Mask(channels);
 }
 
 //-------------------------------------------------------------------------------------------------

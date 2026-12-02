@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <memory>
 
 #include "WW3D2/Backend/DX8ManagedBufferWrite.h"
@@ -31,11 +32,19 @@
 #include "WW3D2/Backend/DX8TextureMipWrite.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WW3D2/RenderTexture.h"
+#include "WW3D2/RenderReadback.h"
+#include "WW3D2/dx8renderer.h"
+#include "WW3D2/dx8texman.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/formconv.h"
+#include "WW3D2/missingtexture.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
+#include "WW3D2/vertmaterial.h"
+#include "WWMath/matrix4.h"
+#include "WWMath/vector2.h"
 #include "WWMath/vector3.h"
+#include "WWLib/ref_ptr.h"
 #include "WWLib/thread.h"
 #include "WW3D2/lightenvironment.h"
 #include "WWDebug/wwdebug.h"
@@ -80,11 +89,55 @@ bool Renderer::Init(void * window, bool lite)
 
 void Renderer::Shutdown()
 {
+    DX8TextureManagerClass::Shutdown();
     if (Initialized && !Lite)
     {
         DX8Wrapper::Shutdown();
     }
     Initialized = false;
+}
+
+bool Renderer::Requires_Screen_UV_Bias()
+{
+    return true;
+}
+
+bool Renderer::Supports_Legacy_Shader_Programs()
+{
+    return true;
+}
+
+bool Renderer::Set_Render_Device(const char * name, int width, int height, int bits,
+                                 int windowed, bool resize_window)
+{
+    return DX8Wrapper::Set_Render_Device(name, width, height, bits, windowed, resize_window);
+}
+
+bool Renderer::Set_Render_Device(int device, int width, int height, int bits, int windowed,
+                                 bool resize_window, bool reset_device, bool restore_assets)
+{
+    return DX8Wrapper::Set_Render_Device(device, width, height, bits, windowed,
+                                         resize_window, reset_device, restore_assets);
+}
+
+bool Renderer::Set_Any_Render_Device()
+{
+    return DX8Wrapper::Set_Any_Render_Device();
+}
+
+bool Renderer::Set_Next_Render_Device()
+{
+    return DX8Wrapper::Set_Next_Render_Device();
+}
+
+bool Renderer::Toggle_Windowed()
+{
+    return DX8Wrapper::Toggle_Windowed();
+}
+
+bool Renderer::Set_Device_Resolution(int width, int height, int bits, int windowed, bool resize_window)
+{
+    return DX8Wrapper::Set_Device_Resolution(width, height, bits, windowed, resize_window);
 }
 
 int Renderer::Get_Render_Device_Count()
@@ -95,6 +148,11 @@ int Renderer::Get_Render_Device_Count()
 int Renderer::Get_Render_Device()
 {
     return DX8Wrapper::Get_Render_Device();
+}
+
+const RenderDeviceDescClass & Renderer::Get_Render_Device_Desc(int device_index)
+{
+    return DX8Wrapper::Get_Render_Device_Desc(device_index);
 }
 
 const char * Renderer::Get_Render_Device_Name(int device_index)
@@ -127,14 +185,48 @@ bool Renderer::Is_Windowed()
     return DX8Wrapper::Is_Windowed();
 }
 
+void Renderer::Set_Texture_Bitdepth(int bitdepth)
+{
+    DX8Wrapper::Set_Texture_Bitdepth(bitdepth);
+}
+
 int Renderer::Get_Texture_Bitdepth()
 {
     return DX8Wrapper::Get_Texture_Bitdepth();
 }
 
+void Renderer::Set_MSAA_Samples(unsigned samples)
+{
+    D3DMULTISAMPLE_TYPE mode;
+    switch (samples)
+    {
+        case 2: mode = D3DMULTISAMPLE_2_SAMPLES; break;
+        case 4: mode = D3DMULTISAMPLE_4_SAMPLES; break;
+        case 8: mode = D3DMULTISAMPLE_8_SAMPLES; break;
+        default: mode = D3DMULTISAMPLE_NONE; break;
+    }
+    DX8Wrapper::Set_MSAA_Mode(mode);
+}
+
+unsigned Renderer::Get_MSAA_Samples()
+{
+    switch (DX8Wrapper::Get_MSAA_Mode())
+    {
+        case D3DMULTISAMPLE_2_SAMPLES: return 2;
+        case D3DMULTISAMPLE_4_SAMPLES: return 4;
+        case D3DMULTISAMPLE_8_SAMPLES: return 8;
+        default: return 0;
+    }
+}
+
 int Renderer::Get_Swap_Interval()
 {
     return DX8Wrapper::Get_Swap_Interval();
+}
+
+void Renderer::Set_Swap_Interval(int interval)
+{
+    DX8Wrapper::Set_Swap_Interval(interval);
 }
 
 bool Renderer::Has_Stencil()
@@ -145,6 +237,57 @@ bool Renderer::Has_Stencil()
 WW3DFormat Renderer::Get_Back_Buffer_Format()
 {
     return DX8Wrapper::getBackBufferFormat();
+}
+
+bool Renderer::Registry_Save_Render_Device(const char * sub_key)
+{
+    return DX8Wrapper::Registry_Save_Render_Device(sub_key);
+}
+
+bool Renderer::Registry_Save_Render_Device(const char * sub_key, int device, int width, int height,
+                                           int depth, bool windowed, int texture_depth)
+{
+    return DX8Wrapper::Registry_Save_Render_Device(sub_key, device, width, height, depth, windowed, texture_depth);
+}
+
+bool Renderer::Registry_Load_Render_Device(const char * sub_key, bool resize_window)
+{
+    return DX8Wrapper::Registry_Load_Render_Device(sub_key, resize_window);
+}
+
+bool Renderer::Registry_Load_Render_Device(const char * sub_key, char * device, int device_len,
+                                           int & width, int & height, int & depth, int & windowed,
+                                           int & texture_depth)
+{
+    return DX8Wrapper::Registry_Load_Render_Device(sub_key, device, device_len, width, height, depth,
+                                                  windowed, texture_depth);
+}
+
+bool Renderer::Is_Device_Ready()
+{
+    auto * device = DX8Wrapper::_Get_D3D_Device8();
+    return device && device->TestCooperativeLevel() == D3D_OK;
+}
+
+bool Renderer::Is_Render_Thread()
+{
+    return ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID();
+}
+
+bool Renderer::Prepare_Frame()
+{
+    auto * device = DX8Wrapper::_Get_D3D_Device8();
+    // Preserve WW3D::Begin_Render's behavior when no native device is present.
+    if (!device)
+        return true;
+
+    const HRESULT result = device->TestCooperativeLevel();
+    if (result == D3DERR_DEVICENOTRESET)
+    {
+        WWDEBUG_SAY(("WW3D::Begin_Render is resetting the device."));
+        DX8Wrapper::Reset_Device();
+    }
+    return result == D3D_OK;
 }
 
 void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibrate, bool uselimit)
@@ -191,6 +334,35 @@ void Renderer::Invalidate_Cached_Render_States()
     DX8Wrapper::Invalidate_Cached_Render_States();
 }
 
+void Renderer::Set_Mesh_Camera(CameraClass & camera)
+{
+    TheDX8MeshRenderer.Set_Camera(&camera);
+}
+
+void Renderer::Flush_Meshes()
+{
+    TheDX8MeshRenderer.Flush();
+}
+
+void Renderer::Flush_Deferred_Meshes() {}
+bool Renderer::Try_Queue_Sorted_Triangles(unsigned, unsigned, bool) { return false; }
+
+bool Renderer::Try_Draw_Mesh(MeshClass &, RenderInfoClass &)
+{
+    // DX8 queues the mesh in its FVF category after this call.
+    return false;
+}
+
+void Renderer::Clear_Pending_Mesh_Deletes()
+{
+    TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
+}
+
+void Renderer::Invalidate_Mesh_Cache()
+{
+    TheDX8MeshRenderer.Invalidate();
+}
+
 void Renderer::Set_Shader(const ShaderClass & shader)
 {
     DX8Wrapper::Set_Shader(shader);
@@ -201,7 +373,7 @@ void Renderer::Set_Texture(unsigned stage, TextureBaseClass * texture)
     DX8Wrapper::Set_Texture(stage, texture);
 }
 
-void Renderer::Apply_2D_Grayscale_State()
+static void Apply_2D_Grayscale_State()
 {
     DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
     DX8Wrapper::Apply_Render_State_Changes();
@@ -239,27 +411,52 @@ RenderTexture2DHandle Renderer::Create_Load_Texture_2D(unsigned width, unsigned 
 void Renderer::Release_Texture_2D(RenderTexture2DHandle & texture)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    if (auto * native = static_cast<IDirect3DTexture8 *>(texture.value))
+    if (auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8)))
     {
         native->Release();
         texture = {};
     }
 }
 
-void Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
+bool Renderer::Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
                                      bool initialize)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
     WWASSERT(texture && target.Get_Asset_Type() == TextureBaseClass::TEX_REGULAR);
-    target.Apply_New_Surface(static_cast<IDirect3DTexture8 *>(texture.value), initialize);
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
+    if (!native || target.Get_Asset_Type() != TextureBaseClass::TEX_REGULAR)
+        return false;
+    target.Apply_New_Surface(native, initialize);
     Release_Texture_2D(texture);
+    return true;
+}
+
+bool Renderer::Apply_Spatial_Texture(TextureBaseClass &, const RenderTextures::SpatialTextureData &)
+{
+    return false;
+}
+
+bool Renderer::Is_Missing_Texture_2D(const TextureBaseClass &target)
+{
+    auto *missing = MissingTexture::_Get_Missing_Texture();
+    const bool match = target.Borrow_Resident_Texture(RenderTextures::TextureBackend::DX8) == missing;
+    if (missing)
+        missing->Release();
+    return match;
+}
+
+void Renderer::Apply_Missing_Texture_2D(TextureBaseClass & target)
+{
+    auto *missing = MissingTexture::_Get_Missing_Texture();
+    target.Apply_New_Surface(missing, true);
+    missing->Release();
 }
 
 unsigned Renderer::Map_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned char ** data,
                                        unsigned * pitch, unsigned capacity)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    auto * native = static_cast<IDirect3DTexture8 *>(texture.value);
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
     return native ? DX8TextureMipWrite::Lock(*native, data, pitch, capacity) : 0;
 }
 
@@ -267,8 +464,8 @@ bool Renderer::Unmap_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned cha
                                      unsigned * pitch, unsigned mip_count)
 {
     WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-    auto * native = static_cast<IDirect3DTexture8 *>(texture.value);
-    return DX8TextureMipWrite::Unlock(*native, data, pitch, mip_count);
+    auto * native = static_cast<IDirect3DTexture8 *>(texture.Borrow(RenderTextures::TextureBackend::DX8));
+    return native && DX8TextureMipWrite::Unlock(*native, data, pitch, mip_count);
 }
 
 namespace
@@ -297,6 +494,57 @@ DX8SurfaceRef Acquire_Native_Mip_Surface(const TextureClass & texture, unsigned 
 }
 }
 
+TextureClass * Renderer::Create_Render_Target_Texture(int width, int height, WW3DFormat format)
+{
+    return DX8Wrapper::Create_Render_Target(width, height, format);
+}
+
+void Renderer::Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget)
+{
+    D3DPOOL pool = D3DPOOL_DEFAULT;
+    switch (texture.Pool)
+    {
+    case TextureClass::POOL_DEFAULT: break;
+    case TextureClass::POOL_MANAGED: pool = D3DPOOL_MANAGED; break;
+    case TextureClass::POOL_SYSTEMMEM: pool = D3DPOOL_SYSTEMMEM; break;
+    default: WWASSERT(0);
+    }
+
+    const unsigned width = texture.Width;
+    const unsigned height = texture.Height;
+    const auto format = texture.TextureFormat;
+    const auto mipCount = texture.MipLevelCount;
+    texture.Poke_Texture(DX8Wrapper::_Create_DX8_Texture(width, height, format, mipCount, pool, renderTarget));
+    if (texture.Pool == TextureClass::POOL_DEFAULT)
+    {
+        texture.Set_Dirty();
+        DX8TextureManagerClass::Add(new DX8TextureTrackerClass(width, height, format, mipCount, &texture, renderTarget));
+    }
+}
+
+void Renderer::Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface)
+{
+    texture.Poke_Texture(DX8Wrapper::_Create_DX8_Texture(surface.Peek_D3D_Surface(), texture.MipLevelCount));
+}
+
+bool Renderer::Is_Render_To_Texture()
+{
+    return DX8Wrapper::Is_Render_To_Texture();
+}
+
+bool Renderer::Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth)
+{
+    if (!color || !color->Peek_D3D_Base_Texture() || (depth && !depth->Peek_D3D_Base_Texture()))
+        return false;
+    DX8Wrapper::Set_Render_Target_With_Z(color, depth);
+    return true;
+}
+
+void Renderer::Restore_Default_Render_Target()
+{
+    DX8Wrapper::Set_Render_Target(static_cast<IDirect3DSurface8 *>(nullptr));
+}
+
 SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip)
 {
     const auto surface = Acquire_Native_Mip_Surface(texture, mip);
@@ -304,9 +552,98 @@ SurfaceClass * Renderer::Get_Texture_2D_Mip_Surface(const TextureClass & texture
     return surface ? new SurfaceClass(surface.get()) : nullptr;
 }
 
+static bool Try_Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
+{
+    auto * src = source.Peek_D3D_Surface();
+    auto * dst = destination.Peek_D3D_Surface();
+    if (!DX8Wrapper::_Get_D3D_Device8() || !src || !dst)
+        return false;
+
+    HRESULT result;
+    DX8CALL_HRES(CopyRects(src, nullptr, 0, dst, nullptr), result);
+    return SUCCEEDED(result);
+}
+
+void Renderer::Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format)
+{
+    surface.D3DSurface = DX8Wrapper::_Create_DX8_Surface(width, height, format);
+}
+
 void Renderer::Copy_Surface(SurfaceClass & source, SurfaceClass & destination)
 {
-    DX8Wrapper::_Copy_DX8_Rects(source.Peek_D3D_Surface(), nullptr, 0, destination.Peek_D3D_Surface(), nullptr);
+    Try_Copy_Surface(source, destination);
+}
+
+static bool ReadSurface(SurfaceClass *surface, RenderReadback::Image &image)
+{
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(surface);
+    if (!source.Peek())
+        return false;
+
+    SurfaceClass::SurfaceDescription desc;
+    source->Get_Description(desc);
+    RenderTextures::MipLayout layout;
+    if (!RenderReadback::SupportsCapture(desc.Format) ||
+        !RenderTextures::TryMipLayout({desc.Width, desc.Height, 1, desc.Format}, 0, layout))
+        return false;
+
+    auto copy = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(new SurfaceClass(desc.Width, desc.Height, desc.Format));
+    if (!Try_Copy_Surface(*source, *copy))
+        return false;
+
+    RenderReadback::Image next;
+    next.width = desc.Width;
+    next.height = desc.Height;
+    next.format = desc.Format;
+    next.rowPitch = layout.row_bytes;
+    if (next.rowPitch > UINT32_MAX / next.height)
+        return false;
+    next.bytes.resize(std::size_t(next.rowPitch) * next.height);
+
+    int pitch = 0;
+    const auto *bytes = static_cast<const unsigned char *>(copy->Lock(&pitch));
+    if (!bytes)
+        return false;
+    std::uint32_t span = 0;
+    const bool valid = pitch > 0 && RenderTextures::TryRowSpan(layout, pitch, UINT32_MAX, span);
+    if (valid)
+    {
+        for (unsigned y = 0; y < next.height; ++y)
+            std::memcpy(next.bytes.data() + std::size_t(y) * next.rowPitch, bytes + std::size_t(y) * pitch, next.rowPitch);
+    }
+    copy->Unlock();
+    if (valid)
+        image = std::move(next);
+    return valid;
+}
+
+bool Renderer::Read_Back_Buffer(RenderReadback::Image &image)
+{
+    return ReadSurface(Get_Back_Buffer_Surface(), image);
+}
+
+bool Renderer::Read_Texture_2D(const TextureClass &texture, RenderReadback::Image &image)
+{
+    return ReadSurface(Get_Texture_2D_Mip_Surface(texture, 0), image);
+}
+
+SurfaceClass * Renderer::Get_Back_Buffer_Surface()
+{
+    return DX8Wrapper::_Get_D3D_Device8() ? DX8Wrapper::_Get_DX8_Back_Buffer() : nullptr;
+}
+
+bool Renderer::Copy_Current_Color_To_Texture(TextureClass *&texture)
+{
+    if (!texture)
+        return false;
+    const auto source = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(Get_Back_Buffer_Surface());
+    const auto destination = RefCountPtr<SurfaceClass>::Create_No_Add_Ref(texture->Get_Surface_Level());
+    if (!source || !destination)
+        return false;
+    SurfaceClass::SurfaceDescription desc;
+    source->Get_Description(desc);
+    destination->Copy(0, 0, 0, 0, desc.Width, desc.Height, &*source);
+    return true;
 }
 
 bool Renderer::Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
@@ -433,6 +770,11 @@ void Renderer::Set_Texture_Address_V(unsigned stage, TextureAddress address)
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSV, To_D3D_Texture_Address(address));
 }
 
+void Renderer::Set_Texture_Address_W(unsigned stage, TextureAddress address)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSW, To_D3D_Texture_Address(address));
+}
+
 void Renderer::Set_Texture_Border_Color(unsigned stage, unsigned argb)
 {
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BORDERCOLOR, argb);
@@ -451,16 +793,27 @@ static DWORD To_D3D_Texture_Filter(Renderer::TextureFilter filter)
     return D3DTEXF_POINT;
 }
 
-unsigned Renderer::Get_Max_Square_Texture_Size()
+Renderer::TextureLimits Renderer::Get_Texture_Limits()
 {
     const D3DCAPS8 & caps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
-    return (std::min)(caps.MaxTextureWidth, caps.MaxTextureHeight);
+    return {caps.MaxTextureWidth, caps.MaxTextureHeight, caps.MaxVolumeExtent, caps.MaxTextureAspectRatio};
+}
+
+unsigned Renderer::Get_Max_Square_Texture_Size()
+{
+    const auto limits = Get_Texture_Limits();
+    return (std::min)(limits.width, limits.height);
 }
 
 bool Renderer::Supports_Texture_2D_Format(WW3DFormat format)
 {
     return format > WW3D_FORMAT_UNKNOWN && format < WW3D_FORMAT_COUNT &&
            DX8Wrapper::Get_Current_Caps()->Support_Texture_Format(format);
+}
+
+bool Renderer::Supports_Block_Compression()
+{
+    return DX8Wrapper::Get_Current_Caps()->Support_DXTC();
 }
 
 Renderer::TextureFilterCaps Renderer::Get_Texture_Filter_Caps()
@@ -505,22 +858,29 @@ void Renderer::Apply_Render_State_Changes()
     DX8Wrapper::Apply_Render_State_Changes();
 }
 
+bool Renderer::Supports_Depth_Bias()
+{
+    return DX8Wrapper::_Get_D3D_Device8() && DX8Wrapper::Get_Current_Caps()->Support_ZBias();
+}
+
+void Renderer::Set_Depth_Bias(unsigned strength)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, strength);
+}
+
 bool Renderer::Try_Begin_Terrain_Depth_Bias(unsigned strength)
 {
-    if (strength == 0 || strength > 16 || !DX8Wrapper::_Get_D3D_Device8() ||
-        !DX8Wrapper::Get_Current_Caps()->Support_ZBias())
+    if (strength == 0 || strength > 16 || !Supports_Depth_Bias() ||
+        DX8Wrapper::Get_DX8_Render_State(D3DRS_ZBIAS) != 0)
         return false;
 
-    if (DX8Wrapper::Get_DX8_Render_State(D3DRS_ZBIAS) != 0)
-        return false;
-
-    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, strength);
+    Set_Depth_Bias(strength);
     return true;
 }
 
 void Renderer::End_Terrain_Depth_Bias()
 {
-    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 0);
+    Set_Depth_Bias(0);
 }
 
 void Renderer::Draw_Triangles(unsigned short start_index, unsigned short polygon_count,
@@ -569,21 +929,26 @@ VertexBufferClass * Renderer::Create_Rewritable_Vertex_Buffer(const RenderBuffer
     if (!Can_Create_Rewritable_Buffer(desc, Role::Vertex))
         return nullptr;
 
-    // XYZDUV1 is the first migrated producer. Compare the layout before passing its FVF to DX8.
-    VertexLayout expected;
-    if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZDUV1, desc.stride_bytes, expected) ||
-        desc.layout.count != expected.count)
-        return nullptr;
-    for (unsigned i = 0; i < expected.count; ++i)
+    constexpr unsigned supported[] = {DX8_FVF_XYZDUV1, DX8_FVF_XYZDUV2, DX8_FVF_XYZNUV2, DX8_FVF_XYZNDUV2};
+    unsigned matchedFVF = 0;
+    for (unsigned fvf : supported)
     {
-        const Attribute & actual = desc.layout.attributes[i];
-        const Attribute & native = expected.attributes[i];
-        if (actual.semantic != native.semantic || actual.semantic_index != native.semantic_index ||
-            actual.type != native.type || actual.byte_offset != native.byte_offset)
-            return nullptr;
+        VertexLayout expected;
+        if (DX8VertexLayout::TryDecode(fvf, desc.stride_bytes, expected) && desc.layout.count == expected.count &&
+            std::equal(expected.attributes, expected.attributes + expected.count, desc.layout.attributes,
+                [](const Attribute &a, const Attribute &b) {
+                    return a.semantic == b.semantic && a.semantic_index == b.semantic_index &&
+                        a.type == b.type && a.byte_offset == b.byte_offset;
+                }))
+        {
+            matchedFVF = fvf;
+            break;
+        }
     }
+    if (!matchedFVF)
+        return nullptr;
 
-    auto * buffer = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZDUV1, static_cast<unsigned short>(desc.element_count),
+    auto * buffer = NEW_REF(DX8VertexBufferClass, (matchedFVF, static_cast<unsigned short>(desc.element_count),
                                                   DX8VertexBufferClass::USAGE_DEFAULT, false));
     if (!buffer->Get_DX8_Vertex_Buffer())
         REF_PTR_RELEASE(buffer);
@@ -615,6 +980,89 @@ bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass & access, const void
     if (!uploaded)
         access.Retire_DX8_Buffer();
     return uploaded;
+}
+
+void Renderer::Submit_2D_Triangles(const Render2DTriangles & batch, const ShaderClass & shader, bool grayscale)
+{
+    if (!DX8Wrapper::_Get_D3D_Device8() || !batch.vertex_count || !batch.index_count ||
+        batch.vertex_count > RenderBuffers::MaxElements || batch.index_count > RenderBuffers::MaxElements ||
+        batch.index_count % 3 != 0)
+        return;
+
+    DX8_THREAD_ASSERT();
+    DX8_Assert();
+    DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type,
+                                  static_cast<unsigned short>(batch.vertex_count));
+    if (!vertices.VertexBuffer)
+        return;
+
+    auto * buffer = static_cast<DX8VertexBufferClass *>(vertices.VertexBuffer);
+    const auto & format = vertices.FVF_Info();
+    const unsigned stride = format.Get_FVF_Size();
+    const bool uploaded = DX8StreamingBufferWrite::Write(buffer->Get_DX8_Vertex_Buffer(),
+        buffer->Get_Vertex_Count(), stride, vertices.VertexBufferOffset, batch.vertex_count, D3DLOCK_NOSYSLOCK,
+        [&](unsigned char * destination, unsigned) {
+            for (unsigned i = 0; i < batch.vertex_count; ++i, destination += stride)
+            {
+                const Vector3 position(batch.positions[i].X, batch.positions[i].Y, batch.z);
+                const auto color = static_cast<unsigned>(batch.colors[i]);
+                std::memcpy(destination + format.Get_Location_Offset(), &position, sizeof(position));
+                std::memcpy(destination + format.Get_Diffuse_Offset(), &color, sizeof(color));
+                std::memcpy(destination + format.Get_Tex_Offset(0), &batch.uv[i], sizeof(batch.uv[i]));
+            }
+        });
+    if (!uploaded)
+    {
+        vertices.Retire_DX8_Buffer();
+        return;
+    }
+
+    DynamicIBAccessClass indices(BUFFER_TYPE_DYNAMIC_DX8, static_cast<unsigned short>(batch.index_count));
+    if (!Upload_Dynamic_Indices(indices, batch.indices))
+        return;
+
+    Set_Vertex_Buffer(vertices);
+    Set_Index_Buffer(indices, 0);
+    if (grayscale)
+        Apply_2D_Grayscale_State();
+    else
+        Set_Shader(shader);
+    Draw_Triangles(0, static_cast<unsigned short>(batch.index_count / 3), 0,
+                   static_cast<unsigned short>(batch.vertex_count));
+}
+
+void Renderer::Set_Projected_Alpha_Mask(TextureClass *, const Matrix4x4 *) {}
+bool Renderer::Is_Projected_Alpha_Mask_Active() { return false; }
+
+bool Renderer::Draw_Viewport_Effect(const Render2DTriangles &, const RenderViewport &,
+                                     const ShaderClass &, TextureClass &, const RenderViewportEffect &)
+{
+    return false;
+}
+
+void Renderer::Draw_2D_Triangles(const Render2DTriangles &batch, const RenderViewport &viewport,
+                                 const ShaderClass &shader, TextureClass *texture, bool grayscale)
+{
+    Matrix4x4 view, projection;
+    const Matrix4x4 identity(true);
+    Get_Transform(RenderTransform_View, view);
+    Get_Transform(RenderTransform_Projection, projection);
+
+    Set_Viewport(viewport);
+    Set_Texture(0, texture);
+    auto *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+    Set_Material(material);
+    REF_PTR_RELEASE(material);
+    Set_World_Identity();
+    Set_View_Identity();
+    Set_Transform(RenderTransform_Projection, identity);
+
+    Submit_2D_Triangles(batch, shader, grayscale);
+
+    Set_Transform(RenderTransform_View, view);
+    Set_Transform(RenderTransform_Projection, projection);
+    if (grayscale)
+        ShaderClass::Invalidate();
 }
 
 bool Renderer::Upload_Dynamic_Indices(DynamicIBAccessClass & access, const unsigned short * source)
@@ -861,6 +1309,10 @@ void Renderer::Set_Blend_Enable(bool value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHABLENDENABLE,value ? TRUE : FALSE,mode);
 }
+void Renderer::Set_Blend_Operation(BlendOperation value, StateWrite mode)
+{
+    Write_Render_State(D3DRS_BLENDOP, value == BlendOperation::ReverseSubtract ? D3DBLENDOP_REVSUBTRACT : D3DBLENDOP_ADD, mode);
+}
 bool Renderer::Supports_Color_Write_Mask()
 {
     return (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & D3DPMISCCAPS_COLORWRITEENABLE) != 0;
@@ -887,6 +1339,8 @@ void Renderer::Set_Alpha_Compare(Compare value, StateWrite mode)
 {
     Write_Render_State(D3DRS_ALPHAFUNC,To_D3D_Compare(value),mode);
 }
+void Renderer::Set_Tree_Sway(const Vector3 *, unsigned) {}
+
 void Renderer::Set_Normalize_Normals(bool value)
 {
     DX8Wrapper::Set_DX8_Render_State(D3DRS_NORMALIZENORMALS, value ? TRUE : FALSE);
@@ -898,7 +1352,13 @@ void Renderer::Set_Cull(Cull value, StateWrite mode)
 
 void Renderer::Set_Fill_Mode(FillMode value)
 {
-    const auto fill = value == FillMode::Wireframe ? D3DFILL_WIREFRAME : D3DFILL_SOLID;
+    D3DFILLMODE fill = D3DFILL_SOLID;
+    switch (value)
+    {
+        case FillMode::Solid: break;
+        case FillMode::Wireframe: fill = D3DFILL_WIREFRAME; break;
+        case FillMode::Point: fill = D3DFILL_POINT; break;
+    }
     DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE, fill);
 }
 
@@ -1023,6 +1483,26 @@ void Renderer::Set_Camera_Space_Texture_Coordinates(unsigned stage)
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
     DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
 }
+void Renderer::Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform)
+{
+    Matrix4x4 projected = transform;
+    projected[2] = transform[3];
+    DX8Wrapper::Set_Transform(static_cast<D3DTRANSFORMSTATETYPE>(D3DTS_TEXTURE0 + stage), projected);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_PROJECTED | D3DTTFF_COUNT3);
+}
+
+void Renderer::Set_Water_Highlights(bool, bool, float, float) {}
+void Renderer::Set_Screen_Texture_Coordinates(unsigned) {}
+
+void Renderer::Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine)
+{
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT00, F2DW(cosine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT01, F2DW(-sine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT10, F2DW(sine));
+    DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_BUMPENVMAT11, F2DW(cosine));
+}
+
 void Renderer::Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                   const Matrix4x4 & transform)
 {

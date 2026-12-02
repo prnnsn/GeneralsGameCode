@@ -22,12 +22,17 @@
 
 #include "W3DDevice/GameClient/W3DProfilerFrameCapture.h"
 
+#include "WW3D2/Renderer.h"
+#include "WW3D2/RenderReadback.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/ww3dformat.h"
 #include "WWMath/wwmath.h"
+#include <algorithm>
 #include <cstring>
 
 W3DProfilerFrameCapture::W3DProfilerFrameCapture()
@@ -36,11 +41,13 @@ W3DProfilerFrameCapture::W3DProfilerFrameCapture()
 
 W3DProfilerFrameCapture::~W3DProfilerFrameCapture()
 {
+#ifndef RTS_DX11_GAME
 	if (m_swizzleShader)
 	{
 		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_swizzleShader);
 		m_swizzleShader = 0;
 	}
+#endif
 }
 
 bool W3DProfilerFrameCapture::ShouldReuseLastCapture(UnsignedInt currentTimeMs) const
@@ -52,7 +59,7 @@ bool W3DProfilerFrameCapture::ShouldReuseLastCapture(UnsignedInt currentTimeMs) 
 
 void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt displayHeight)
 {
-	if (!PROFILER_IS_CONNECTED)
+	if (!PROFILER_IS_CONNECTED || !displayWidth || !displayHeight)
 		return;
 
 	// the profiler expects an image every render frame. resend the last capture if we're inside the capture interval.
@@ -63,6 +70,39 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		return;
 	}
 
+#ifdef RTS_DX11_GAME
+	{
+		RenderReadback::Image frame;
+		if (!Renderer::Read_Back_Buffer(frame) ||
+			(frame.format != WW3D_FORMAT_A8R8G8B8 && frame.format != WW3D_FORMAT_X8R8G8B8))
+			return;
+
+		const unsigned thumbnailWidth = PROFILER_FRAME_IMAGE_SIZE;
+		const auto aspect = static_cast<float>(frame.height) / frame.width;
+		const unsigned thumbnailHeight = std::clamp(
+			static_cast<int>(WWMath::Roundf(thumbnailWidth * aspect)), 1, static_cast<int>(thumbnailWidth));
+		m_lastCapturePixels.resize(thumbnailWidth * thumbnailHeight * 4);
+		for (unsigned y = 0; y < thumbnailHeight; ++y)
+		{
+			const auto *row = frame.bytes.data() + (y * frame.height / thumbnailHeight) * frame.rowPitch;
+			auto *output = m_lastCapturePixels.data() + y * thumbnailWidth * 4;
+			for (unsigned x = 0; x < thumbnailWidth; ++x)
+			{
+				const auto *pixel = row + (x * frame.width / thumbnailWidth) * 4;
+				*output++ = pixel[2];
+				*output++ = pixel[1];
+				*output++ = pixel[0];
+				*output++ = 255;
+			}
+		}
+
+		m_lastCaptureHeight = thumbnailHeight;
+		m_lastCaptureTimeMs = currentTimeMs;
+		PROFILER_FRAME_IMAGE(m_lastCapturePixels.data(), thumbnailWidth, thumbnailHeight, 0, false);
+		return;
+	}
+
+#else
 	// create swizzle shader to convert BGRA to RGBA
 	// TheSuperHackers @todo In DX9 with ps2.0 this shader will be much simpler
 	if (!m_swizzleShader)
@@ -246,6 +286,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	intermediateTexture = nullptr;
 	REF_PTR_RELEASE(surfaceClass);
 	REF_PTR_RELEASE(renderTarget);
+#endif
 }
 
 #endif // PROFILER_ENABLED

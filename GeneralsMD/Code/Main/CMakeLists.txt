@@ -1,8 +1,9 @@
 add_executable(z_generals WIN32)
 
 # Use a binary name that doesn't conflict with original game.
-if("${CMAKE_SYSTEM}" MATCHES "Windows")
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
+if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
+    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh-dx11${RTS_BUILD_OUTPUT_SUFFIX}")
+    target_compile_definitions(z_generals PRIVATE RTS_DX11_GAME)
 else()
     set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
 endif()
@@ -49,6 +50,19 @@ target_sources(z_generals PRIVATE
     WinMain.cpp
     WinMain.h
 )
+
+option(RTS_BUILD_DX11_STARTUP_CHECK "Enable the Zero Hour DX11 startup diagnostic" OFF)
+if(RTS_BUILD_DX11_STARTUP_CHECK)
+    if(NOT WIN32 OR IS_VS6_BUILD)
+        message(FATAL_ERROR "The Zero Hour DX11 startup diagnostic requires a modern Windows toolchain")
+    endif()
+    target_sources(z_generals PRIVATE
+        DX11StartupCheck.cpp
+        DX11StartupCheck.h
+    )
+    target_compile_definitions(z_generals PRIVATE RTS_DX11_STARTUP_CHECK)
+    target_link_libraries(z_generals PRIVATE corei_ww3d2_dx11_runtime)
+endif()
 
 # RC files optional for MinGW builds
 # Icon: LoadIcon() handles missing resource gracefully (uses default system icon)

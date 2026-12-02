@@ -47,7 +47,7 @@
 #include "camera.h"
 #include "matpass.h"
 #include "assetmgr.h"
-#include "dx8wrapper.h"
+#include "Renderer.h"
 
 
 // DEBUG DEBUG
@@ -724,18 +724,31 @@ bool TexProjectClass::Compute_Texture
 
 	if (rtarget != nullptr)
 	{
-		// set projector for render context KJM
-		context->Texture_Projector=this;
-
 		/*
 		** Set the render target
 		*/
-		DX8Wrapper::Set_Render_Target_With_Z (rtarget,ztarget);
+		if (!Renderer::Set_Render_Target_Texture(rtarget, ztarget))
+			return false;
+		context->Texture_Projector=this;
 
 		/*
 		** Set up the camera
 		*/
 		Configure_Camera(context->Camera);
+
+		if (!Renderer::Supports_Legacy_Shader_Programs() && context->RenderType == SpecialRenderInfoClass::RENDER_SHADOW)
+		{
+			Renderer::Clear(true, true, Vector3(1.0f, 1.0f, 1.0f));
+			context->Camera.Apply();
+			Renderer::Set_Fill_Mode(Renderer::FillMode::Solid);
+			const auto channels = Renderer::Get_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+			Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB);
+			model->Special_Render(*context);
+			Renderer::Set_Color_Write_Mask(channels);
+			Renderer::Set_Texture(0, nullptr);
+			Renderer::Restore_Default_Render_Target();
+			return true;
+		}
 
 		/*
 		** Render the object
@@ -758,7 +771,7 @@ bool TexProjectClass::Compute_Texture
 		}
 		WW3D::Activate_Snapshot(snapshot);	// End_Render() ends the shapsnot, so restore the state
 
-		DX8Wrapper::Set_Render_Target((IDirect3DSurface8 *)nullptr);
+		Renderer::Restore_Default_Render_Target();
 		return renderResult == WW3D_ERROR_OK;
 	}
 

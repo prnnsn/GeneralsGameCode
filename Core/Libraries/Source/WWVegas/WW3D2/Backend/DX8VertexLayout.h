@@ -26,24 +26,24 @@ inline bool Append(VertexLayout & layout, Semantic semantic, unsigned index, Ele
 // shader-specific declarations are deliberately not converted in this stage.
 inline bool TryDecode(unsigned fvf, std::uint32_t producer_stride, VertexLayout & out)
 {
-    const unsigned position = fvf & D3DFVF_POSITION_MASK;
-    const unsigned tex_count = (fvf & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
-    if ((position != D3DFVF_XYZ && position != D3DFVF_XYZRHW) || tex_count > 8 ||
-        (position == D3DFVF_XYZRHW && (fvf & D3DFVF_NORMAL)))
+    const unsigned position = fvf & W3DFVF::PositionMask;
+    const unsigned tex_count = (fvf & W3DFVF::TexCountMask) >> W3DFVF::TexCountShift;
+    if ((position != W3DFVF::Position && position != W3DFVF::TransformedPosition) || tex_count > W3DFVF::MaxTexCoords ||
+        (position == W3DFVF::TransformedPosition && (fvf & W3DFVF::Normal)))
         return false;
-    unsigned allowed = D3DFVF_POSITION_MASK | D3DFVF_NORMAL | D3DFVF_PSIZE |
-                       D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEXCOUNT_MASK;
+    unsigned allowed = W3DFVF::PositionMask | W3DFVF::Normal | W3DFVF::PointSize |
+                       W3DFVF::Diffuse | W3DFVF::Specular | W3DFVF::TexCountMask;
     VertexLayout layout = {};
-    if (!Append(layout, position == D3DFVF_XYZ ? Semantic::Position : Semantic::TransformedPosition,
-                0, position == D3DFVF_XYZ ? ElementType::Float3 : ElementType::Float4))
+    if (!Append(layout, position == W3DFVF::Position ? Semantic::Position : Semantic::TransformedPosition,
+                0, position == W3DFVF::Position ? ElementType::Float3 : ElementType::Float4))
         return false;
-    if ((fvf & D3DFVF_NORMAL) && !Append(layout, Semantic::Normal, 0, ElementType::Float3))
+    if ((fvf & W3DFVF::Normal) && !Append(layout, Semantic::Normal, 0, ElementType::Float3))
         return false;
-    if ((fvf & D3DFVF_PSIZE) && !Append(layout, Semantic::PointSize, 0, ElementType::Float1))
+    if ((fvf & W3DFVF::PointSize) && !Append(layout, Semantic::PointSize, 0, ElementType::Float1))
         return false;
-    if ((fvf & D3DFVF_DIFFUSE) && !Append(layout, Semantic::Diffuse, 0, ElementType::PackedArgb8))
+    if ((fvf & W3DFVF::Diffuse) && !Append(layout, Semantic::Diffuse, 0, ElementType::PackedArgb8))
         return false;
-    if ((fvf & D3DFVF_SPECULAR) && !Append(layout, Semantic::Specular, 0, ElementType::PackedArgb8))
+    if ((fvf & W3DFVF::Specular) && !Append(layout, Semantic::Specular, 0, ElementType::PackedArgb8))
         return false;
     for (unsigned i = 0; i < tex_count; ++i)
     {

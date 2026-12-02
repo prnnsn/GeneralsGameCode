@@ -33,7 +33,7 @@
 #include "Common/GameType.h"
 #include "Common/GlobalData.h"
 #include "Common/ModelState.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/dx8cleanuphook.h"
 
 //#include "GameLogic/Module/BodyModule.h" -- Yikes... not necessary to include this! (KM)
 enum BodyDamageType CPP_11(: Int); //Ahhhh much better!
@@ -51,7 +51,9 @@ class DrawObject;
 class CWorldBuilderView;
 class BuildListInfo;
 class TransRenderObj;
+#ifndef RTS_DX11_GAME
 struct ID3DXFont;
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 // WbView3d view
@@ -212,7 +214,9 @@ private:
 	Bool										m_showLetterbox;
 
 
+#ifndef RTS_DX11_GAME
 	ID3DXFont*							m3DFont;
+#endif
 	Int											m_pickPixels;
 	Int											m_partialMapSize;
 

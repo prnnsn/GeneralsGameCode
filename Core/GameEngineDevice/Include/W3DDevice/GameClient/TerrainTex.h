@@ -57,6 +57,9 @@ public:
 	int update(WorldHeightMap *htMap); ///< Sets the pixels, and returns the actual height of the texture.
 	Bool updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell); ///< Sets the pixels.
 	void setLOD(Int LOD);
+
+private:
+	void writeAtlas(WorldHeightMap &htMap, unsigned char *pixels, unsigned pitch, unsigned level);
 };
 
 

@@ -44,8 +44,9 @@
 #include "WWLib/Vector.h"
 #include "WWMath/vp.h"
 #include "WWMath/matrix4.h"
-#include "dx8wrapper.h"
+#include "RenderColor.h"
 #include "Renderer.h"
+#include "RenderBuffer.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
 #include "rinfo.h"
@@ -95,7 +96,7 @@ VectorClass<Vector2>			VertexUV;		// vertex texture coords
 #define MAX_QUAD_POINTS		MAX_VB_SIZE/4
 #define MAX_QUAD_IB_SIZE	6*MAX_QUAD_POINTS
 
-DX8IndexBufferClass			*Tris, *Quads;						// Index buffers.
+IndexBufferClass			*Tris, *Quads;						// Index buffers.
 SortingIndexBufferClass		*SortingTris, *SortingQuads;	// Sorting index buffers.
 
 PointGroupClass::PointGroupClass() :
@@ -534,7 +535,8 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	const bool sort = Billboard &&
 	                  Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO &&
 	                  Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE &&
-	                  WW3D::Is_Sorting_Enabled();
+	                  WW3D::Is_Sorting_Requested();
+	const bool nativeSort = sort && !Renderer::Supports_Legacy_Shader_Programs();
 
 	IndexBufferClass *indexbuffer;
 	int	verticesperprimitive;/// lorenzen fixed
@@ -564,7 +566,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			const FVFInfoClass& fvfinfo=PointVerts.FVF_Info();
 
 			// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
-			const unsigned defaultColor = current_diffuse ? 0u : DX8Wrapper::Convert_Color_Clamp(
+			const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 				Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 			const Vector4 *lastDiffuse = nullptr;
 			unsigned lastColor = defaultColor;
@@ -579,7 +581,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 				if (current_diffuse) {
 					const Vector4 *diffuse = &VertexDiffuse[i];
 					if (!lastDiffuse || std::memcmp(diffuse, lastDiffuse, sizeof(Vector4)) != 0) {
-						lastColor = DX8Wrapper::Convert_Color_Clamp(*diffuse);
+						lastColor = RenderColor::Convert_Color_Clamp(*diffuse);
 						lastDiffuse = diffuse;
 					}
 					*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset()) = lastColor;
@@ -591,7 +593,20 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			}
 		}
 
-		Renderer::Set_Index_Buffer(indexbuffer, 0);
+		if (nativeSort)
+		{
+			const auto *cpuIndices = static_cast<SortingIndexBufferClass *>(indexbuffer);
+			const auto count = static_cast<unsigned short>(delta / verticesperprimitive * 3);
+			DynamicIBAccessClass staged(BUFFER_TYPE_DYNAMIC_SORTING, count);
+			if (!Renderer::Upload_Dynamic_Indices(staged, cpuIndices->Peek_Indices()))
+			{
+				current += delta;
+				continue;
+			}
+			Renderer::Set_Index_Buffer(staged, 0);
+		}
+		else
+			Renderer::Set_Index_Buffer(indexbuffer, 0);
 		Renderer::Set_Vertex_Buffer(PointVerts);
 
 		if ( sort )
@@ -1139,24 +1154,28 @@ void PointGroupClass::_Init()
 	}
 
 	// Create the IBs
-	Tris=NEW_REF(DX8IndexBufferClass,(MAX_TRI_IB_SIZE));
-	Quads=NEW_REF(DX8IndexBufferClass,(MAX_QUAD_IB_SIZE));
+	const RenderBuffers::BufferDesc triangleIndices = {RenderBuffers::Role::Index, RenderBuffers::Storage::Gpu,
+		RenderBuffers::Update::Rewritable, RenderBuffers::Recreation::Regenerate,
+		MAX_TRI_IB_SIZE, sizeof(unsigned short), RenderBuffers::IndexFormat::UInt16, {}};
+	auto quadIndices = triangleIndices;
+	quadIndices.element_count = MAX_QUAD_IB_SIZE;
+	Tris = Renderer::Create_Rewritable_Index_Buffer(triangleIndices);
+	Quads = Renderer::Create_Rewritable_Index_Buffer(quadIndices);
 	SortingTris=NEW_REF(SortingIndexBufferClass,(MAX_TRI_IB_SIZE));
 	SortingQuads=NEW_REF(SortingIndexBufferClass,(MAX_QUAD_IB_SIZE));
 
 	// Fill up the IBs
 	{
-		DX8IndexBufferClass::WriteLockClass locktris(Tris);
-		unsigned short *ib=locktris.Get_Index_Array();
-		for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
+		Renderer::BufferWrite locktris(Tris, 0, MAX_TRI_IB_SIZE);
+		if (auto *ib = static_cast<unsigned short *>(locktris.Data()))
+			for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
 	}
 
 	{
 		unsigned short vert=0;
-		DX8IndexBufferClass::WriteLockClass lockquads(Quads);
-		unsigned short *ib=lockquads.Get_Index_Array();
-		vert=0;
-		for (i=0; i<MAX_QUAD_IB_SIZE; i+=6)
+		Renderer::BufferWrite lockquads(Quads, 0, MAX_QUAD_IB_SIZE);
+		auto *ib = static_cast<unsigned short *>(lockquads.Data());
+		for (i=0; ib && i<MAX_QUAD_IB_SIZE; i+=6)
 		{
 /// @todo lorenzen sez: pointer arithmetic like "++ib=vert+1"
 
@@ -1428,7 +1447,9 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 		// Enable sorting if the primitives are translucent and alpha testing is not enabled.
 		// TheSuperHackers @info Volumetric particles, both billboarded and ground-aligned, must have sorting enabled to
 		// ensure accurate alpha-blending because these particles have stacked layers that don't face the camera straight on.
-		const bool sort = (Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) && (Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) && (WW3D::Is_Sorting_Enabled());
+		const bool sort = Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO &&
+		                  Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE &&
+		                  WW3D::Is_Sorting_Requested();
 
 		IndexBufferClass *indexbuffer;
 		int	verticesperprimitive;/// lorenzen fixed
@@ -1459,7 +1480,7 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 
 
 				// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
-				const unsigned defaultColor = current_diffuse ? 0u : DX8Wrapper::Convert_Color_Clamp(
+				const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 					Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 				const Vector4 *lastDiffuse = nullptr;
 				unsigned lastColor = defaultColor;
@@ -1475,7 +1496,7 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 					if (current_diffuse) {
 						const Vector4 *diffuse = &VertexDiffuse[i];
 						if (!lastDiffuse || std::memcmp(diffuse, lastDiffuse, sizeof(Vector4)) != 0) {
-							lastColor = DX8Wrapper::Convert_Color_Clamp(*diffuse);
+							lastColor = RenderColor::Convert_Color_Clamp(*diffuse);
 							lastDiffuse = diffuse;
 						}
 						*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset()) = lastColor;

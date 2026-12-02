@@ -38,65 +38,66 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "dx8fvf.h"
+#include "WWLib/bittype.h"
 #include "WWLib/wwstring.h"
 
 unsigned FVFInfoClass::Get_FVF_Vertex_Size(unsigned FVF)
 {
 	unsigned size=0;
 
-	switch (FVF&D3DFVF_POSITION_MASK)
+	switch (FVF&W3DFVF::PositionMask)
 	{
-	case D3DFVF_XYZ:
+	case W3DFVF::Position:
 		size+=3*sizeof(float);
 		break;
-	case D3DFVF_XYZRHW:
-	case D3DFVF_XYZB1:
+	case W3DFVF::TransformedPosition:
+	case W3DFVF::Blend1:
 		size+=4*sizeof(float);
 		break;
-	case D3DFVF_XYZB2:
+	case W3DFVF::Blend2:
 		size+=5*sizeof(float);
 		break;
-	case D3DFVF_XYZB3:
+	case W3DFVF::Blend3:
 		size+=6*sizeof(float);
 		break;
-	case D3DFVF_XYZB4:
+	case W3DFVF::Blend4:
 		size+=7*sizeof(float);
 		break;
-	case D3DFVF_XYZB5:
+	case W3DFVF::Blend5:
 		size+=8*sizeof(float);
 		break;
 	}
 
-	if (FVF&D3DFVF_NORMAL)
+	if (FVF&W3DFVF::Normal)
 	{
 		size+=3*sizeof(float);
 	}
-	if (FVF&D3DFVF_PSIZE)
+	if (FVF&W3DFVF::PointSize)
 	{
 		size+=sizeof(float);
 	}
-	if (FVF&D3DFVF_DIFFUSE)
+	if (FVF&W3DFVF::Diffuse)
 	{
-		size+=sizeof(DWORD);
+		size+=sizeof(uint32);
 	}
-	if (FVF&D3DFVF_SPECULAR)
+	if (FVF&W3DFVF::Specular)
 	{
-		size+=sizeof(DWORD);
+		size+=sizeof(uint32);
 	}
 
-	const unsigned tex_count=(FVF&D3DFVF_TEXCOUNT_MASK)>>D3DFVF_TEXCOUNT_SHIFT;
+	const unsigned tex_count=(FVF&W3DFVF::TexCountMask)>>W3DFVF::TexCountShift;
 	for (unsigned i=0; i<tex_count; ++i)
 	{
-		const unsigned format=FVF&D3DFVF_TEXCOORDSIZE1(i);
-		if (format==D3DFVF_TEXCOORDSIZE1(i))
+		const unsigned format=FVF&W3DFVF::TexCoordBits(W3DFVF::Coord1, i);
+		if (format==W3DFVF::TexCoordBits(W3DFVF::Coord1, i))
 		{
 			size+=sizeof(float);
 		}
-		else if (format==D3DFVF_TEXCOORDSIZE3(i))
+		else if (format==W3DFVF::TexCoordBits(W3DFVF::Coord3, i))
 		{
 			size+=3*sizeof(float);
 		}
-		else if (format==D3DFVF_TEXCOORDSIZE4(i))
+		else if (format==W3DFVF::TexCoordBits(W3DFVF::Coord4, i))
 		{
 			size+=4*sizeof(float);
 		}
@@ -117,29 +118,29 @@ FVFInfoClass::FVFInfoClass(unsigned FVF_)
 	location_offset=0;
 	blend_offset=location_offset;
 
-	if ((FVF&D3DFVF_XYZ)==D3DFVF_XYZ) blend_offset+=3*sizeof(float);
+	if ((FVF&W3DFVF::Position)==W3DFVF::Position) blend_offset+=3*sizeof(float);
 	normal_offset=blend_offset;
 
-	if ( ((FVF&D3DFVF_XYZB4)==D3DFVF_XYZB4) &&
-		  ((FVF&D3DFVF_LASTBETA_UBYTE4)==D3DFVF_LASTBETA_UBYTE4) ) normal_offset+=3*sizeof(float)+sizeof(DWORD);
+	if ( ((FVF&W3DFVF::Blend4)==W3DFVF::Blend4) &&
+		  ((FVF&W3DFVF::LastBetaUByte4)==W3DFVF::LastBetaUByte4) ) normal_offset+=3*sizeof(float)+sizeof(uint32);
 	diffuse_offset=normal_offset;
 
-	if ((FVF&D3DFVF_NORMAL)==D3DFVF_NORMAL) diffuse_offset+=3*sizeof(float);
+	if ((FVF&W3DFVF::Normal)==W3DFVF::Normal) diffuse_offset+=3*sizeof(float);
 	specular_offset=diffuse_offset;
 
-	if ((FVF&D3DFVF_DIFFUSE)==D3DFVF_DIFFUSE) specular_offset+=sizeof(DWORD);
+	if ((FVF&W3DFVF::Diffuse)==W3DFVF::Diffuse) specular_offset+=sizeof(uint32);
 	texcoord_offset[0]=specular_offset;
 
-	if ((FVF&D3DFVF_SPECULAR)==D3DFVF_SPECULAR) texcoord_offset[0]+=sizeof(DWORD);
+	if ((FVF&W3DFVF::Specular)==W3DFVF::Specular) texcoord_offset[0]+=sizeof(uint32);
 
-	for (unsigned int i=1; i<D3DDP_MAXTEXCOORD; i++)
+	for (unsigned int i=1; i<W3DFVF::MaxTexCoords; i++)
 	{
 		texcoord_offset[i]=texcoord_offset[i-1];
 
-		if ((int(FVF)&D3DFVF_TEXCOORDSIZE1(i-1))==D3DFVF_TEXCOORDSIZE1(i-1)) texcoord_offset[i]+=sizeof(float);
-		else if ((int(FVF)&D3DFVF_TEXCOORDSIZE2(i-1))==D3DFVF_TEXCOORDSIZE2(i-1)) texcoord_offset[i]+=2*sizeof(float);
-		else if ((int(FVF)&D3DFVF_TEXCOORDSIZE3(i-1))==D3DFVF_TEXCOORDSIZE3(i-1)) texcoord_offset[i]+=3*sizeof(float);
-		else if ((int(FVF)&D3DFVF_TEXCOORDSIZE4(i-1))==D3DFVF_TEXCOORDSIZE4(i-1)) texcoord_offset[i]+=4*sizeof(float);
+		if ((int(FVF)&W3DFVF::TexCoordBits(W3DFVF::Coord1, i-1))==W3DFVF::TexCoordBits(W3DFVF::Coord1, i-1)) texcoord_offset[i]+=sizeof(float);
+		else if ((int(FVF)&W3DFVF::TexCoordBits(W3DFVF::Coord2, i-1))==W3DFVF::TexCoordBits(W3DFVF::Coord2, i-1)) texcoord_offset[i]+=2*sizeof(float);
+		else if ((int(FVF)&W3DFVF::TexCoordBits(W3DFVF::Coord3, i-1))==W3DFVF::TexCoordBits(W3DFVF::Coord3, i-1)) texcoord_offset[i]+=3*sizeof(float);
+		else if ((int(FVF)&W3DFVF::TexCoordBits(W3DFVF::Coord4, i-1))==W3DFVF::TexCoordBits(W3DFVF::Coord4, i-1)) texcoord_offset[i]+=4*sizeof(float);
 	}
 }
 

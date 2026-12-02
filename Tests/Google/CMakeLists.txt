@@ -9,6 +9,9 @@ if(RTS_BUILD_ZEROHOUR)
         z_wwaudio
         zi_always
     )
+    if(NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
+        target_link_libraries(z_googletest PRIVATE corei_googletest_dx8)
+    endif()
     add_test(NAME z_googletest COMMAND z_googletest)
 endif()
 
@@ -20,5 +23,8 @@ if(RTS_BUILD_GENERALS)
         g_wwaudio
         gi_always
     )
+    if(NOT RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
+        target_link_libraries(g_googletest PRIVATE corei_googletest_dx8)
+    endif()
     add_test(NAME g_googletest COMMAND g_googletest)
 endif()

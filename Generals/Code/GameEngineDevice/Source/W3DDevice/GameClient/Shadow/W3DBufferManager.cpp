@@ -23,6 +23,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 
+#ifndef RTS_DX11_GAME
 #include "Common/Debug.h"
 #include "W3DDevice/GameClient/W3DBufferManager.h"
 
@@ -30,24 +31,24 @@ W3DBufferManager *TheW3DBufferManager=nullptr;	//singleton
 
 static int FVFTypeIndexList[]=
 {
-	D3DFVF_XYZ,
-	D3DFVF_XYZ|D3DFVF_DIFFUSE,
-	D3DFVF_XYZ|D3DFVF_TEX1,
-	D3DFVF_XYZ|D3DFVF_DIFFUSE|D3DFVF_TEX1,
-	D3DFVF_XYZ|D3DFVF_TEX2,
-	D3DFVF_XYZ|D3DFVF_DIFFUSE|D3DFVF_TEX2,
-	D3DFVF_XYZ|D3DFVF_NORMAL,
-	D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE,
-	D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1,
-	D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX1,
-	D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX2,
-	D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX2,
-	D3DFVF_XYZRHW,
-	D3DFVF_XYZRHW|D3DFVF_DIFFUSE,
-	D3DFVF_XYZRHW|D3DFVF_TEX1,
-	D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1,
-	D3DFVF_XYZRHW|D3DFVF_TEX2,
-	D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX2
+	W3DFVF::Position,
+	W3DFVF::Position|W3DFVF::Diffuse,
+	W3DFVF::Position|W3DFVF::Tex1,
+	W3DFVF::Position|W3DFVF::Diffuse|W3DFVF::Tex1,
+	W3DFVF::Position|W3DFVF::Tex2,
+	W3DFVF::Position|W3DFVF::Diffuse|W3DFVF::Tex2,
+	W3DFVF::Position|W3DFVF::Normal,
+	W3DFVF::Position|W3DFVF::Normal|W3DFVF::Diffuse,
+	W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex1,
+	W3DFVF::Position|W3DFVF::Normal|W3DFVF::Diffuse|W3DFVF::Tex1,
+	W3DFVF::Position|W3DFVF::Normal|W3DFVF::Tex2,
+	W3DFVF::Position|W3DFVF::Normal|W3DFVF::Diffuse|W3DFVF::Tex2,
+	W3DFVF::TransformedPosition,
+	W3DFVF::TransformedPosition|W3DFVF::Diffuse,
+	W3DFVF::TransformedPosition|W3DFVF::Tex1,
+	W3DFVF::TransformedPosition|W3DFVF::Diffuse|W3DFVF::Tex1,
+	W3DFVF::TransformedPosition|W3DFVF::Tex2,
+	W3DFVF::TransformedPosition|W3DFVF::Diffuse|W3DFVF::Tex2
 };
 static_assert(ARRAY_SIZE(FVFTypeIndexList) == W3DBufferManager::MAX_FVF, "Incorrect array size");
 
@@ -453,3 +454,4 @@ W3DBufferManager::W3DIndexBufferSlot * W3DBufferManager::allocateSlotStorage(Int
 
 	return nullptr;
 }
+#endif

@@ -165,8 +165,8 @@ public:
 					MAX_BRIDGE_INDEX=2*8000,
 					MAX_BRIDGES=200};
 protected:
-	DX8VertexBufferClass	*m_vertexBridge;	///<Bridge vertex buffer.
-	DX8IndexBufferClass			*m_indexBridge;	///<indices defining a triangles for the bridge drawing.
+	VertexBufferClass	*m_vertexBridge;	///<Bridge vertex buffer.
+	IndexBufferClass			*m_indexBridge;	///<indices defining a triangles for the bridge drawing.
 	VertexMaterialClass *m_vertexMaterial;
 	TextureClass *m_bridgeTexture;	///<Bridges texture
 	Int			m_curNumBridgeVertices; ///<Number of vertices used in m_vertexBridge.

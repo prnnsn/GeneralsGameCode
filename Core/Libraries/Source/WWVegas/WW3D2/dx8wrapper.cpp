@@ -48,6 +48,7 @@
 #endif
 
 #include "dx8wrapper.h"
+#include "RenderStartup.h"
 #include "dx8fvf.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
@@ -71,7 +72,9 @@
 #include "textureloader.h"
 #include "missingtexture.h"
 #include "WWLib/thread.h"
+#ifndef RTS_DX11_GAME
 #include <d3dx8core.h>
+#endif
 #include "WWDebug/wwprofile.h"
 #include "WWLib/ffactory.h"
 #include "dx8caps.h"
@@ -81,6 +84,8 @@
 #include "WWLib/bound.h"
 #include "DbgHelpGuard.h"
 #include <Utility/bit_adapter.h>
+#include <cstddef>
+#include <cstring>
 
 #include "shdlib.h"
 
@@ -92,11 +97,6 @@ const D3DMULTISAMPLE_TYPE DEFAULT_MSAA = D3DMULTISAMPLE_NONE;
 
 DX8FrameStatistics DX8Wrapper::FrameStatistics;
 static DX8FrameStatistics LastFrameStatistics;
-
-bool DX8Wrapper_IsWindowed = true;
-
-// FPU_PRESERVE
-int DX8Wrapper_PreserveFPU = 0;
 
 /***********************************************************************************
 **
@@ -290,7 +290,7 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 	Render2DClass::Set_Screen_Resolution( RectClass( 0, 0, ResolutionWidth, ResolutionHeight ) );
 	BitDepth = DEFAULT_BIT_DEPTH;
 	IsWindowed = false;
-	DX8Wrapper_IsWindowed = false;
+	RenderStartup::UseWindowedErrorHandling = false;
 
 	for (int light=0;light<4;++light) CurrentDX8LightEnables[light]=false;
 
@@ -395,7 +395,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Inits()
    /*
 	** Initialize any other subsystems inside of WW3D
 	*/
+#ifndef RTS_DX11_GAME
 	MissingTexture::_Init();
+#endif
 	TextureFilterClass::_Init_Filters(
 		(TextureFilterClass::TextureFilterMode)WW3D::Get_Texture_Filter(),
 		(TextureFilterClass::AnisotropicFilterMode)WW3D::Get_Anisotropy_Level()
@@ -483,7 +485,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Shutdowns()
 
 
 	TextureLoader::Deinit();
+#ifndef RTS_DX11_GAME
 	SortingRendererClass::Deinit();
+#endif
 	DynamicVBAccessClass::_Deinit();
 	DynamicIBAccessClass::_Deinit();
 	ShatterSystem::Shutdown();
@@ -492,7 +496,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Shutdowns()
 	BoxRenderObjClass::Shutdown();
 	SHD_SHUTDOWN;
 	TheDX8MeshRenderer.Shutdown();
+#ifndef RTS_DX11_GAME
 	MissingTexture::_Deinit();
+#endif
 
 	delete CurrentCaps;
 	CurrentCaps=nullptr;
@@ -555,7 +561,7 @@ bool DX8Wrapper::Create_Device()
 	_DX8SingleThreaded=true;
 #endif
 
-	if (DX8Wrapper_PreserveFPU)
+	if (RenderStartup::PreserveFpuEnvironment)
 		Vertex_Processing_Behavior |= D3DCREATE_FPU_PRESERVE;
 
 #ifdef CREATE_DX8_FPU_PRESERVE
@@ -741,15 +747,14 @@ void DX8Wrapper::Enumerate_Devices()
 
 			desc.set_driver_version(buf);
 
-			D3DInterface->GetDeviceCaps(adapter_index,WW3D_DEVTYPE,&desc.Caps);
-			D3DInterface->GetAdapterIdentifier(adapter_index,D3DENUM_NO_WHQL_LEVEL,&desc.AdapterIdentifier);
+			D3DCAPS8 caps = {};
+			D3DInterface->GetDeviceCaps(adapter_index,WW3D_DEVTYPE,&caps);
 
-			DX8Caps dx8caps(D3DInterface,desc.Caps,WW3D_FORMAT_UNKNOWN,desc.AdapterIdentifier);
+			DX8Caps dx8caps(D3DInterface,caps,WW3D_FORMAT_UNKNOWN,id);
 
 			/*
 			** Enumerate the resolutions
 			*/
-			desc.reset_resolution_list();
 			int mode_count = D3DInterface->GetAdapterModeCount(adapter_index);
 			for (int mode_index=0; mode_index<mode_count; mode_index++) {
 				D3DDISPLAYMODE d3dmode;
@@ -785,7 +790,7 @@ void DX8Wrapper::Enumerate_Devices()
 
 			// IML: If the device has one or more valid resolutions add it to the device list.
 			// NOTE: Testing has shown that there are drivers with zero resolutions.
-			if (desc.Enumerate_Resolutions().Count() > 0) {
+			if (!desc.Enumerate_Resolutions().empty()) {
 
 				/*
 				** Set up the device name
@@ -968,7 +973,7 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 
 	if (bits != -1)		BitDepth = bits;
 	if (windowed != -1)	IsWindowed = (windowed != 0);
-	DX8Wrapper_IsWindowed = IsWindowed;
+	RenderStartup::UseWindowedErrorHandling = IsWindowed;
 
 	WWDEBUG_SAY(("Attempting Set_Render_Device: name: %s (%s:%s), width: %d, height: %d, windowed: %d",
 		_RenderDeviceNameTable[CurRenderDevice].str(),_RenderDeviceDescriptionTable[CurRenderDevice].Get_Driver_Name(),
@@ -1158,26 +1163,25 @@ bool DX8Wrapper::Toggle_Windowed()
 
 		// Get information about the current render device's resolutions
 		const RenderDeviceDescClass &render_device = Get_Render_Device_Desc ();
-		const DynamicVectorClass<ResolutionDescClass> &resolutions = render_device.Enumerate_Resolutions ();
+		const auto &resolutions = render_device.Enumerate_Resolutions ();
 
 		// Loop through all the resolutions supported by the current device.
 		// If we aren't currently running under one of these resolutions,
 		// then we should probably		 to the closest resolution before
 		// toggling the windowed state.
-		int curr_res = -1;
-		for (int res = 0;
-		     (res < resolutions.Count ()) && (curr_res == -1);
-			  res ++) {
+		bool hasCurrentResolution = false;
+		for (const auto &mode : resolutions) {
 
 			// Is this the resolution we are looking for?
-			if ((resolutions[res].Width == ResolutionWidth) &&
-				 (resolutions[res].Height == ResolutionHeight) &&
-				 (resolutions[res].BitDepth == BitDepth)) {
-				curr_res = res;
+			if ((mode.Width == ResolutionWidth) &&
+				 (mode.Height == ResolutionHeight) &&
+				 (mode.BitDepth == BitDepth)) {
+				hasCurrentResolution = true;
+				break;
 			}
 		}
 
-		if (curr_res == -1) {
+		if (!hasCurrentResolution) {
 
 			// We don't match any of the standard resolutions,
 			// so set the first resolution and toggle the windowed state.
@@ -2171,6 +2175,74 @@ void DX8Wrapper::Draw_Strip(
 //
 // ----------------------------------------------------------------------------
 
+void VertexMaterialClass::Apply() const
+{
+	int i;
+
+	static_assert(sizeof(MaterialData) == sizeof(D3DMATERIAL8), "The DX8 material layout or color source has changed.");
+	static_assert(sizeof(MaterialData::Color) == sizeof(D3DCOLORVALUE), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, r) == offsetof(D3DCOLORVALUE, r), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, g) == offsetof(D3DCOLORVALUE, g), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, b) == offsetof(D3DCOLORVALUE, b), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData::Color, a) == offsetof(D3DCOLORVALUE, a), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Diffuse) == offsetof(D3DMATERIAL8, Diffuse), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Ambient) == offsetof(D3DMATERIAL8, Ambient), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Specular) == offsetof(D3DMATERIAL8, Specular), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Emissive) == offsetof(D3DMATERIAL8, Emissive), "The DX8 material layout or color source has changed.");
+	static_assert(offsetof(MaterialData, Power) == offsetof(D3DMATERIAL8, Power), "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(MATERIAL) == D3DMCS_MATERIAL, "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(COLOR1) == D3DMCS_COLOR1, "The DX8 material layout or color source has changed.");
+	static_assert(static_cast<unsigned>(COLOR2) == D3DMCS_COLOR2, "The DX8 material layout or color source has changed.");
+
+	D3DMATERIAL8 material;
+	std::memcpy(&material, &MaterialDyn->Mat, sizeof(material));
+	DX8Wrapper::Set_DX8_Material(&material);
+
+	if (WW3D::Is_Coloring_Enabled())
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,FALSE);
+	else
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,UseLighting);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE,AmbientColorSource);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE,DiffuseColorSource);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_EMISSIVEMATERIALSOURCE,EmissiveColorSource);
+
+	// set to default values if no mappers
+	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
+		if (Mapper[i]) {
+			Mapper[i]->Apply(UVSource[i]);
+		} else {
+			DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_PASSTHRU | UVSource[i]);
+			DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_DISABLE);
+		}
+	}
+}
+
+void VertexMaterialClass::Apply_Null()
+{
+	int i;
+	static D3DMATERIAL8 default_settings =
+	{
+		{ 1.0f, 1.0f, 1.0f, 1.0f },	// diffuse
+		{ 1.0f, 1.0f, 1.0f, 1.0f },	// ambient
+		{ 0.0f, 0.0f, 0.0f, 0.0f },	// specular
+		{ 0.0f, 0.0f, 0.0f, 0.0f },	// emissive
+		1.0f									// power
+	};
+
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,FALSE);
+	DX8Wrapper::Set_DX8_Material(&default_settings);
+
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE,D3DMCS_MATERIAL);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE,D3DMCS_MATERIAL);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_EMISSIVEMATERIALSOURCE,D3DMCS_MATERIAL);
+
+	// set to default values if no mappers
+	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
+		DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXCOORDINDEX,D3DTSS_TCI_PASSTHRU | i);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(i,D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_DISABLE);
+	}
+}
+
 void DX8Wrapper::Apply_Render_State_Changes()
 {
 	SNAPSHOT_SAY(("DX8Wrapper::Apply_Render_State_Changes()"));
@@ -2318,6 +2390,7 @@ void DX8Wrapper::Apply_Render_State_Changes()
 	SNAPSHOT_SAY(("DX8Wrapper::Apply_Render_State_Changes() - finished"));
 }
 
+#ifndef RTS_DX11_GAME
 IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 (
 	unsigned int width,
@@ -2518,6 +2591,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	return texture;
 
 }
+#endif
 
 /*!
  * KJM create depth stencil texture
@@ -2600,6 +2674,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 	return texture;
 }
 
+#ifndef RTS_DX11_GAME
 /*!
  * KJM create cube map texture
  */
@@ -2816,7 +2891,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 
 	return texture;
 }
-
+#endif
 
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format)
 {
@@ -2833,6 +2908,7 @@ IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned
 	return surface;
 }
 
+#ifndef RTS_DX11_GAME
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 {
 	DX8_THREAD_ASSERT();
@@ -2882,6 +2958,8 @@ IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 	return surface;
 }
 
+
+#endif
 
 // Copies a texture from system memory to video memory.
 void DX8Wrapper::_Update_Texture(TextureClass *system, TextureClass *video)
@@ -3083,11 +3161,12 @@ IDirect3DSurface8 * DX8Wrapper::_Get_DX8_Front_Buffer()
 	return fb;
 }
 
+#ifndef RTS_DX11_GAME
 SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 {
 	DX8_THREAD_ASSERT();
 
-	IDirect3DSurface8 * bb;
+	IDirect3DSurface8 * bb = nullptr;
 	SurfaceClass *surf=nullptr;
 	DX8CALL(GetBackBuffer(num,D3DBACKBUFFER_TYPE_MONO,&bb));
 	if (bb)
@@ -3099,6 +3178,8 @@ SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 	return surf;
 }
 
+
+#endif
 
 TextureClass *
 DX8Wrapper::Create_Render_Target (int width, int height, WW3DFormat format)

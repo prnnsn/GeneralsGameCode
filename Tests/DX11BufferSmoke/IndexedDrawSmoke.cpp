@@ -3,7 +3,7 @@
 #include "IndexedDrawSmoke.h"
 
 #include "WW3D2/Backend/DX11FixedFunctionStates.h"
-#include "WW3D2/Backend/DX11FixedFunctionVertex.h"
+#include "WW3D2/Backend/DX11FixedFunctionProgram.h"
 #include "WW3D2/Backend/DX11ImmutableBuffer.h"
 #include "WW3D2/Backend/DX11IndexedDraw.h"
 #include "WW3D2/Backend/DX11InputLayout.h"
@@ -93,10 +93,7 @@ bool Check(HRESULT result, const char *operation)
 bool CompileShader(const char *entry, const char *profile, ComPtr<ID3DBlob> &bytecode)
 {
     ComPtr<ID3DBlob> errors;
-    const auto &source = DX11FixedFunction::PositionDiffuseUVShader;
-    const HRESULT result = D3DCompile(source, sizeof(source) - 1, "DX11FixedFunctionVertex", nullptr, nullptr,
-                                      entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0,
-                                      bytecode.GetAddressOf(), errors.GetAddressOf());
+    const HRESULT result = DX11FixedFunction::Compile(entry, profile, bytecode, errors);
     if (errors)
         std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
     return Check(result, entry);
@@ -455,18 +452,21 @@ bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &
     const struct
     {
         UVSource source;
-        unsigned localViewer;
+        unsigned localViewer, lighting;
         float normalX;
         float normalZ;
         std::array<unsigned char, 4> left;
     } cases[] = {
-        {UVSource::ViewNormal, 1, 0.6f, -0.8f, second},
-        {UVSource::ViewReflection, 1, 0.0f, -1.0f, first},
-        {UVSource::ViewReflection, 0, 0.6f, -0.8f, second}
+        {UVSource::ViewNormal, 1, 1, 0.6f, -0.8f, second},
+        {UVSource::ViewNormal, 1, 0, 0.6f, -0.8f, second},
+        {UVSource::ViewReflection, 1, 1, 0.0f, -1.0f, first},
+        {UVSource::ViewReflection, 1, 0, 0.0f, -1.0f, first},
+        {UVSource::ViewReflection, 0, 1, 0.6f, -0.8f, second}
     };
     for (const auto &test : cases)
     {
         light.localViewer = test.localViewer;
+        light.lightingEnabled = test.lighting;
         light.normalToView[0][2] = test.normalX;
         light.normalToView[2][2] = test.normalZ;
         coordinates.primary.source = test.source;
@@ -486,7 +486,7 @@ bool VerifyEnvironmentCoordinates(ID3D11DeviceContext &context, const Pipeline &
     context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
     buffer = nullptr;
     context.VSSetConstantBuffers(3, 1, &buffer);
-    std::puts("DX8 reference camera normal and local/distant reflection pixels verified");
+    std::puts("DX8 reference camera normal and local/distant reflection pixels verified with and without lighting");
     return true;
 }
 
@@ -575,15 +575,14 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     const unsigned char detailTexels[] = {0, 97, 255, 159, 255, 64, 100, 160};
     const RenderTextures::Texture2DDesc desc = {2, 1, 1, WW3D_FORMAT_A8R8G8B8};
     const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
-    ComPtr<ID3D11Texture2D> texture;
-    ComPtr<ID3D11ShaderResourceView> view;
-    ComPtr<ID3D11Texture2D> detail;
-    ComPtr<ID3D11ShaderResourceView> detailView;
+    DX11Textures::SampledTexture2D texture;
+    DX11Textures::SampledTexture2D detail;
     const DX11Textures::MipSource detailSource = {detailTexels, sizeof(detailTexels), sizeof(detailTexels)};
-    if (!Check(DX11Textures::CreateImmutableTexture2D(device, desc, &source, 1, texture), "Create stage zero texture") ||
-        !Check(device.CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()), "Create stage zero view") ||
-        !Check(DX11Textures::CreateImmutableTexture2D(device, desc, &detailSource, 1, detail), "Create detail texture") ||
-        !Check(device.CreateShaderResourceView(detail.Get(), nullptr, detailView.GetAddressOf()), "Create detail view"))
+    if (!Check(texture.Create(device, desc, &source, 1), "Create sampled stage zero texture") ||
+        !Check(detail.Create(device, desc, &detailSource, 1), "Create sampled detail texture"))
+        return false;
+    const auto *stageZeroView = texture.View();
+    if (texture.Create(device, desc, &source, 0) != E_INVALIDARG || texture.View() != stageZeroView)
         return false;
 
     DX11States::Sampler descSampler;
@@ -592,25 +591,17 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     if (!Check(states.Get(descSampler, sampler), "Create point sampler"))
         return false;
 
-    ID3D11ShaderResourceView *views[] = {view.Get(), detailView.Get()};
+    ID3D11ShaderResourceView *views[] = {texture.View(), detail.View()};
     ID3D11SamplerState *samplers[] = {sampler.Get(), sampler.Get()};
     context.PSSetShaderResources(0, 2, views);
     context.PSSetSamplers(0, 2, samplers);
-    D3D11_BUFFER_DESC constantsDesc = {};
-    constantsDesc.ByteWidth = sizeof(TextureStageConstants);
-    constantsDesc.Usage = D3D11_USAGE_DEFAULT;
-    constantsDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    ComPtr<ID3D11Buffer> constants;
-    ComPtr<ID3DBlob> code;
-    ComPtr<ID3D11PixelShader> shader;
-    if (!Check(device.CreateBuffer(&constantsDesc, nullptr, constants.GetAddressOf()), "Create stage constants") ||
-        !CompileShader("OutputTextureStages", "ps_5_0", code) ||
-        !Check(device.CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
-                                        shader.GetAddressOf()), "Create texture stage shader"))
+    TextureStageProgram program;
+    ComPtr<ID3DBlob> diagnostics;
+    const HRESULT created = program.Create(device, diagnostics);
+    if (diagnostics)
+        std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
+    if (!Check(created, "Create texture stage program"))
         return false;
-    auto *buffer = constants.Get();
-    context.PSSetConstantBuffers(1, 1, &buffer);
-    context.PSSetShader(shader.Get(), nullptr, 0);
     const struct
     {
         TextureStageConstants constants;
@@ -663,11 +654,18 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
          ClearPixel, ClearPixel},
         {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled, 255},
          {255, 21, 0, 95}, {0, 255, 128, 96}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::GreaterEqual,
+          0x60, MeshShroudMode::Disabled, 0.45f},
+         ClearPixel, {0, 255, 128, 43}},
+        {{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled,
+          0, MeshShroudMode::Disabled, 0.45f, 0.45f},
+         {115, 9, 0, 43}, {0, 115, 58, 43}},
     };
     for (unsigned i = 0; i < std::size(cases); ++i)
     {
         const auto &test = cases[i];
-        context.UpdateSubresource(constants.Get(), 0, nullptr, &test.constants, 0, 0);
+        if (!Check(program.Bind(context, test.constants), "Bind texture stage program"))
+            return false;
         BindClearedTarget(context, pipeline);
         const bool submitted = Submit(context, geometry, {3, 3});
         context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -675,7 +673,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         // fixtures remain exact, including every channel of rejected pixels.
         const bool arithmetic = test.constants.primary != PrimaryColor::Select ||
             (test.constants.detail != DetailColor::Keep && test.constants.detail != DetailColor::Select) ||
-            test.constants.alpha == DetailAlpha::Scale || test.constants.alpha == DetailAlpha::AddSmooth;
+            test.constants.alpha == DetailAlpha::Scale || test.constants.alpha == DetailAlpha::AddSmooth ||
+            test.constants.outputAlphaScale != 1.0f || test.constants.outputColorScale != 1.0f;
         const int leftTolerance = arithmetic && test.left != ClearPixel ? 1 : 0;
         const int rightTolerance = arithmetic && test.right != ClearPixel ? 1 : 0;
         if (!submitted ||
@@ -706,7 +705,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         {remapped, {255, 97, 0, 96}, {100, 64, 255, 95}},
         {transformed, {255, 97, 0, 96}, {100, 64, 255, 96}}
     };
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind remapped texture stages"))
+        return false;
     for (const auto &test : coordinateCases)
     {
         context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &test.coordinates, 0, 0);
@@ -724,7 +724,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     projected.primary = {{0, 0, 0, 0.45f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition,
                          UVTransformMode::Projected, {}, {2, 0, 0, 2}};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    if (!Check(program.Bind(context, primaryTexture), "Bind projected primary texture"))
+        return false;
     BindClearedTarget(context, pipeline);
     const bool projectedDraw = Submit(context, geometry, {3, 3});
     context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -739,7 +740,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     projected.detail = projected.primary;
     projected.primary = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &projected, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &detailColor, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind projected detail texture"))
+        return false;
     BindClearedTarget(context, pipeline);
     const bool detailDraw = Submit(context, geometry, {3, 3});
     context.OMSetRenderTargets(0, nullptr, nullptr);
@@ -749,11 +751,25 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
                        {20, 23, {255, 97, 0, 96}}, {0, 0, ClearPixel}}, "Projected detail texture"))
         return false;
 
+    const TextureCoordinateConstants reflectedScreen = {{}, {{}, {}, UVSource::ScreenPosition}};
+    context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &reflectedScreen, 0, 0);
+    if (!Check(program.Bind(context, detailColor), "Bind screen-projected reflection"))
+        return false;
+    BindClearedTarget(context, pipeline);
+    const bool reflectedDraw = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!reflectedDraw || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+        {{12, 21, {255, 97, 0, 95}}, {20, 21, {100, 64, 255, 96}}, {0, 0, ClearPixel}},
+        "Legacy wave screen-space reflection coordinates"))
+        return false;
+    std::puts("Legacy wave screen-space reflection coordinates verified");
+
     const TextureCoordinateConstants cameraAffine = {
         {{0.5f, 0, 0, 0.5f}, {0, 0, 0, 0.5f}, UVSource::ViewPosition, UVTransformMode::Affine}, {}
     };
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &cameraAffine, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &primaryTexture, 0, 0);
+    if (!Check(program.Bind(context, primaryTexture), "Bind camera-space texture stage"))
+        return false;
     const auto identity = IdentityTransforms();
     for (const float shift : {0.0f, 0.5f})
     {
@@ -779,7 +795,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
 
     const TextureCoordinateConstants defaults = {};
     context.UpdateSubresource(pipeline.textureCoordinates.Get(), 0, nullptr, &defaults, 0, 0);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[1].constants, 0, 0);
+    if (!Check(program.Bind(context, cases[1].constants), "Bind modulated texture stage"))
+        return false;
     if (!VerifyLitSingleUV(device, context, pipeline, lit))
         return false;
 
@@ -790,9 +807,93 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
         return false;
     auto *linearState = linear.Get();
     context.PSSetSamplers(0, 1, &linearState);
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &cases[0].constants, 0, 0);
-    if (!VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
+    if (!Check(program.Bind(context, cases[0].constants), "Bind texture select stage") ||
+        !VerifyPixels(context, pipeline, geometry, {3, 3}, {117, 148, 69, 96}, "Linear sampler", 1))
         return false;
+
+    // Overlapping projectors darken only the shaded mesh color. Alpha remains
+    // available for the source-over blend and the projection has finite bounds.
+    const unsigned char maskPixel[] = {128, 128, 128, 255};
+    const RenderTextures::Texture2DDesc maskDesc = {1, 1, 1, WW3D_FORMAT_A8R8G8B8};
+    const DX11Textures::MipSource maskSource = {maskPixel, sizeof(maskPixel), sizeof(maskPixel)};
+    DX11Textures::SampledTexture2D mask;
+    if (!Check(mask.Create(device, maskDesc, &maskSource, 1), "Create projected shadow mask"))
+        return false;
+    ID3D11ShaderResourceView *maskViews[] = {mask.View(), mask.View()};
+    context.PSSetShaderResources(9, 2, maskViews);
+    context.PSSetSamplers(9, 1, &linearState);
+    context.PSSetSamplers(0, 1, samplers);
+    auto shadowStages = cases[0].constants;
+    shadowStages.projectedShadowCount = 2;
+    for (unsigned i = 0; i < shadowStages.projectedShadowCount; ++i)
+    {
+        shadowStages.projectedShadows[i][0][0] = 1.0f;
+        shadowStages.projectedShadows[i][0][3] = 1.0f;
+        shadowStages.projectedShadows[i][1][3] = 0.5f;
+        shadowStages.projectedShadows[i][2][3] = 1.0f;
+    }
+    if (!Check(program.Bind(context, shadowStages), "Bind two projected mesh shadows"))
+        return false;
+    BindClearedTarget(context, pipeline);
+    const bool submitted = Submit(context, geometry, {3, 3});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    ID3D11ShaderResourceView *emptyMaskViews[2] = {};
+    context.PSSetShaderResources(9, 2, emptyMaskViews);
+    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+        {{10, 23, {64, 5, 0, 95}, 1, true}, {20, 23, {0, 255, 128, 96}}, {0, 0, ClearPixel}},
+        "Overlapping projected mesh shadows preserve alpha"))
+        return false;
+    std::puts("Overlapping projected mesh shadows preserve alpha and pixels outside the projection");
+
+    // Two half-intensity maps contribute a quarter-intensity highlight.
+    context.PSSetShaderResources(2, 2, maskViews);
+    context.PSSetSamplers(2, 2, samplers);
+    auto waterStages = cases[1].constants;
+    waterStages.detail = DetailColor::Scale;
+    for (const auto mode : {WaterHighlights::Flat, WaterHighlights::River})
+    {
+        waterStages.water = mode;
+        if (!Check(program.Bind(context, waterStages), "Bind water highlights"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const std::array<unsigned char, 4> expected = mode == WaterHighlights::Flat
+            ? std::array<unsigned char, 4>{40, 20, 64, 67} : std::array<unsigned char, 4>{152, 104, 224, 60};
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{12, 21, expected, 1}, {0, 0, ClearPixel}}, "Water highlights, shroud and river edge"))
+            return false;
+    }
+    context.PSSetShaderResources(2, 2, emptyMaskViews);
+    std::puts("Flat-water shroud and river edge combined with native highlights");
+
+    // The signed V channel shifts U through the off-diagonal matrix term.
+    const unsigned char bumpPixel[] = {0, 0x81};
+    const RenderTextures::Texture2DDesc bumpDesc = {1, 1, 1, WW3D_FORMAT_U8V8};
+    const DX11Textures::MipSource bumpSource = {bumpPixel, sizeof(bumpPixel), sizeof(bumpPixel)};
+    DX11Textures::SampledTexture2D bump;
+    if (!Check(bump.Create(device, bumpDesc, &bumpSource, 1), "Create signed UV bump map"))
+        return false;
+    auto *bumpView = bump.View();
+    context.PSSetShaderResources(0, 1, &bumpView);
+    TextureStageConstants bumpStages{PrimaryColor::BumpEnvironment, DetailColor::Select,
+                                    DetailAlpha::Keep, AlphaTest::Disabled};
+    for (float rotationTerm : {0.0f, -0.5f})
+    {
+        bumpStages.bumpMatrix[1] = rotationTerm;
+        if (!Check(program.Bind(context, bumpStages), "Bind signed UV bump stage"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {3, 3});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        const std::array<unsigned char, 4> reflected = rotationTerm == 0.0f ?
+            std::array<unsigned char, 4>{255, 97, 0, 179} : std::array<unsigned char, 4>{100, 64, 255, 179};
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{20, 23, reflected}, {0, 0, ClearPixel}}, "Signed bump displaces the detail texture"))
+            return false;
+    }
+    context.PSSetShaderResources(0, 1, views);
+    std::puts("Signed U8V8 bump environment displacement verified");
 
     auto unsupported = linearSampler;
     unsupported.min = Renderer::TextureFilter::Anisotropic;
@@ -804,8 +905,8 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     ID3D11SamplerState *nullSamplers[2] = {};
     context.PSSetShaderResources(0, 2, nullViews);
     context.PSSetSamplers(0, 2, nullSamplers);
-    buffer = nullptr;
-    context.PSSetConstantBuffers(1, 1, &buffer);
+    ID3D11Buffer *nullConstants = nullptr;
+    context.PSSetConstantBuffers(1, 1, &nullConstants);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     std::puts("Fixed-function stage zero and detail color/alpha operations verified");
     std::puts("Per-draw alpha reference, inclusive comparisons and disabled alpha test verified");
@@ -813,6 +914,111 @@ bool VerifyTextureStages(ID3D11Device &device, ID3D11DeviceContext &context, DX1
     std::puts("DX8 reference projected texture pixels and independent detail projection verified");
     std::puts("Camera-space affine texture source verified with unchanged screen coverage");
     std::puts("Point and linear samplers, cache reuse and invalid descriptor verified");
+    return true;
+}
+
+bool VerifyClipSpaceTextured2D(ID3D11Device &device, ID3D11DeviceContext &context, DX11States::Cache &states,
+                               const Pipeline &pipeline)
+{
+    using namespace DX11FixedFunction;
+    constexpr ClipSpace2DVertex vertices[] = {
+        {{-1.0f, -1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}},
+        {{-1.0f,  1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}},
+        {{ 1.0f, -1.0f, 0.5f}, 0x80ffffffu, {0.25f, 0.5f}}
+    };
+    constexpr std::uint16_t indices[] = {0, 1, 2};
+    const BufferDesc vertexDesc = {Role::Vertex, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
+                                   3, sizeof(vertices[0]), IndexFormat::Absent, ClipSpace2DLayout};
+    const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
+                                  3, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    DX11Buffers::StreamingBuffer vb;
+    DX11Buffers::StreamingBuffer ib;
+    if (!Check(vb.Create(device, vertexDesc), "Create clip-space vertex stream") ||
+        !Check(ib.Create(device, indexDesc), "Create clip-space index stream") ||
+        !Check(vb.Restart(context, 3, vertices, sizeof(vertices)), "Upload clip-space vertices") ||
+        !Check(ib.Restart(context, 3, indices, sizeof(indices)), "Upload clip-space indices"))
+        return false;
+
+    constexpr unsigned char texels[] = {0, 21, 255, 95, 128, 255, 0, 96};
+    const DX11Textures::MipSource source = {texels, sizeof(texels), sizeof(texels)};
+    DX11Textures::SampledTexture2D texture;
+    ClipSpace2DProgram vertexProgram;
+    TextureStageProgram textureProgram;
+    ComPtr<ID3DBlob> diagnostics;
+    const auto reportShader = [&](HRESULT result, const char *operation) {
+        if (diagnostics)
+            std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
+        return Check(result, operation);
+    };
+    if (!Check(texture.Create(device, {2, 1, 1, WW3D_FORMAT_A8R8G8B8}, &source, 1), "Create 2D fixture texture") ||
+        !reportShader(vertexProgram.Create(device, diagnostics), "Create clip-space 2D program") ||
+        !reportShader(textureProgram.Create(device, diagnostics), "Create 2D texture stage program"))
+        return false;
+
+    ComPtr<ID3D11RasterizerState> rasterizer;
+    ComPtr<ID3D11BlendState> blend;
+    ComPtr<ID3D11SamplerState> point;
+    if (!Check(states.Get(Renderer::Cull::None, rasterizer), "Create clip-space rasterizer") ||
+        !Check(states.Get(DX11States::Blend{}, blend), "Create clip-space blend state") ||
+        !Check(states.Get(DX11States::Sampler{}, point), "Create clip-space point sampler") ||
+        !Check(vertexProgram.Bind(context), "Bind clip-space vertex program") ||
+        !Check(textureProgram.Bind(context, {PrimaryColor::Scale, DetailColor::Keep, DetailAlpha::Keep,
+                                            AlphaTest::Disabled}), "Bind clip-space texture stages"))
+        return false;
+
+    auto *view = texture.View();
+    auto *sampler = point.Get();
+    context.RSSetState(rasterizer.Get());
+    context.OMSetBlendState(blend.Get(), nullptr, 0xffffffffu);
+    context.PSSetShaderResources(0, 1, &view);
+    context.PSSetSamplers(0, 1, &sampler);
+    BindClearedTarget(context, pipeline);
+    const UploadedGeometry geometry = {vb.Get(), ib.Get(), vb.WrittenElements(), ib.WrittenElements(),
+                                        sizeof(vertices[0])};
+    const bool submitted = Submit(context, geometry, {0, 0});
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    if (!submitted || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+                                    {{10, 22, {255, 21, 0, 48}, 1}, {25, 7, ClearPixel}},
+                                    "W3D 2D clip-space texture"))
+        return false;
+
+    context.PSSetShaderResources(1, 1, &view);
+    context.PSSetSamplers(1, 1, &sampler);
+    const std::array<unsigned char, 4> expected[] = {
+        {255, 21, 0, 128}, {172, 11, 0, 255}, {255, 21, 0, 95}, {0, 21, 0, 36}
+    };
+    for (unsigned mode = 1; mode <= std::size(expected); ++mode)
+    {
+        TextureStageConstants effect{PrimaryColor::Select, DetailColor::Keep, DetailAlpha::Keep, AlphaTest::Disabled};
+        effect.viewportEffect = mode;
+        effect.viewportEffectParameters[0] = 1.0f;
+        effect.viewportEffectParameters[1] = mode == 2 ? 0.0f : 1.0f;
+        effect.viewportEffectParameters[2] = mode == 4 ? 0.5f : 0.0f;
+        effect.viewportEffectParameters[3] = mode == 2 ? 0.5f : 0.0f;
+        if (!Check(textureProgram.Bind(context, effect), "Bind viewport effect"))
+            return false;
+        BindClearedTarget(context, pipeline);
+        const bool drawn = Submit(context, geometry, {0, 0});
+        context.OMSetRenderTargets(0, nullptr, nullptr);
+        if (!drawn || !VerifyTarget(context, *pipeline.color.Get(), *pipeline.staging.Get(),
+            {{10, 22, expected[mode - 1], 1}, {25, 7, ClearPixel}}, "Viewport filter"))
+            return false;
+    }
+    view = nullptr;
+    context.PSSetShaderResources(1, 1, &view);
+    std::puts("Viewport copy, monochrome tint, framebuffer and circle masks verified");
+    sampler = nullptr;
+    context.PSSetShaderResources(0, 1, &view);
+    context.PSSetSamplers(0, 1, &sampler);
+    ID3D11Buffer *constants = nullptr;
+    context.PSSetConstantBuffers(1, 1, &constants);
+    context.IASetInputLayout(pipeline.layout.Get());
+    context.VSSetShader(pipeline.vertexShader.Get(), nullptr, 0);
+    context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
+    context.RSSetState(pipeline.rasterizer.Get());
+    context.OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+
+    std::puts("W3D 2D clip-space texture, streaming buffers and vertex alpha verified");
     return true;
 }
 
@@ -1373,8 +1579,67 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11State
 }
 }
 
+namespace
+{
+bool VerifyConstantUploadCache(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    using DX11FixedFunction::ConstantUploadCache;
+    using DX11FixedFunction::FogConstants;
+    const D3D11_BUFFER_DESC native = {sizeof(FogConstants), D3D11_USAGE_DEFAULT,
+                                      D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    const D3D11_BUFFER_DESC readback = {sizeof(FogConstants), D3D11_USAGE_STAGING,
+                                        0, D3D11_CPU_ACCESS_READ, 0, 0};
+    ComPtr<ID3D11Buffer> buffer, staging;
+    if (!Check(device.CreateBuffer(&native, nullptr, buffer.GetAddressOf()), "Create cache test constants") ||
+        !Check(device.CreateBuffer(&readback, nullptr, staging.GetAddressOf()), "Create constant readback"))
+        return false;
+
+    const auto matches = [&](const FogConstants &expected)
+    {
+        context.CopyResource(staging.Get(), buffer.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (!Check(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Read cached constants"))
+            return false;
+        const bool same = mapped.pData && std::memcmp(mapped.pData, &expected, sizeof(expected)) == 0;
+        context.Unmap(staging.Get(), 0);
+        return same;
+    };
+
+    ConstantUploadCache<FogConstants> cache;
+    FogConstants values = {};
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values) ||
+        cache.UploadIfChanged(context, *buffer.Get(), values))
+        return false;
+
+    // Bitwise, not numerical comparison: a negative zero must be uploaded.
+    const std::uint32_t negativeZero = 0x80000000u;
+    std::memcpy(&values.start, &negativeZero, sizeof(negativeZero));
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values) ||
+        cache.UploadIfChanged(context, *buffer.Get(), values))
+        return false;
+
+    values.end = 25.0f;
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values))
+        return false;
+
+    // Replacing a resource requires an upload even for unchanged values.
+    ComPtr<ID3D11Buffer> replacement;
+    if (!Check(device.CreateBuffer(&native, nullptr, replacement.GetAddressOf()), "Recreate cached constants"))
+        return false;
+    buffer = replacement;
+    cache.Invalidate();
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values))
+        return false;
+
+    std::puts("Constant upload cache: first, equal, signed zero, changed, replacement verified");
+    return true;
+}
+}
+
 bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
+    if (!VerifyConstantUploadCache(device, context))
+        return false;
     const std::array<Vertex, 6> vertices = {{
         {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
         {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
@@ -1394,18 +1659,22 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                                    6, sizeof(Vertex), IndexFormat::Absent, layout};
     const BufferDesc indexDesc = {Role::Index, Storage::Gpu, Update::Immutable, Recreation::Regenerate,
                                   6, sizeof(indices[0]), IndexFormat::UInt16, {}};
+    DX11Draw::ImmutableGeometry buffers;
+    const DX11Draw::ImmutableBufferSource vertexData = {vertexDesc, vertices.data(), sizeof(Vertex) * vertices.size()};
+    const DX11Draw::ImmutableBufferSource indexData = {indexDesc, indices.data(), sizeof(indices[0]) * indices.size()};
+    if (!Check(buffers.Create(device, vertexData, indexData), "Create indexed immutable buffers"))
+        return false;
+
+    const auto immutable = buffers.Borrow();
+    const DX11Draw::ImmutableBufferSource truncatedIndices = {indexDesc, indices.data(), indexData.byteCount - 1};
+    if (buffers.Create(device, vertexData, truncatedIndices) != E_INVALIDARG ||
+        buffers.Borrow().vertices != immutable.vertices || buffers.Borrow().indices != immutable.indices)
+        return false;
+
     DX11States::Cache states(device);
     Pipeline pipeline;
     LitPipeline lit;
-    if (!CreatePipeline(device, states, layout, pipeline) || !CreateLitPipeline(device, layout, lit))
-        return false;
-
-    ComPtr<ID3D11Buffer> vertexBuffer;
-    ComPtr<ID3D11Buffer> indexBuffer;
-    if (!Check(DX11Buffers::CreateImmutableBuffer(device, vertexDesc, vertices.data(), sizeof(Vertex) * vertices.size(),
-                                                 vertexBuffer), "Create indexed immutable vertex buffer") ||
-        !Check(DX11Buffers::CreateImmutableBuffer(device, indexDesc, indices.data(), sizeof(indices[0]) * indices.size(),
-                                                 indexBuffer), "Create indexed immutable index buffer"))
+    if (!CreatePipeline(device, states, buffers.Layout(), pipeline) || !CreateLitPipeline(device, buffers.Layout(), lit))
         return false;
 
     const auto uploadStreaming = [&](DX11Buffers::StreamingBuffer &buffer, BufferDesc desc, const void *source)
@@ -1439,8 +1708,6 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
     context.VSSetConstantBuffers(5, 1, &coordinates);
     context.PSSetShader(pipeline.pixelShader.Get(), nullptr, 0);
     context.IASetInputLayout(pipeline.layout.Get());
-    const UploadedGeometry immutable = {vertexBuffer.Get(), indexBuffer.Get(), vertexDesc.element_count,
-                                        indexDesc.element_count, sizeof(Vertex)};
     const UploadedGeometry streaming = {streamingVertices.Get(), streamingIndices.Get(),
                                         streamingVertices.WrittenElements(), streamingIndices.WrittenElements(),
                                         sizeof(Vertex)};
@@ -1450,6 +1717,7 @@ bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
                         VerifyFog(context, pipeline, immutable) &&
                         VerifyLighting(context, pipeline, lit, immutable) &&
                         VerifyTextureStages(device, context, states, pipeline, lit, immutable) &&
+                        VerifyClipSpaceTextured2D(device, context, states, pipeline) &&
                         VerifyTerrainShaders(device, context, states, pipeline, layout, immutable) &&
                         VerifyShorelineBlend(device, context, states, pipeline, immutable) &&
                         VerifyRasterizerAndBlend(context, states, pipeline, immutable) &&

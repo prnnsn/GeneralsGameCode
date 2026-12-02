@@ -53,6 +53,7 @@
 #include "meshgeometry.h"
 #include "ww3d.h"
 #include "Renderer.h"
+#include "RenderBuffer.h"
 #include "camera.h"
 #include "texture.h"
 #include "rinfo.h"
@@ -362,7 +363,12 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 	// of rendering it.
 	unsigned int sort_level = (unsigned int)Model->Get_Sort_Level();
 
-	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE) {
+	const bool projectedShadowReceiver = rinfo.Texture_Projector &&
+		(rinfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
+	// Native material passes use the drawable's current overrides and light environment.
+	const bool nativeMaterialPass = !Renderer::Supports_Legacy_Shader_Programs() && rinfo.Additional_Pass_Count() != 0;
+	if (WW3D::Are_Static_Sort_Lists_Enabled() && sort_level != SORT_LEVEL_NONE && !rinfo.shroud_projection &&
+		!projectedShadowReceiver && !nativeMaterialPass) {
 
 		Set_Lighting_Environment(rinfo.light_environment);
 		//Add custom alpha
@@ -387,6 +393,9 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 		if (	Model->Get_Flag(MeshGeometryClass::SKIN) ||
 				CollisionMath::Overlap_Test(frustum,Get_Bounding_Box())!=CollisionMath::OUTSIDE )
 		{
+#ifdef RTS_DX11_GAME
+			Renderer::Try_Draw_Mesh(*this, rinfo);
+#else
 			bool rendered_something = false;
 
 			/*
@@ -498,11 +507,13 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 			}
 
 			DX8RendererDebugger::Add_Mesh(this);
+#endif
 		}
 	}
 }
 
 
+#ifndef RTS_DX11_GAME
 void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass * ib)
 {
 	//Added to allow dynamic opacity on additional render passed
@@ -695,10 +706,20 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 }
 
 
+#endif
+
 void MeshClass::Special_Render(SpecialRenderInfoClass & rinfo)
 {
 	if (Is_Not_Hidden_At_All() == false)
 	{
+		return;
+	}
+
+	if (rinfo.RenderType == SpecialRenderInfoClass::RENDER_SHADOW && !Renderer::Supports_Legacy_Shader_Programs())
+	{
+		rinfo.Push_Override_Flags(RenderInfoClass::RINFO_OVERRIDE_SHADOW_RENDERING);
+		Renderer::Try_Draw_Mesh(*this, rinfo);
+		rinfo.Pop_Override_Flags();
 		return;
 	}
 

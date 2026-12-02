@@ -26,6 +26,10 @@ struct IDirect3DSurface8;
 class MissingTexture
 {
 public:
+	static constexpr unsigned Width = 128;
+	static constexpr unsigned Height = 128;
+	static constexpr unsigned Color = 0x7fff00ff;
+
 	static void _Init();
 	static void _Deinit();
 

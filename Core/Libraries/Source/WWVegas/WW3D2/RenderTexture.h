@@ -13,6 +13,25 @@ namespace RenderTextures
 // Ordinary alpha-bearing color formats leave association to their producer.
 enum class Alpha { None, Unspecified, OptionalOneBit, Straight, Premultiplied };
 
+enum class TextureBackend { DX8, DX11 };
+
+// Owns one backend reference. Borrowing requires the matching backend.
+class ResidentTexture
+{
+public:
+    ResidentTexture() = default;
+    ResidentTexture(TextureBackend backend, void *texture, void (&release)(void *))
+        : backend(backend), native(texture, release) {}
+
+    explicit operator bool() const { return bool(native); }
+    void *Borrow(TextureBackend requested) const { return backend == requested ? native.get() : nullptr; }
+    void Reset() { native.reset(); }
+
+private:
+    TextureBackend backend = TextureBackend::DX8;
+    std::unique_ptr<void, void (*)(void *)> native{nullptr, nullptr};
+};
+
 struct FormatLayout
 {
     unsigned block_width;

@@ -44,6 +44,10 @@
 #include "dx8polygonrenderer.h"
 #include "camera.h"
 #include "dx8renderer.h"
+#include "WW3D2/Renderer.h"
+#ifndef RTS_DX11_GAME
+#include "dx8wrapper.h"
+#endif
 #include "WWLib/hashtemplate.h"
 #include <Utility/bit_adapter.h>
 
@@ -114,7 +118,9 @@ MeshModelClass & MeshModelClass::operator = (const MeshModelClass & that)
 	if (this != &that) {
 		// Remove all polygon renderers, this will remove the mesh from the rendering system.
 		// The mesh will be initialized to rendering system the next time it is rendered.
+#ifndef RTS_DX11_GAME
 		TheDX8MeshRenderer.Unregister_Mesh_Type(this);
+#endif
 
 		MeshGeometryClass::operator = (that);
 
@@ -151,7 +157,9 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 
 	// Release everything we have and reset to initial state
 
+#ifndef RTS_DX11_GAME
 	TheDX8MeshRenderer.Unregister_Mesh_Type(this);
+#endif
 
 	MatInfo->Reset();
 	DefMatDesc->Reset(polycount,vertcount,passcount);
@@ -162,6 +170,7 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 	CurMatDesc = DefMatDesc;
 }
 
+#ifndef RTS_DX11_GAME
 void MeshModelClass::Register_For_Rendering()
 {
 	HasBeenInUse=true;
@@ -188,6 +197,8 @@ void MeshModelClass::Register_For_Rendering()
 	TheDX8MeshRenderer.Register_Mesh_Type(this);
 }
 
+#endif
+
 void MeshModelClass::Replace_Texture(TextureClass* texture,TextureClass* new_texture)
 {
 	WWASSERT(texture);
@@ -208,10 +219,12 @@ void MeshModelClass::Replace_Texture(TextureClass* texture,TextureClass* new_tex
 			}
 			// If this mesh model has been initialized for rendering we need to tell the rendering
 			// system to change texturing as well.
+#ifndef RTS_DX11_GAME
 			DX8FVFCategoryContainer* fvf_category=Peek_FVF_Category_Container();
 			if (fvf_category) {
 				fvf_category->Change_Polygon_Renderer_Texture(PolygonRendererList,texture,new_texture,pass,stage);
 			}
+#endif
 		}
 	}
 }
@@ -236,13 +249,16 @@ void MeshModelClass::Replace_VertexMaterial(VertexMaterialClass* vmat,VertexMate
 		}
 		// If this mesh model has been initialized for rendering we need to tell the rendering
 		// system to change texturing as well.
+#ifndef RTS_DX11_GAME
 		DX8FVFCategoryContainer* fvf_category=Peek_FVF_Category_Container();
 		if (fvf_category) {
 			fvf_category->Change_Polygon_Renderer_Material(PolygonRendererList,vmat,new_vmat,pass);
 		}
+#endif
 	}
 }
 
+#ifndef RTS_DX11_GAME
 DX8FVFCategoryContainer* MeshModelClass::Peek_FVF_Category_Container()
 {
 	if (PolygonRendererList.Is_Empty()) return nullptr;
@@ -254,6 +270,8 @@ DX8FVFCategoryContainer* MeshModelClass::Peek_FVF_Category_Container()
 	WWASSERT(fvf_category);
 	return fvf_category;
 }
+
+#endif
 
 void MeshModelClass::Make_Geometry_Unique()
 {
@@ -297,7 +315,7 @@ void MeshModelClass::Enable_Alternate_Material_Description(bool onoff)
 				modify_for_overbright();
 
 			// TODO: Invalidate just this meshes DX8 data!!!
-			TheDX8MeshRenderer.Invalidate();
+			Renderer::Invalidate_Mesh_Cache();
 		}
 	} else {
 		if (CurMatDesc != DefMatDesc) {
@@ -310,7 +328,7 @@ void MeshModelClass::Enable_Alternate_Material_Description(bool onoff)
 				modify_for_overbright();
 
 			// TODO: Invalidate this meshes DX8 data!!!
-			TheDX8MeshRenderer.Invalidate();
+			Renderer::Invalidate_Mesh_Cache();
 		}
 	}
 }
@@ -619,6 +637,7 @@ void GapFillerClass::Shrink_Buffers()
 
 void MeshModelClass::Init_For_NPatch_Rendering()
 {
+#ifndef RTS_DX11_GAME
 	if (!DX8Wrapper::Get_Current_Caps()->Support_NPatches()) return;
 	if (!Get_Flag(MeshGeometryClass::ALLOW_NPATCHES)) return;
 	if (GapFiller) return;
@@ -725,4 +744,5 @@ void MeshModelClass::Init_For_NPatch_Rendering()
 	SideHash.Remove_All();
 
 	if (GapFiller) GapFiller->Shrink_Buffers();
+#endif
 }

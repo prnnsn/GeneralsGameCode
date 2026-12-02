@@ -28,30 +28,40 @@
 // Forward declarations keep this header includable without pulling in the full
 // WW3D2 header graph. All W3D classes below are passed by pointer or reference.
 
+class CameraClass;
 class LightClass;
 class LightEnvironmentClass;
 class Matrix3D;
 class Matrix4x4;
+class RenderDeviceDescClass;
+class Vector2;
 class Vector3;
 class ShaderClass;
 class TextureBaseClass;
+namespace RenderTextures { struct SpatialTextureData; }
 class TextureClass;
+class ZTextureClass;
 class SurfaceClass;
 class VertexMaterialClass;
 class VertexBufferClass;
 class IndexBufferClass;
+class MeshClass;
+class RenderInfoClass;
 class DynamicVBAccessClass;
 class DynamicIBAccessClass;
 class RefCountClass;
 namespace RenderBuffers { struct BufferDesc; }
+namespace RenderReadback { struct Image; }
 
 // A backend texture reference. Mapping borrows it, while creation returns one
 // reference that the caller must publish or release.
 struct RenderTexture2DHandle
 {
     void * value = nullptr;
+    RenderTextures::TextureBackend backend = RenderTextures::TextureBackend::DX8;
 
     explicit operator bool() const { return value != nullptr; }
+    void *Borrow(RenderTextures::TextureBackend requested) const { return backend == requested ? value : nullptr; }
 };
 
 struct RenderViewport
@@ -62,6 +72,26 @@ struct RenderViewport
     unsigned int height;
     float min_z;
     float max_z;
+};
+
+struct Render2DTriangles
+{
+    const Vector2 *positions;
+    const Vector2 *uv;
+    const unsigned long *colors;
+    const unsigned short *indices;
+    unsigned vertex_count;
+    unsigned index_count;
+    float z;
+};
+
+struct RenderViewportEffect
+{
+    enum class Mode { Copy = 1, Monochrome, FrameMask, CircleMask };
+    Mode mode = Mode::Copy;
+    TextureClass *mask = nullptr;
+    // Monochrome uses RGB tint and fade. CircleMask uses UV scale and offset.
+    float parameters[4] = {};
 };
 
 enum RenderTransform
@@ -80,21 +110,61 @@ public:
     // Initialized in WW3D::Init and shut down in WW3D::Shutdown.
     static bool Init(void * window, bool lite);
     static void Shutdown();
+    static bool Requires_Screen_UV_Bias();
+    static bool Supports_Legacy_Shader_Programs();
+
+    static bool Set_Render_Device(const char * name, int width, int height, int bits,
+                                  int windowed, bool resize_window);
+    static bool Set_Render_Device(int device, int width, int height, int bits, int windowed,
+                                  bool resize_window, bool reset_device, bool restore_assets);
+    static bool Set_Any_Render_Device();
+    static bool Set_Next_Render_Device();
+    static bool Toggle_Windowed();
+    static bool Set_Device_Resolution(int width, int height, int bits, int windowed, bool resize_window);
 
     static int Get_Render_Device_Count();
     static int Get_Render_Device();
+    static const RenderDeviceDescClass & Get_Render_Device_Desc(int device_index);
     static const char * Get_Render_Device_Name(int device_index);
     static void Get_Device_Resolution(int & width, int & height, int & bits, bool & windowed);
     static void Get_Render_Target_Resolution(int & width, int & height, int & bits, bool & windowed);
     static int Get_Device_Resolution_Width();
     static int Get_Device_Resolution_Height();
     static bool Is_Windowed();
+    static void Set_Texture_Bitdepth(int bitdepth);
     static int Get_Texture_Bitdepth();
+    // Zero disables multisampling. The getter reports the mode selected by the backend.
+    static void Set_MSAA_Samples(unsigned samples);
+    static unsigned Get_MSAA_Samples();
+    struct TextureLimits
+    {
+        unsigned width;
+        unsigned height;
+        unsigned volume_extent;
+        unsigned aspect_ratio;
+    };
+    static TextureLimits Get_Texture_Limits();
     static unsigned Get_Max_Square_Texture_Size();
     static bool Supports_Texture_2D_Format(WW3DFormat format);
+    static bool Supports_Block_Compression();
     static int Get_Swap_Interval();
+    static void Set_Swap_Interval(int interval);
     static bool Has_Stencil();
     static WW3DFormat Get_Back_Buffer_Format();
+
+    static bool Registry_Save_Render_Device(const char * sub_key);
+    static bool Registry_Save_Render_Device(const char * sub_key, int device, int width, int height,
+                                            int depth, bool windowed, int texture_depth);
+    static bool Registry_Load_Render_Device(const char * sub_key, bool resize_window);
+    static bool Registry_Load_Render_Device(const char * sub_key, char * device, int device_len,
+                                            int & width, int & height, int & depth, int & windowed,
+                                            int & texture_depth);
+
+    // A readiness query leaves device state untouched. Prepare_Frame may
+    // attempt recovery and tell the caller to skip the current frame.
+    static bool Is_Device_Ready();
+    static bool Prepare_Frame();
+    static bool Is_Render_Thread();
 
     static void Set_Gamma(float gamma, float bright, float contrast, bool calibrate = true, bool uselimit = true);
 
@@ -107,22 +177,38 @@ public:
     static void Set_Viewport(const RenderViewport & viewport);
     static void Invalidate_Cached_Render_States();
 
+    // The camera is borrowed for the mesh submissions in the current pass.
+    static void Set_Mesh_Camera(CameraClass & camera);
+    static void Flush_Meshes();
+    static void Flush_Deferred_Meshes();
+    static bool Try_Queue_Sorted_Triangles(unsigned startIndex, unsigned triangles, bool billboardQuads);
+    static bool Try_Draw_Mesh(MeshClass &mesh, RenderInfoClass &renderInfo);
+    static void Clear_Pending_Mesh_Deletes();
+    static void Invalidate_Mesh_Cache();
+
     // Existing W3D material and indexed triangle submission semantics.
     // Buffer allocation/binding and texture sampler policy remain separate.
     static void Set_Shader(const ShaderClass & shader);
     static void Set_Texture(unsigned stage, TextureBaseClass * texture);
-    // Apply the legacy opaque grayscale override for a 2D draw.
-    // The caller invalidates the shader after drawing so the next draw restores its state.
-    static void Apply_2D_Grayscale_State();
+    // Positions are already in W3D's normalized 2D coordinates. The renderer
+    // supplies the device-specific state for the whole 2D draw.
+    static void Draw_2D_Triangles(const Render2DTriangles & batch, const RenderViewport & viewport,
+                                  const ShaderClass & shader, TextureClass * texture, bool grayscale);
+    static bool Draw_Viewport_Effect(const Render2DTriangles &batch, const RenderViewport &viewport,
+                                     const ShaderClass &shader, TextureClass &source, const RenderViewportEffect &effect);
 
     // An ordinary sampled texture for the loader. Zero mip levels requests the
     // full chain, preserving the W3D loader's convention.
     static RenderTexture2DHandle Create_Load_Texture_2D(unsigned width, unsigned height,
                                                         WW3DFormat format, unsigned mip_levels);
     static void Release_Texture_2D(RenderTexture2DHandle & texture);
-    // The target retains its reference and this consumes the loader's reference.
-    static void Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
+    // On success the target retains its reference and this consumes the loader's reference.
+    // Failure leaves both the target and the pending resource unchanged.
+    static bool Apply_Load_Texture_2D(TextureBaseClass & target, RenderTexture2DHandle & texture,
                                       bool initialize);
+    static void Apply_Missing_Texture_2D(TextureBaseClass & target);
+    static bool Is_Missing_Texture_2D(const TextureBaseClass &target);
+    static bool Apply_Spatial_Texture(TextureBaseClass &target, const RenderTextures::SpatialTextureData &data);
 
     // Map all levels or release any partial mapping and return zero.
     // Both arrays must have capacity entries. Call Unmap on the render thread
@@ -132,10 +218,32 @@ public:
     static bool Unmap_Texture_2D_Mips(RenderTexture2DHandle texture, unsigned char ** data,
                                       unsigned * pitch, unsigned mip_count);
 
+    // The caller owns one reference. An unknown format uses the display format.
+    static TextureClass * Create_Render_Target_Texture(int width, int height,
+                                                       WW3DFormat format = WW3D_FORMAT_UNKNOWN);
+    static void Allocate_Procedural_Texture_2D(TextureClass &texture, bool renderTarget);
+    static void Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface);
+    // The color target is required. Null depth uses compatible backend-owned depth.
+    // A rejected request leaves the previous target bound.
+    static bool Is_Render_To_Texture();
+    static bool Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth = nullptr);
+    static void Restore_Default_Render_Target();
+
     // The caller owns one SurfaceClass reference. Use the usual Release_Ref.
     static SurfaceClass * Get_Texture_2D_Mip_Surface(const TextureClass & texture, unsigned mip);
+    // One reference to the current back buffer. Release it before a device reset.
+    static SurfaceClass * Get_Back_Buffer_Surface();
+    static bool Copy_Current_Color_To_Texture(TextureClass *& texture);
+    // While active, world draws write a camera-projected texture's alpha and depth.
+    static void Set_Projected_Alpha_Mask(TextureClass *texture, const Matrix4x4 *projection);
+    static bool Is_Projected_Alpha_Mask_Active();
+    static void Allocate_Offscreen_Surface(SurfaceClass &surface, unsigned width, unsigned height, WW3DFormat format);
     // Copy a whole surface to the origin of a compatible destination.
     static void Copy_Surface(SurfaceClass & source, SurfaceClass & destination);
+    // Copies the current back buffer to CPU memory on the render thread.
+    // The caller's image is retained on failure.
+    static bool Read_Back_Buffer(RenderReadback::Image & image);
+    static bool Read_Texture_2D(const TextureClass &texture, RenderReadback::Image &image);
     // On failure the output arguments keep their previous values.
     static bool Try_Describe_Texture_2D_Mip(const TextureClass & texture, unsigned mip,
                                             unsigned & width, unsigned & height, WW3DFormat & format);
@@ -166,8 +274,21 @@ public:
     enum class TextureAddress { Wrap, Mirror, Clamp, Border, MirrorOnce };
     static void Set_Texture_Address_U(unsigned stage, TextureAddress address);
     static void Set_Texture_Address_V(unsigned stage, TextureAddress address);
+    static void Set_Texture_Address_W(unsigned stage, TextureAddress address);
     static void Set_Texture_Border_Color(unsigned stage, unsigned argb);
     enum class TextureFilter { None, Point, Linear, Anisotropic };
+    static constexpr unsigned TextureStageCount = 8;
+    struct TextureSampler
+    {
+        TextureAddress u = TextureAddress::Wrap;
+        TextureAddress v = TextureAddress::Wrap;
+        TextureAddress w = TextureAddress::Clamp;
+        TextureFilter min = TextureFilter::Point;
+        TextureFilter mag = TextureFilter::Point;
+        TextureFilter mip = TextureFilter::None;
+        unsigned maxAnisotropy = 1;
+        unsigned borderArgb = 0;
+    };
     struct TextureFilterCaps
     {
         bool minLinear, magLinear, mipLinear, minAnisotropic, magAnisotropic;
@@ -182,8 +303,9 @@ public:
     enum class StateWrite { Cached, Immediate };
     enum class Compare { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always };
     enum class BlendFactor { Zero, One, SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha, DestAlpha, InvDestAlpha, DestColor, InvDestColor, SrcAlphaSat };
+    enum class BlendOperation { Add, ReverseSubtract };
     enum class Cull { None, Clockwise, CounterClockwise };
-    enum class FillMode { Solid, Wireframe };
+    enum class FillMode { Solid, Wireframe, Point };
     enum class StencilOp { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap };
     static void Set_Depth_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Depth_Write(bool value, StateWrite mode = StateWrite::Cached);
@@ -191,6 +313,7 @@ public:
     static void Set_Source_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Destination_Blend(BlendFactor value, StateWrite mode = StateWrite::Cached);
     static void Set_Blend_Enable(bool value, StateWrite mode = StateWrite::Cached);
+    static void Set_Blend_Operation(BlendOperation value, StateWrite mode = StateWrite::Cached);
     // Bits 0 through 3 control writes to R, G, B and A respectively.
     static constexpr unsigned ColorWriteRGB = 0x07;
     static constexpr unsigned ColorWriteAlpha = 0x08;
@@ -201,6 +324,8 @@ public:
     static void Set_Alpha_Reference(unsigned value, StateWrite mode = StateWrite::Cached);
     static void Set_Alpha_Compare(Compare value, StateWrite mode = StateWrite::Cached);
     static void Set_Normalize_Normals(bool value);
+    // Select the tree vertex path until called with a null array. Sway types start at one.
+    static void Set_Tree_Sway(const Vector3 * offsets, unsigned count);
     static void Set_Cull(Cull value, StateWrite mode = StateWrite::Cached);
     static void Set_Fill_Mode(FillMode value);
     static void Set_Lighting(bool value);
@@ -226,7 +351,12 @@ public:
     static void Set_Alpha_Argument2(unsigned stage, TextureArgument value, TextureStageWrite mode = TextureStageWrite::Cached);
     static void Set_Affine_Texture_Coordinates(unsigned stage, unsigned coordinate_index, const Matrix4x4 & transform);
     static void Set_Camera_Space_Texture_Coordinates(unsigned stage);
+    static void Set_Projected_Texture_Coordinates(unsigned stage, const Matrix4x4 & transform);
+    static void Set_Screen_Texture_Coordinates(unsigned stage);
     enum class EnvironmentCoordinates { CameraNormal, CameraReflection };
+    static void Set_Bump_Environment_Matrix(unsigned stage, float cosine, float sine);
+    // Native water program: stages 2 and 3 supply highlights and moving noise.
+    static void Set_Water_Highlights(bool enabled, bool river, float noiseScale, float noiseOffset);
     static void Set_Environment_Texture_Coordinates(unsigned stage, EnvironmentCoordinates source,
                                                     const Matrix4x4 & transform);
     static void Set_Passthrough_Coordinates(unsigned stage, unsigned coordinate_index);
@@ -237,6 +367,8 @@ public:
     static void Apply_Render_State_Changes();
     // Scoped terrain bias uses legacy strength units, not a raw API constant.
     // Only acquire when supported and no previous bias is active.
+    static bool Supports_Depth_Bias();
+    static void Set_Depth_Bias(unsigned strength);
     static bool Try_Begin_Terrain_Depth_Bias(unsigned strength);
     static void End_Terrain_Depth_Bias();
     static void Draw_Triangles(unsigned short start_index, unsigned short polygon_count,
@@ -298,4 +430,7 @@ public:
     static void Set_Light(unsigned index, const LightClass & light);
     static void Clear_Light(unsigned index);
     static void Set_Fog(bool enable, const Vector3 & color, float start, float end);
+
+private:
+    static void Submit_2D_Triangles(const Render2DTriangles &batch, const ShaderClass &shader, bool grayscale);
 };
