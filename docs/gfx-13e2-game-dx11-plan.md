@@ -911,7 +911,7 @@ The owner accepted the previous material candidate on both renderers. The unifie
 | Replay and frame coverage | Six headless runs made the expected final command markers with no reported CRC mismatch. Contra Invasion presented its world and UI on DX11 with d3d11.dll loaded. The sampled frame matches the previous DX11 candidate across all 474,240 compared pixels below the timing overlay. |
 | Stock startup | Generals presents its DX11 menu. Both DX11 World Builders open the copied Tournament Desert fixture with D3D11 active. The Zero Hour editor exits normally. The Generals editor reproduces the existing 0xC0000374 shutdown defect. |
 | Link without D3DX8 | The four independent link probes report only `_D3DXVec4Transform@12` from Bezier. The SIM math candidate `9af3b30e6` remains a separate dependency for approval. |
-| Owner visual comparison | Pending in Contra Invasion. Compare textures, highlights and translucent objects, validate effects after a second map load, and exercise mouse and keyboard after Alt+Tab. Check the editor preview, including its wireframe mode. |
+| Owner visual comparison | The owner confirmed that the manual Contra Invasion checks passed on DX8 and DX11. The requested scope covered textures, highlights and translucent effects, a second map load, and mouse and keyboard input after Alt+Tab. No separate editor wireframe result was reported. |
 
 The GFX13e2f-UnifiedW3DBoundary folder in the project backups contains both game and editor builds, their SHA-256 manifest, Compare-Contra.cmd, and the validation logs. The Zero Hour DX11 SHA-256 is FE9F96D2CD4C85AE63CD290653D195E387DC87F22EB029FD81013AFCAF5ED7E6. The launcher uses the current mod data and accepts 11 for DX11 and 8 for DX8. Source rollback is the reverse order of the five code commits. The remaining W3D compatibility sources and SDK provisioner keep the full four-target SDK-free check open.
 
@@ -952,6 +952,7 @@ Artifacts are under GFX13e2-SDKSeparation/SIM-D3DX8-x86/LAN-GTX650/live-lan in t
 | Draw submission | Draw calls and primitives by pass, constant buffer updates and bytes, and requested versus applied shader, state and resource bindings. |
 | Shaders and presentation | CPU and GPU cost by pass where available, fixed-function texture-stage cost, and MSAA resolve or present time. Record which settings and GPU select the GTX 650 shader workaround. |
 | GTX 650 deferred meshes | Capture queued counts, buffer request sizes, HRESULTs and dropped draws. Close the correctness defect in 13e.2g before treating the affected workload as valid for performance comparison. |
+| Tree rendering | Owner hypothesis for the FPS drops. Compare matched tree-heavy and open views on DX8 and DX11 at the same replay ticks and with matched settings. Record CPU submission and GPU time for trees, tree draw and batch counts, dynamic geometry uploads, shadow cost, and P95/P99 frame times. Treat the cause as unverified until the 13e.3a measurements reproduce it. |
 
 The 13e.3b work list comes from repeatable regressions and attribution to measured costs. Keep optimizations focused on the migration. Verify gains against the same pre-change DX11 run and unchanged DX8 reference. Report remaining substantial differences and address them with the architect before accepting 13e.3c.
 
