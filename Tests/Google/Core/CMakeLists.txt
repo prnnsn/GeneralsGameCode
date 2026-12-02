@@ -9,15 +9,10 @@ set(COREI_GOOGLETEST_SRC
     GameEngine/GameClient/OverviewDepthPrecisionTest.cpp
     GameEngineDevice/StdDevice/Common/StdLocalFileSystemTest.cpp
     Libraries/Compression/CompressionManagerTest.cpp
-    Libraries/WWVegas/WW3D2/DX8ManagedBufferWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8StreamingBufferWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8TextureMipWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8VertexLayoutTest.cpp
     Libraries/WWVegas/WW3D2/RenderBufferTest.cpp
     Libraries/WWVegas/WW3D2/RenderTextureTest.cpp
     Libraries/WWVegas/WW3D2/RenderTargetDescTest.cpp
     Libraries/WWVegas/WW3D2/RenderTextureSubresourcesTest.cpp
-    Libraries/WWVegas/WW3D2/TextureAtlasTest.cpp
     Libraries/WWVegas/WW3D2/VertexMaterialTest.cpp
     Libraries/WWVegas/WW3D2/hlod_test.cpp
     Libraries/WWVegas/WW3D2/soundrobj_test.cpp
@@ -39,4 +34,13 @@ target_link_libraries(corei_googletest INTERFACE
     imm32
     vfw32
     winmm
+)
+
+add_library(corei_googletest_dx8 INTERFACE)
+target_sources(corei_googletest_dx8 INTERFACE
+    Libraries/WWVegas/WW3D2/DX8ManagedBufferWriteTest.cpp
+    Libraries/WWVegas/WW3D2/DX8StreamingBufferWriteTest.cpp
+    Libraries/WWVegas/WW3D2/DX8TextureMipWriteTest.cpp
+    Libraries/WWVegas/WW3D2/DX8VertexLayoutTest.cpp
+    Libraries/WWVegas/WW3D2/TextureAtlasTest.cpp
 )
