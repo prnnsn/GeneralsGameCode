@@ -270,8 +270,14 @@ static bool VerifyAlternatingVertexStreams()
     auto &world = DX11Backend::RendererDevice().World();
     std::array<VertexFormatXYZNDUV2, 3> mesh{};
     std::array<VertexFormatXYZDUV1, 3> effects{};
+    std::array<VertexFormatXYZ, 3> positions{};
+    std::array<VertexFormatXYZUV1, 3> texcoords{};
+    std::array<VertexFormatXYZDUV2, 3> detail{};
     DynamicVBAccessClass sorted(BUFFER_TYPE_DYNAMIC_SORTING, DX8_FVF_XYZNDUV2, 3);
     DynamicVBAccessClass plain(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZDUV1, 3);
+    DynamicVBAccessClass positionOnly(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZ, 3);
+    DynamicVBAccessClass textured(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZUV1, 3);
+    DynamicVBAccessClass twoTexcoords(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZDUV2, 3);
 
     if (!Renderer::Upload_Dynamic_Vertices(sorted, mesh.data(), sizeof(mesh[0])))
         return false;
@@ -284,6 +290,12 @@ static bool VerifyAlternatingVertexStreams()
     Renderer::Set_Vertex_Buffer(plain);
     const auto firstEffects = world.vertices;
     if (!firstEffects || firstEffects.Get() == firstMesh.Get() || !world.sortedVertices.empty() ||
+        !Renderer::Upload_Dynamic_Vertices(positionOnly, positions.data(), sizeof(positions[0])))
+        return false;
+    Renderer::Set_Vertex_Buffer(positionOnly);
+    const auto firstPositions = world.vertices;
+    if (!firstPositions ||
+        !Renderer::Upload_Dynamic_Vertices(textured, texcoords.data(), sizeof(texcoords[0])) ||
         !Renderer::Upload_Dynamic_Vertices(sorted, mesh.data(), sizeof(mesh[0])))
         return false;
     Renderer::Set_Vertex_Buffer(sorted);
@@ -291,9 +303,16 @@ static bool VerifyAlternatingVertexStreams()
         world.sortedVertices.size() != mesh.size())
         return false;
 
-    return Renderer::Upload_Dynamic_Vertices(plain, effects.data(), sizeof(effects[0])) &&
-        world.streamVertices->Get() == firstEffects.Get() &&
-        !Renderer::Upload_Dynamic_Vertices(plain, effects.data(), 0) && !world.pendingVertices;
+    if (!Renderer::Upload_Dynamic_Vertices(plain, effects.data(), sizeof(effects[0])) ||
+        world.streamVertices->Get() != firstEffects.Get() ||
+        Renderer::Upload_Dynamic_Vertices(plain, effects.data(), 0) || world.pendingVertices)
+        return false;
+
+    // A fifth stride replaces the position-only stream, the least recently used one.
+    if (!Renderer::Upload_Dynamic_Vertices(twoTexcoords, detail.data(), sizeof(detail[0])) ||
+        !Renderer::Upload_Dynamic_Vertices(positionOnly, positions.data(), sizeof(positions[0])))
+        return false;
+    return world.streamVertices->Get() != firstPositions.Get() && world.streamedVertexFirst == 0;
 }
 
 static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTriangle = false)
@@ -431,7 +450,7 @@ static bool VerifyRendererLifecycle(HWND window, bool warp)
         return false;
 
     if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states") ||
-        !Check(VerifyAlternatingVertexStreams(), "reuse mesh and effects streams with correct offsets and sorting data") ||
+        !Check(VerifyAlternatingVertexStreams(), "reuse four vertex strides with correct offsets and evict the least recent stream") ||
         !Check(VerifyDeferredGeometry(3), "sorted translucent triangles") ||
         !Check(VerifyDeferredGeometry(33000), "sorted translucent triangles across the 16-bit vertex limit") ||
         !Check(VerifyDeferredGeometry(33000, true), "sorted triangles with a base vertex beyond 65535"))

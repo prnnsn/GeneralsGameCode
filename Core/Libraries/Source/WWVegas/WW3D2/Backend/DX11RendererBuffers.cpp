@@ -211,16 +211,22 @@ bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass &access, const void 
     const RenderBuffers::BufferDesc desc = {RenderBuffers::Role::Vertex, RenderBuffers::Storage::Gpu,
         RenderBuffers::Update::Streaming, RenderBuffers::Recreation::Regenerate, count, stride, RenderBuffers::IndexFormat::Absent, layout};
 
-    // Alternating mesh/terrain/particle formats need not destroy a stream
-    // solely because its stride changed. Retain one spare, not an unbounded
-    // cache. Publish the chosen stream only after its upload succeeds.
-    const bool alternate = world.streamVertices && world.streamVertices->Stride() != stride;
-    auto &target = alternate ? world.spareStreamVertices : world.streamVertices;
     unsigned first = 0;
-    if (!Upload(target, desc, source, first))
+    if (world.streamVertices && world.streamVertices->Stride() != stride)
+    {
+        auto &spares = world.spareStreamVertices;
+        auto spare = std::find_if(spares.begin(), spares.end(), [stride](const auto &stream) {
+            return stream && stream->Stride() == stride;
+        });
+        if (spare == spares.end())
+            spare = spares.end() - 1;
+        if (!Upload(*spare, desc, source, first))
+            return false;
+        world.streamVertices.swap(*spare);
+        std::rotate(spares.begin(), spare, spare + 1);
+    }
+    else if (!Upload(world.streamVertices, desc, source, first))
         return false;
-    if (alternate)
-        world.streamVertices.swap(world.spareStreamVertices);
     world.streamedVertexFirst = first;
     world.sortedVertices.clear();
     if (access.SortedStaging && access.FVF_Info().Get_FVF() == DX8_FVF_XYZNDUV2 && stride == sizeof(VertexFormatXYZNDUV2))

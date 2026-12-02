@@ -8,6 +8,7 @@
 #include "WW3D2/RenderBuffer.h"
 #include "WW3D2/RenderTexture.h"
 #include "WW3D2/VertexFormats.h"
+#include <array>
 #include <vector>
 
 namespace DX11Textures { class LoadDevice; }
@@ -72,9 +73,9 @@ struct WorldDrawState : WorldDrawParameters
     unsigned vertexOffset = 0;
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
-    // Keep at most one other vertex stride resident. Both streams belong to
-    // this device and are released with WorldDrawState on shutdown.
-    std::unique_ptr<DX11Buffers::StreamingBuffer> spareStreamVertices;
+    // Keep four immediate vertex strides at most. Spare streams are ordered
+    // from most to least recently used and released with the device.
+    std::array<std::unique_ptr<DX11Buffers::StreamingBuffer>, 3> spareStreamVertices;
     std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices, deferredVertices;
     std::vector<VertexFormatXYZNDUV2> sortedVertices;
     std::vector<unsigned short> sortedIndices;
