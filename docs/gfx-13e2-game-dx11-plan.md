@@ -1070,6 +1070,7 @@ Append one row per optimization package with its exact source revision and raw e
 | Package 01 — constant uploads, SRV validation, spare stream | `a34d9f9a8` | 2.13–2.19 / 2.75–3.04 / 4.63–5.86 | 2.32–2.38 / 3.87–3.99 / 5.00–6.39 | 11.18 / 16.03 / 22.44 | 1.93–1.95 / 1.66–1.68 / 2.78 | `whiteout-summary.json`, `whiteout-late-summary.json` |
 | Package 02 trial — samplers and four streams | `1eaf3638a` | 2.05–2.07 / 2.78–2.98 / 4.76–4.99 | 2.42–2.50 / 4.17–4.73 / 6.44–8.27 | 12.15–12.27 / 17.65–18.57 / 23.45–25.90 | 1.81–1.83 / 1.62–1.65 / 2.87–2.91 | `packet02-timing-summary.json` |
 | Package 02 isolation — samplers only | `473b52de4` | 2.12 / 2.95 / 4.95 | 2.58 / 4.76 / 6.78 | 12.21 / 17.99 / 24.80 | 1.88 / 1.70 / 2.93 | `packet02-sampler-summary.json` |
+| Package 03 — deferred index chunks | `26b091ce6` | 2.01 / 2.75 / 4.83 | 2.47 / 4.48 / 7.54 | 12.02 / 17.34 / 23.51 | 1.77 / 1.62 / 2.81 | `packet03-release-summary.json` |
 
 Relative to baseline DX11, the optimized median frame interval decreased by 3.7–5.7% in the early window and 2.2–5.9% in the middle window. The late median changed by 0.3% in one run. The measurements show no repeatable P99 improvement. The late optimized median frame interval remains about 14% longer than DX8 in this view. This is a fixed-camera replay workload. It does not characterize the cost of tree-heavy camera views, other resolutions, or a full LAN match.
 
@@ -1112,6 +1113,52 @@ The incremental diagnostic build crashed at start. Its build log showed stale ob
 The native tree probe submitted zero triangles in this view. The Whiteout map contains 838 instances of six tree types whose local NatureProp definitions use `W3DModelDraw`. A forest benchmark should measure those model submissions and associated shadow passes. The native tree counter alone does not measure them.
 
 Evidence is under `GFX13e3-BackendReview` in `packet02-passes-summary.json`, `packet02-diagnostics-summary.json`, `packet02-timing-summary.json`, `packet02-sampler-summary.json`, `packet02-late-frame-breakdown.json`, `packet02-whiteout-tree-inventory.json` and the run directories. Revert `1eaf3638a` followed by `473b52de4` to roll back the package source. Archived timing and diagnostic EXEs are kept separately from the review worktree.
+
+### Package 03 — Whiteout frame attribution
+
+Built local DX11 diagnostics from the package 02 source and the package 03 candidate. The engine and GPU attribution probes are isolated from the review branch. The optimization table retains the saved timing data and tracks the timing-only candidate separately.
+
+The DX11 capture records the engine iteration, client update, display draw, game logic, frame pacer and other top-level CPU scopes. D3D11 timestamp queries sampled one frame per 30 replay ticks. Query reads used deferred polling without flushing. The open view returned 585 valid GPU samples and the forest view 105, with zero disjoint failures and zero ring drops. The GPU measurements are elapsed timestamp intervals. Pass intervals can overlap.
+
+The open camera matched the archived pose. The forest camera was fixed at (2025, 1125) before sampling. The two views used the same heading, pitch, zoom, render settings, game data and replay ticks for the early and middle comparisons. The forest counter identifies submissions by Whiteout tree asset name, so it counts draw submissions rather than unique instances.
+
+| View and ticks | CPU iteration mean, ms | Game logic mean, ms | Display draw mean, ms | GPU frame interval mean, ms | Indexed calls/frame | Tree model submissions/frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Open 450–1199 | 2.36 | 0.19 | 2.02 | 2.09 | 730 | 3 |
+| Forest 450–1199 | 26.29 | 0.32 | 25.63 | 25.64 | 14,049 | 187 |
+| Open 2400–3599 | 2.85 | 0.76 | 1.85 | 1.89 | 632 | 3 |
+| Forest 2400–3599 | 27.21 | 1.04 | 25.66 | 25.72 | 13,920 | 186 |
+| Open 14400–17999 | 12.92 | 8.64 | 3.16 | 3.00 | 697 | 3 |
+
+The open late view spends 8.64 ms in the game logic update out of 9.77 ms between display draws, about 88%. The measured frame pacer costs less than 0.001 ms per frame there. About 1.03 ms is client work outside the display draw. The archived packet 01 profile has no equivalent phase attribution, so these measurements characterize the current late workload and leave the historical difference open.
+
+On the early forest view, mean GPU scene time rose from 0.12 to 20.56 ms while the terrain interval changed from 0.105 to 0.111 ms. Native tree batches remained unused. The scene uses the regular mesh path for the map's pines and spruces. Time in submitting the identified tree models to the renderer is around 0.99 ms and excludes their later deferred flush.
+
+The input, build and capture artifacts are under `GFX13e3-BackendReview`. The two run directories are `packet03-open` and `packet03-forest`. The timing, GPU timestamp and camera validation summary is `packet03-profile-summary.json`.
+
+
+#### Deferred transparency index uploads
+
+A second diagnostic measured the deferred mesh flush at the same early ticks. The depth sort produces many short runs because adjacent triangles can belong to different models or material passes.
+
+| View, ticks 450–1199 | Deferred triangles/frame | Deferred draws/frame | Deferred index uploads/frame | CPU flush mean, ms | GPU deferred interval mean, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open, package 02 source | 707 | 223 | 223 | 0.37 | 0.004 |
+| Forest, package 02 source | 22,277 | 13,755 | 13,755 | 22.97 | 20.38 |
+| Open, package 03 source | 707 | 223 | 1 | 0.29 | 0.004 |
+| Forest, package 03 source | 22,277 | 13,755.4 | 2 | 18.34 | 16.04 |
+
+On the forest view the flush accounts for 98% of indexed draws, at about 1.62 triangles per deferred draw. The depth sort itself averages 0.54 ms. The flush repeatedly uploads small index slices and rebuilds draw state for alternating runs. This is separate from the late open-view game logic cost.
+
+Commit `26b091ce6` builds contiguous index chunks from the existing sorted list and reuses the upload for all draw runs in each chunk. It retains the existing 65,535-index limit per chunk, per-run vertex base, state, and triangle order. A failed chunk upload retries the original small per-run uploads. The added lifecycle smoke crosses the index-chunk boundary with blended triangles and confirms the expected pixel. The existing alpha-order and large vertex arena tests also pass on hardware and WARP.
+
+With the same forest position and 750 replay ticks, the mean CPU display draw fell from 25.52 to 20.91 ms, an 18% reduction. The mean GPU frame interval fell from 25.46 to 20.91 ms. The average deferred triangle count is identical. A chunk boundary adds 0.4 draw calls per frame on average. The frame's total streaming Map count fell from 14,597 to 844. Both runs reported zero streaming creates or maps that failed. The CPU and GPU intervals can overlap.
+
+Baseline and post-change measurements are in `packet03-deferred-summary.json` and `packet03-optimized-deferred-summary.json`. The deferred probe sources are archived as `packet03-deferred-probe.diff` and `packet03-optimized-deferred-probe.diff` plus the two profiling headers. The new candidate completed the full Whiteout headless playback with exit 0 and zero CRC mismatch messages, reaching the 11:26 command marker.
+
+In the timing-only open replay, the early median fell to 2.01 ms. The middle result is within the saved package 02 range. One late run produced a 12.02 ms median, compared with 12.15–12.27 ms for the package 02 trial and 11.18 ms for the archived package 01. The historical late gap remains open.
+
+The local Zero Hour candidate is `GFX13e3-BackendReview/profile-packet03-release.exe` under project backups. Its profiling hooks are opt-in. The manual visual checkpoint is the forest view and overlapping alpha-blended geometry in Contra Invasion. Revert `26b091ce6` for source rollback.
 
 ## 13e.3c combined acceptance
 
