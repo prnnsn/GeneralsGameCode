@@ -202,6 +202,10 @@ HRESULT Cache::SetTexture(unsigned stage, ID3D11ShaderResourceView *view)
 {
     if (stage >= ShaderTextureSlots)
         return E_INVALIDARG;
+    // The slot owns the validated view and its resource. Repeated requests
+    // need no GetDevice/GetResource; Apply still binds and checks hazards.
+    if (textures_[stage].Get() == view)
+        return S_OK;
     Microsoft::WRL::ComPtr<ID3D11Resource> resource;
     if (view)
     {
