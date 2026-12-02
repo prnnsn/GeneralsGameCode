@@ -1,11 +1,9 @@
 add_executable(z_generals WIN32)
 
 # Use a binary name that doesn't conflict with original game.
+set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
 if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh-dx11${RTS_BUILD_OUTPUT_SUFFIX}")
     target_compile_definitions(z_generals PRIVATE RTS_DX11_GAME)
-else()
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
 endif()
 
 target_link_libraries(z_generals PRIVATE
