@@ -527,6 +527,11 @@ void Renderer::Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceCl
     texture.Poke_Texture(DX8Wrapper::_Create_DX8_Texture(surface.Peek_D3D_Surface(), texture.MipLevelCount));
 }
 
+bool Renderer::Is_Render_To_Texture()
+{
+    return DX8Wrapper::Is_Render_To_Texture();
+}
+
 bool Renderer::Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth)
 {
     if (!color || !color->Peek_D3D_Base_Texture() || (depth && !depth->Peek_D3D_Base_Texture()))
@@ -853,22 +858,29 @@ void Renderer::Apply_Render_State_Changes()
     DX8Wrapper::Apply_Render_State_Changes();
 }
 
+bool Renderer::Supports_Depth_Bias()
+{
+    return DX8Wrapper::_Get_D3D_Device8() && DX8Wrapper::Get_Current_Caps()->Support_ZBias();
+}
+
+void Renderer::Set_Depth_Bias(unsigned strength)
+{
+    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, strength);
+}
+
 bool Renderer::Try_Begin_Terrain_Depth_Bias(unsigned strength)
 {
-    if (strength == 0 || strength > 16 || !DX8Wrapper::_Get_D3D_Device8() ||
-        !DX8Wrapper::Get_Current_Caps()->Support_ZBias())
+    if (strength == 0 || strength > 16 || !Supports_Depth_Bias() ||
+        DX8Wrapper::Get_DX8_Render_State(D3DRS_ZBIAS) != 0)
         return false;
 
-    if (DX8Wrapper::Get_DX8_Render_State(D3DRS_ZBIAS) != 0)
-        return false;
-
-    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, strength);
+    Set_Depth_Bias(strength);
     return true;
 }
 
 void Renderer::End_Terrain_Depth_Bias()
 {
-    DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 0);
+    Set_Depth_Bias(0);
 }
 
 void Renderer::Draw_Triangles(unsigned short start_index, unsigned short polygon_count,

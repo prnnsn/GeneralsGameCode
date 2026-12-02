@@ -162,6 +162,17 @@ void Renderer::Apply_Render_State_Changes()
     ReportRendererResult(result, "apply DX11 pipeline states");
 }
 
+bool Renderer::Supports_Depth_Bias()
+{
+    return RequestedPipeline() != nullptr;
+}
+
+void Renderer::Set_Depth_Bias(unsigned strength)
+{
+    if (auto *pipeline = RequestedPipeline())
+        pipeline->rasterizer.depthBias = -static_cast<int>(strength);
+}
+
 bool Renderer::Try_Begin_Terrain_Depth_Bias(unsigned strength)
 {
     auto *pipeline = RequestedPipeline();
@@ -173,8 +184,7 @@ bool Renderer::Try_Begin_Terrain_Depth_Bias(unsigned strength)
 
 void Renderer::End_Terrain_Depth_Bias()
 {
-    if (auto *pipeline = RequestedPipeline())
-        pipeline->rasterizer.depthBias = 0;
+    Set_Depth_Bias(0);
 }
 
 void Renderer::Set_Gamma(float, float, float, bool, bool)

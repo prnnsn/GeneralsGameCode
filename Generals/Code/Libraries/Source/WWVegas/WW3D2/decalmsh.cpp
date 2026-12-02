@@ -43,10 +43,10 @@
 #include "WWMath/plane.h"
 #include "statistics.h"
 #include "dx8vertexbuffer.h"
+#include "RenderBuffer.h"
 #include "dx8indexbuffer.h"
 #include "WWLib/simplevec.h"
 #include "texture.h"
-#include "dx8wrapper.h"
 #include "Renderer.h"
 
 #define DISABLE_CLIPPING	0
@@ -274,13 +274,13 @@ void RigidDecalMeshClass::Render()
 	*/
 	int cur_poly_index = 0;
 	int next_poly_index = 0;
+	Renderer::Set_Index_Buffer(dynamic_ib,0);
+	Renderer::Set_Vertex_Buffer(dynamic_vb);
 
 	while (next_poly_index < Polys.Count()) {
 		next_poly_index = Process_Material_Run(cur_poly_index);
 
-		DX8Wrapper::Set_Index_Buffer(dynamic_ib,0);
-		DX8Wrapper::Set_Vertex_Buffer(dynamic_vb);
-		DX8Wrapper::Draw_Triangles(	3*cur_poly_index,
+		Renderer::Draw_Triangles(	3*cur_poly_index,
 												(next_poly_index - cur_poly_index), // poly count
 												Polys[cur_poly_index].I,
 												1 + Polys[next_poly_index-1].K - Polys[cur_poly_index].I);
@@ -294,9 +294,9 @@ void RigidDecalMeshClass::Render()
 // material change. It will return the start index for the next material change.
 int RigidDecalMeshClass::Process_Material_Run(int start_index)
 {
-	DX8Wrapper::Set_Texture(0,Textures[start_index]);
-	DX8Wrapper::Set_Material(VertexMaterials[Polys[start_index].I]);
-	DX8Wrapper::Set_Shader(Shaders[start_index]);
+	Renderer::Set_Texture(0,Textures[start_index]);
+	Renderer::Set_Material(VertexMaterials[Polys[start_index].I]);
+	Renderer::Set_Shader(Shaders[start_index]);
 
 	int next_index = start_index;
 	while (	(next_index < Polys.Count()) &&
@@ -698,13 +698,13 @@ void SkinDecalMeshClass::Render()
 	*/
 	int cur_poly_index = 0;
 	int next_poly_index = 0;
+	Renderer::Set_Index_Buffer(dynamic_ib,0);
+	Renderer::Set_Vertex_Buffer(dynamic_vb);
 
 	while (next_poly_index < Polys.Count()) {
 		next_poly_index = Process_Material_Run(cur_poly_index);
 
-		DX8Wrapper::Set_Index_Buffer(dynamic_ib,0);
-		DX8Wrapper::Set_Vertex_Buffer(dynamic_vb);
-		DX8Wrapper::Draw_Triangles(3*cur_poly_index,
+		Renderer::Draw_Triangles(3*cur_poly_index,
 											(next_poly_index - cur_poly_index), // poly count
 											Polys[cur_poly_index].I,
 											1 + Polys[next_poly_index-1].K - Polys[cur_poly_index].I);
@@ -718,9 +718,9 @@ void SkinDecalMeshClass::Render()
 // material change. It will return the start index for the next material change.
 int SkinDecalMeshClass::Process_Material_Run(int start_index)
 {
-	DX8Wrapper::Set_Texture(0,Textures[start_index]);
-	DX8Wrapper::Set_Material(VertexMaterials[Polys[start_index].I]);
-	DX8Wrapper::Set_Shader(Shaders[start_index]);
+	Renderer::Set_Texture(0,Textures[start_index]);
+	Renderer::Set_Material(VertexMaterials[Polys[start_index].I]);
+	Renderer::Set_Shader(Shaders[start_index]);
 
 	int next_index = start_index;
 	while (	(next_index < Polys.Count()) &&

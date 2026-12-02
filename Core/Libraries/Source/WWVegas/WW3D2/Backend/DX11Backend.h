@@ -121,7 +121,8 @@ public:
     UINT Height() const { return static_cast<UINT>(targets.viewport.Height); }
     unsigned SampleCount() const { return samples; }
     bool IsRenderingToBackBuffer() const { return !offscreen.rtv; }
-    const DX11Targets::TargetSet &ActiveTargets() const { return offscreen.rtv ? offscreen : targets; }
+    bool HasOffscreenTarget() const { return offscreen.rtv != nullptr; }
+    const DX11Targets::TargetSet &ActiveTargets() const { return HasOffscreenTarget() ? offscreen : targets; }
     ID3D11Texture2D *BackBuffer() const { return presentBuffer.Get(); }
     // Native access stays inside the DX11 implementation. Both pointers are
     // borrowed until Shutdown.

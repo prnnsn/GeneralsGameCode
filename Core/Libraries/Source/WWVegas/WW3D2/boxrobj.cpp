@@ -42,11 +42,11 @@
 #include "rinfo.h"
 #include "coltest.h"
 #include "inttest.h"
-#include "dx8wrapper.h"
 #include "RenderColor.h"
 #include "Renderer.h"
 #include "dx8indexbuffer.h"
 #include "dx8vertexbuffer.h"
+#include "RenderBuffer.h"
 #include "dx8fvf.h"
 #include "sortingrenderer.h"
 #include "visrasterizer.h"
@@ -294,12 +294,12 @@ void BoxRenderObjClass::render_box(RenderInfoClass & rinfo,const Vector3 & cente
 		/*
 		** Apply the shader and material
 		*/
-		DX8Wrapper::Set_Material(_BoxMaterial);
-		DX8Wrapper::Set_Shader(_BoxShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
+		Renderer::Set_Material(_BoxMaterial);
+		Renderer::Set_Shader(_BoxShader);
+		Renderer::Set_Texture(0,nullptr);
 
-		DX8Wrapper::Set_Index_Buffer(ibaccess,0);
-		DX8Wrapper::Set_Vertex_Buffer(vbaccess);
+		Renderer::Set_Index_Buffer(ibaccess,0);
+		Renderer::Set_Vertex_Buffer(vbaccess);
 
 		Renderer::Draw_Triangles(Renderer::DrawRoute::DynamicGpu,0,NUM_BOX_FACES,0,NUM_BOX_VERTS);
 	}

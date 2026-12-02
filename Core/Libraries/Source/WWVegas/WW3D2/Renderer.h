@@ -225,6 +225,7 @@ public:
     static void Allocate_Texture_2D_From_Surface(TextureClass &texture, SurfaceClass &surface);
     // The color target is required. Null depth uses compatible backend-owned depth.
     // A rejected request leaves the previous target bound.
+    static bool Is_Render_To_Texture();
     static bool Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth = nullptr);
     static void Restore_Default_Render_Target();
 
@@ -366,6 +367,8 @@ public:
     static void Apply_Render_State_Changes();
     // Scoped terrain bias uses legacy strength units, not a raw API constant.
     // Only acquire when supported and no previous bias is active.
+    static bool Supports_Depth_Bias();
+    static void Set_Depth_Bias(unsigned strength);
     static bool Try_Begin_Terrain_Depth_Bias(unsigned strength);
     static void End_Terrain_Depth_Bias();
     static void Draw_Triangles(unsigned short start_index, unsigned short polygon_count,

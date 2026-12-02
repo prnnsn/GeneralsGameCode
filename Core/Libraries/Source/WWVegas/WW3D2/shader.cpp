@@ -35,16 +35,18 @@
 #include "shader.h"
 #include "w3d_file.h"
 #include "WWDebug/wwdebug.h"
-#include "dx8wrapper.h"
 #include "Renderer.h"
 #include "RenderShaderOutput.h"
+#ifndef RTS_DX11_GAME
+#include "dx8wrapper.h"
 #include "dx8caps.h"
 #include <Utility/bit_adapter.h>
+#endif
 
 
 bool ShaderClass::ShaderDirty=true;
 unsigned long ShaderClass::CurrentShader=0;
-unsigned long _PolygonCullMode = D3DCULL_CW;
+static bool BackfaceCullingInverted = false;
 
 
 /*
@@ -319,6 +321,9 @@ void ShaderClass::Report_Unable_To_Fog (const char *source)
 
 void ShaderClass::Apply()
 {
+#ifdef RTS_DX11_GAME
+	Renderer::Set_Shader(*this);
+#else
 	if (!Renderer::Supports_Legacy_Shader_Programs())
 	{
 		Renderer::Set_Shader(*this);
@@ -903,7 +908,7 @@ void ShaderClass::Apply()
 //	DX8Wrapper::Set_DX8_Render_State(D3DRS_DITHERENABLE,BOOL(Get_Dither_Mask()));
 
 	// CULLMODE
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE,Get_Cull_Mode() ? _PolygonCullMode : D3DCULL_NONE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE,Get_Cull_Mode() ? (BackfaceCullingInverted ? D3DCULL_CCW : D3DCULL_CW) : D3DCULL_NONE);
 
 	// NPATCHES
 	if (diff&ShaderClass::MASK_NPATCHENABLE) {
@@ -917,17 +922,14 @@ void ShaderClass::Apply()
 
 	// Enable/disable stencil test
 	// Not supported yet
+#endif
 }
 
 
 // Globally invert the sense of all backface culling.
 void ShaderClass::Invert_Backface_Culling(bool onoff)
 {
-	if (onoff == true) {
-		_PolygonCullMode = D3DCULL_CCW;
-	} else {
-		_PolygonCullMode = D3DCULL_CW;
-	}
+	BackfaceCullingInverted = onoff;
 	Invalidate();
 }
 
@@ -982,7 +984,7 @@ int ShaderClass::Guess_Sort_Level() const
 
 bool ShaderClass::Is_Backface_Culling_Inverted()
 {
-	return (_PolygonCullMode == D3DCULL_CCW);
+	return BackfaceCullingInverted;
 }
 
 StringClass ShaderClass::Get_Description() const

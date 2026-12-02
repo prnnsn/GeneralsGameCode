@@ -124,6 +124,11 @@ void Renderer::Allocate_Procedural_Texture_2D(TextureClass &texture, bool render
     texture.Adopt_Loaded_2D(std::move(resident), desc);
 }
 
+bool Renderer::Is_Render_To_Texture()
+{
+    return RendererDevice().HasOffscreenTarget();
+}
+
 bool Renderer::Set_Render_Target_Texture(TextureClass *color, ZTextureClass *depth)
 {
     if (!color || depth)
