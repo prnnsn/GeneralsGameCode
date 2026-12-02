@@ -1013,7 +1013,7 @@ The second PC's game, probe, scripts and replay match the package SHA-256 manife
 
 1. Compare Win32 Release DX8 and DX11 builds from the same source revision with the same simulation math selection, data, map, save or replay, instrumentation and driver. Run each comparison on one PC. Record the EXE hashes, adapter/driver, effective render resolution, presentation mode, MSAA, filtering, LOD, shadows, VSync and frame-rate limit. Verify settings as applied in each renderer.
 2. Select a light section and a busy section in the Whiteout replay, and keep the existing Contra battle workload as a second workload. Record the start and end simulation ticks and the camera position, angle and zoom. Confirm rendered output parity on those ticks. Use the same playback speed. Measure steady gameplay after loading and the first pause transition, with no fast-forward or results screen in the sampled range.
-3. Reuse the profiler and frame-time tooling already in the branch. Capture paired runs with alternating backend order. Report frame-time p50/p95/p99, CPU render and GPU time, frame count, RAM and VRAM when available, and run-to-run spread. Keep screenshot readback to separately recorded visual runs or apply the same instrumentation cadence to both backends.
+3. Reuse the profiler and frame-time tooling already in the branch. The first comparison used paired runs with alternating backend order. For subsequent packages, repeat the new package and compare against the stored measurements. Report frame-time p50/p95/p99, CPU render and GPU time, frame count, RAM and VRAM when available, and run-to-run spread. Keep screenshot readback to separately recorded visual runs or apply the same instrumentation cadence to both backends.
 4. Collect the counters below for the same windows. Record unavailable metrics as NOT TESTED or BLOCKED and explain the limitation. Report GTX 650 with the accepted shader workaround active. Keep each hardware configuration in its own matched comparison.
 
 | Area | Measure |
@@ -1049,7 +1049,7 @@ The local stream reuse in `5ccd1675f` serves sorted world draws. The spare buffe
 
 Archived input copies and verified SHA-256 values are in project backup `GFX13e3-BackendReview/baseline.json`. Use `whiteout-intel.rep` for the primary workload. The AMD copy corroborates the LAN match and the newer Whiteout match is a secondary workload. The archived DX11 EXE at `61bfd805ac2f6066ef698b05bd153d5158cc88cf` is the pre-change runtime reference. The archived DX8 EXE has different source and simulation-math options and can serve as a preflight reference.
 
-Build DX8 and unoptimized DX11 from the pinned baseline, then measure them before running the optimized DX11 candidate. Use equivalent Release builds and matched SimVec4 settings. Use separate, consistently instrumented variants for detailed Tracy attribution. Save raw traces, run metadata, and the same fixed-camera light and heavy tick ranges per run. Then capture the candidate on the same PC and replay. Record constant upload attempts and actual writes, SRV requests and revalidation, buffer creations and retained bytes by stride, Map/Unmap and bytes, and per-pass mesh packing/submission time alongside frame-time and memory metrics. Include GTX 650 buffer errors and tree-heavy versus open views if the scenario exercises those paths. The older GFX 09b.1 traces use a different workload and build.
+The first comparison used equivalent Release builds from the pinned baseline and matched SimVec4 settings. Preserve those results for subsequent packages. Use separate, consistently instrumented variants for pass attribution. Save raw traces, run metadata, and the same fixed-camera light and heavy tick ranges per run. Then capture the candidate on the same PC and replay. Record constant upload attempts and actual writes, SRV requests and revalidation, buffer creations and retained bytes by stride, Map/Unmap and bytes, and per-pass mesh packing/submission time alongside frame-time and memory metrics. Include GTX 650 buffer errors and tree-heavy versus open views if the scenario exercises those paths. The older GFX 09b.1 traces use a different workload and build.
 
 Static review and conflict resolution are complete. The owner authorized local builds and profiling. The source candidate and the unoptimized baseline were preserved separately.
 
@@ -1061,17 +1061,13 @@ PresentMon could not start its ETW session under the current Windows account. Th
 
 The comparisons ran with identical options and map hashes at 1920×1080 in a window, using bilinear filtering, MSAA off and dynamic LOD off on the Intel i7-14700KF and RTX 5080. The built-in replay runner advanced the same Whiteout recording without manual input or a game FPS cap. One rendered frame was captured per simulation tick in the sampled ranges. Camera position, direction and zoom matched at every common tick. The early and middle ranges were measured twice in forward and reverse backend order. The late range had one run per backend.
 
-| Whiteout ticks | Backend | Frame interval p50 / p95 / p99, ms | Display draw p50, ms |
-| --- | --- | --- | --- |
-| 450–1199 | DX8 | 1.01–1.04 / 1.40–1.50 / 3.66–5.86 | 0.81–0.83 |
-| 450–1199 | DX11 baseline | 2.25–2.27 / 2.83–2.97 / 4.75–4.94 | 2.03–2.04 |
-| 450–1199 | DX11 optimized | 2.13–2.19 / 2.75–3.04 / 4.63–5.86 | 1.93–1.95 |
-| 2400–3599 | DX8 | 1.44–1.45 / 2.81–2.82 / 4.14–4.44 | 0.83–0.84 |
-| 2400–3599 | DX11 baseline | 2.44–2.46 / 3.98–4.24 / 5.38–5.94 | 1.76 |
-| 2400–3599 | DX11 optimized | 2.32–2.38 / 3.87–3.99 / 5.00–6.39 | 1.66–1.68 |
-| 14400–17999 | DX8 | 9.79 / 14.49 / 21.25 | 1.67 |
-| 14400–17999 | DX11 baseline | 11.21 / 15.96 / 22.43 | 2.88 |
-| 14400–17999 | DX11 optimized | 11.18 / 16.03 / 22.44 | 2.78 |
+Append one row per optimization package with its exact source revision and raw evidence location. The frame intervals and display draw measurements in this table are in milliseconds. Use the saved DX8, baseline DX11 and previous package results. Build and measure only the new package, with the archived replay, map, options, camera, sample windows and timing configuration. Keep the timing builds separate from extra pass instrumentation. Record hardware or settings changes with the run and leave unmatched measurements outside the comparison.
+
+| Reference or package | Source SHA | 450–1199 p50 / p95 / p99 | 2400–3599 p50 / p95 / p99 | 14400–17999 p50 / p95 / p99 | Display draw p50 by window | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| DX8 reference | `82aa34224` | 1.01–1.04 / 1.40–1.50 / 3.66–5.86 | 1.44–1.45 / 2.81–2.82 / 4.14–4.44 | 9.79 / 14.49 / 21.25 | 0.81–0.83 / 0.83–0.84 / 1.67 | Saved baseline |
+| DX11 reference | `82aa34224` | 2.25–2.27 / 2.83–2.97 / 4.75–4.94 | 2.44–2.46 / 3.98–4.24 / 5.38–5.94 | 11.21 / 15.96 / 22.43 | 2.03–2.04 / 1.76 / 2.88 | Saved baseline |
+| Package 01 — constant uploads, SRV validation, spare stream | `a34d9f9a8` | 2.13–2.19 / 2.75–3.04 / 4.63–5.86 | 2.32–2.38 / 3.87–3.99 / 5.00–6.39 | 11.18 / 16.03 / 22.44 | 1.93–1.95 / 1.66–1.68 / 2.78 | `whiteout-summary.json`, `whiteout-late-summary.json` |
 
 Relative to baseline DX11, the optimized median frame interval decreased by 3.7–5.7% in the early window and 2.2–5.9% in the middle window. The late median changed by 0.3% in one run. The measurements show no repeatable P99 improvement. The late optimized median frame interval remains about 14% longer than DX8 in this view. This is a fixed-camera replay workload. It does not characterize the cost of tree-heavy camera views, other resolutions, or a full LAN match.
 
