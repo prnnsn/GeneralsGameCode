@@ -25,8 +25,6 @@ static bool Check(HRESULT hr, const char* operation)
 // pretend to reproduce an actual driver/device removal error.
 enum class FailurePoint { None, AfterDevice, AfterTargets, BeforeResize, AfterResize, BeforePresent };
 
-bool VerifyRendererLifecycle(HWND window, bool warp);
-
 struct Smoke
 {
     DX11Presentation::DeviceSwapChain gpu;
@@ -337,7 +335,6 @@ int main(int argc, char** argv)
              test.VerifyPresentation();
     }
     if (ok && failures) ok = VerifyInjectedFailures(window, warp, debug);
-    if (ok) ok = VerifyRendererLifecycle(window, warp);
     DestroyWindow(window);
     UnregisterClassW(wc.lpszClassName, instance);
     std::puts(ok ? "DX11 smoke passed" : "DX11 smoke failed");

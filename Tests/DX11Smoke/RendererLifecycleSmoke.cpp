@@ -5,8 +5,11 @@
 #include "WWMath/vector3.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <gtest/gtest.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -28,6 +31,34 @@ static ComPtr<ID3D11Texture2D> CurrentColorTarget(ID3D11DeviceContext &context)
     ComPtr<ID3D11Texture2D> color;
     resource.As(&color);
     return color;
+}
+
+static bool ReadColorPixel(ID3D11DeviceContext &context, ID3D11Texture2D &color, UINT x, UINT y,
+                           std::array<unsigned char, 4> &pixel)
+{
+    D3D11_TEXTURE2D_DESC desc{};
+    color.GetDesc(&desc);
+    if (x >= desc.Width || y >= desc.Height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
+        desc.SampleDesc.Count != 1)
+        return false;
+    desc.Width = desc.Height = 1;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    desc.BindFlags = desc.MiscFlags = 0;
+    ComPtr<ID3D11Device> device;
+    context.GetDevice(device.GetAddressOf());
+    ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(device->CreateTexture2D(&desc, nullptr, staging.GetAddressOf())))
+        return false;
+    context.OMSetRenderTargets(0, nullptr, nullptr);
+    const D3D11_BOX src{x, y, 0, x + 1, y + 1, 1};
+    context.CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, &color, 0, &src);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+        return false;
+    std::memcpy(pixel.data(), mapped.pData, pixel.size());
+    context.Unmap(staging.Get(), 0);
+    return true;
 }
 
 static bool VerifyFrame(UINT width, UINT height)
@@ -53,25 +84,13 @@ static bool VerifyFrame(UINT width, UINT height)
     color->GetDesc(&desc);
     if (desc.Width != width || desc.Height != height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
         return false;
-    desc.Width = desc.Height = 1;
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    desc.BindFlags = desc.MiscFlags = 0;
-    ComPtr<ID3D11Texture2D> staging;
-    if (FAILED(device.NativeDevice()->CreateTexture2D(&desc, nullptr, staging.GetAddressOf())))
-        return false;
-    context.OMSetRenderTargets(0, nullptr, nullptr);
-    const D3D11_BOX pixel = {width - 1, height - 1, 0, width, height, 1};
-    context.CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, color.Get(), 0, &pixel);
-    D3D11_MAPPED_SUBRESOURCE mapped = {};
-    if (FAILED(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
-        return false;
-    const unsigned char expected[] = {255, 0, 0, 255};
-    const bool match = std::memcmp(mapped.pData, expected, sizeof(expected)) == 0;
-    context.Unmap(staging.Get(), 0);
+    std::array<unsigned char, 4> pixel{};
+    const bool match = ReadColorPixel(context, *color.Get(), width - 1, height - 1, pixel) &&
+        pixel == std::array<unsigned char, 4>{255, 0, 0, 255};
     Renderer::End_Scene();
     return match && LastRendererResult() == S_OK;
 }
+
 
 static bool VerifyDisplayModes()
 {
@@ -238,7 +257,59 @@ static bool VerifyPipelineBindings()
     return !depthDesc.DepthEnable;
 }
 
-bool VerifyRendererLifecycle(HWND window, bool warp)
+static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTriangle = false)
+{
+    using DX11Backend::LastRendererResult;
+    auto &device = DX11Backend::RendererDevice();
+    auto &context = *device.ImmediateContext();
+    auto &world = device.World();
+
+    Renderer::Begin_Scene();
+    Renderer::Clear(true, true, Vector3(0, 0, 0), 1.0f);
+    Renderer::Set_World_Identity();
+    Renderer::Set_View_Identity();
+    Renderer::Set_Lighting(false);
+    Renderer::Set_Depth_Test(false);
+    Renderer::Set_Depth_Write(false);
+    Renderer::Set_Stencil_Enable(false);
+    Renderer::Set_Fill_Mode(Renderer::FillMode::Solid);
+    Renderer::Set_Cull(Renderer::Cull::None);
+    Renderer::Set_Color_Write_Mask(Renderer::ColorWriteRGB | Renderer::ColorWriteAlpha);
+    Renderer::Set_Blend_Enable(true);
+    Renderer::Set_Source_Blend(Renderer::BlendFactor::SrcAlpha);
+    Renderer::Set_Destination_Blend(Renderer::BlendFactor::InvSrcAlpha);
+    world.indexBase = 0;
+    world.sortedIndices = {0, 1, 2};
+    world.sortedVertices.assign(verticesPerBatch, {});
+    const auto queue = [&](float depth, unsigned color) {
+        world.sortedVertices[0] = {-0.75f, -0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
+        world.sortedVertices[1] = {0, 0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
+        world.sortedVertices[2] = {0.75f, -0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
+        return Renderer::Try_Queue_Sorted_Triangles(0, 1, false);
+    };
+    // Enqueue in reverse depth order. In the three-draw case, red starts past index 65535.
+    if (!queue(0.75f, 0x800000ff) || (drawThirdTriangle && !queue(0.5f, 0x8000ff00)) ||
+        !queue(0.25f, 0x80ff0000))
+        return false;
+
+    Renderer::Flush_Deferred_Meshes();
+    const auto draw = LastRendererResult();
+    const auto target = CurrentColorTarget(context);
+    std::array<unsigned char, 4> pixel{};
+    const bool read = target && ReadColorPixel(context, *target.Get(), device.Width() / 2, device.Height() / 2, pixel);
+    Renderer::End_Scene();
+    const unsigned vertices = (drawThirdTriangle ? 3 : 2) * verticesPerBatch;
+    std::printf("Deferred geometry: %u vertices, %zu bytes, draw 0x%08lx, pixel %u,%u,%u,%u\n",
+        vertices, vertices * sizeof(VertexFormatXYZNDUV2), static_cast<unsigned long>(draw),
+        unsigned(pixel[0]), unsigned(pixel[1]), unsigned(pixel[2]), unsigned(pixel[3]));
+    // Alpha blending distinguishes both missing draws and reversed submission order.
+    const int red = drawThirdTriangle ? 32 : 64;
+    const int green = drawThirdTriangle ? 64 : 0;
+    return draw == S_OK && read && std::abs(int(pixel[0]) - red) <= 1 &&
+        std::abs(int(pixel[1]) - green) <= 1 && std::abs(int(pixel[2]) - 128) <= 1;
+}
+
+static bool VerifyRendererLifecycle(HWND window, bool warp)
 {
     using DX11Backend::LastRendererResult;
     struct ShutdownRenderer { ~ShutdownRenderer() { Renderer::Shutdown(); } } cleanup;
@@ -298,6 +369,11 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
     if (!Check(skipped && Renderer::Prepare_Frame() && VerifyFrame(512, 288), "minimize and restore"))
         return false;
 
+    if (!Check(!DX11Backend::ReportRendererResult(DXGI_ERROR_DEVICE_RESET, "simulate renderer device reset") &&
+               LastRendererResult() == DXGI_ERROR_DEVICE_RESET && !Renderer::Is_Device_Ready() &&
+               !Renderer::Prepare_Frame(), "stop submitting frames after device loss"))
+        return false;
+
     Renderer::Shutdown();
     if (!Check(!Renderer::Is_Device_Ready() && !Renderer::Is_Render_Thread() && Renderer::Get_Render_Device() == -1 &&
                Renderer::Get_Render_Device_Count() == 0 && Renderer::Get_Render_Device_Desc(0).Enumerate_Resolutions().empty() &&
@@ -315,10 +391,43 @@ bool VerifyRendererLifecycle(HWND window, bool warp)
                fresh.AddressU == D3D11_TEXTURE_ADDRESS_WRAP, "restore sampler defaults on a fresh device"))
         return false;
 
-    if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states"))
+    if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states") ||
+        !Check(VerifyDeferredGeometry(3), "sorted translucent triangles") ||
+        !Check(VerifyDeferredGeometry(33000), "sorted translucent triangles across the 16-bit vertex limit") ||
+        !Check(VerifyDeferredGeometry(33000, true), "sorted triangles with a base vertex beyond 65535"))
         return false;
     std::puts("DX11 fixed-function Renderer states passed: depth, stencil, blend, write mask and rasterizer");
     std::puts("DX11 sampler stages passed: independent state, rejection, resize and fresh device");
     std::puts("DX11 Renderer lifecycle passed: mode selection, borderless toggle, resize rollback, minimize/restore and restart");
     return true;
+}
+
+static void RunLifecycleTest(bool warp)
+{
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    static constexpr wchar_t className[] = L"GeneralsDX11RendererLifecycleSmoke";
+    static const ATOM windowClass = [instance] {
+        WNDCLASSW descriptor{};
+        descriptor.lpfnWndProc = DefWindowProcW;
+        descriptor.hInstance = instance;
+        descriptor.lpszClassName = className;
+        return RegisterClassW(&descriptor);
+    }();
+    ASSERT_NE(windowClass, 0);
+    const HWND window = CreateWindowW(className, L"DX11 renderer lifecycle test", WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, nullptr, nullptr, instance, nullptr);
+    ASSERT_NE(window, nullptr);
+    ShowWindow(window, SW_SHOWNORMAL);
+    EXPECT_TRUE(VerifyRendererLifecycle(window, warp));
+    DestroyWindow(window);
+}
+
+TEST(DX11RendererLifecycle, Hardware)
+{
+    RunLifecycleTest(false);
+}
+
+TEST(DX11RendererLifecycle, Warp)
+{
+    RunLifecycleTest(true);
 }
