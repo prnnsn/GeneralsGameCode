@@ -315,7 +315,8 @@ static bool VerifyAlternatingVertexStreams()
     return world.streamVertices->Get() != firstPositions.Get() && world.streamedVertexFirst == 0;
 }
 
-static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTriangle = false)
+static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTriangle = false,
+                                   unsigned trianglesPerBatch = 1)
 {
     using DX11Backend::LastRendererResult;
     auto &device = DX11Backend::RendererDevice();
@@ -337,13 +338,17 @@ static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTria
     Renderer::Set_Source_Blend(Renderer::BlendFactor::SrcAlpha);
     Renderer::Set_Destination_Blend(Renderer::BlendFactor::InvSrcAlpha);
     world.indexBase = 0;
-    world.sortedIndices = {0, 1, 2};
+    // Degenerate triangles fill the index upload without contributing color.
+    // The last triangle of each batch still tests blend order and index offsets.
+    world.sortedIndices.assign(trianglesPerBatch * 3, 0);
+    world.sortedIndices[world.sortedIndices.size() - 2] = 1;
+    world.sortedIndices.back() = 2;
     world.sortedVertices.assign(verticesPerBatch, {});
     const auto queue = [&](float depth, unsigned color) {
         world.sortedVertices[0] = {-0.75f, -0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
         world.sortedVertices[1] = {0, 0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
         world.sortedVertices[2] = {0.75f, -0.75f, depth, 0, 0, 1, color, 0, 0, 0, 0};
-        return Renderer::Try_Queue_Sorted_Triangles(0, 1, false);
+        return Renderer::Try_Queue_Sorted_Triangles(0, trianglesPerBatch, false);
     };
     // Enqueue in reverse depth order. In the three-draw case, red starts past index 65535.
     if (!queue(0.75f, 0x800000ff) || (drawThirdTriangle && !queue(0.5f, 0x8000ff00)) ||
@@ -452,6 +457,7 @@ static bool VerifyRendererLifecycle(HWND window, bool warp)
     if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states") ||
         !Check(VerifyAlternatingVertexStreams(), "reuse four vertex strides with correct offsets and evict the least recent stream") ||
         !Check(VerifyDeferredGeometry(3), "sorted translucent triangles") ||
+        !Check(VerifyDeferredGeometry(3, false, 11000), "sorted triangles across a 16-bit index chunk") ||
         !Check(VerifyDeferredGeometry(33000), "sorted translucent triangles across the 16-bit vertex limit") ||
         !Check(VerifyDeferredGeometry(33000, true), "sorted triangles with a base vertex beyond 65535"))
         return false;

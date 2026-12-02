@@ -408,28 +408,53 @@ void Renderer::Flush_Deferred_Meshes()
 
     std::vector<unsigned short> indices;
     indices.reserve(std::min<size_t>(MaxBatchTriangles, deferred.triangles.size()) * 3);
-    for (size_t first = 0; first < deferred.triangles.size();)
+    // Share one upload across consecutive draw runs while keeping each index
+    // local to its original vertex base. Each chunk fits the 16-bit buffer contract.
+    for (size_t chunkFirst = 0; chunkFirst < deferred.triangles.size();)
     {
-        const auto batchIndex = deferred.triangles[first].batch;
-        const auto &batch = deferred.batches[batchIndex];
+        const size_t chunkLast = chunkFirst + std::min<size_t>(MaxBatchTriangles, deferred.triangles.size() - chunkFirst);
         indices.clear();
-        size_t next = first;
-        while (next < deferred.triangles.size() && deferred.triangles[next].batch == batchIndex &&
-               next - first < MaxBatchTriangles)
+        for (size_t i = chunkFirst; i < chunkLast; ++i)
         {
-            const auto &triangle = deferred.triangles[next++].indices;
+            const auto &triangle = deferred.triangles[i].indices;
             indices.insert(indices.end(), triangle.begin(), triangle.end());
         }
-        DynamicIBAccessClass indexAccess(static_cast<unsigned short>(indices.size()));
-        if (Upload_Dynamic_Indices(indexAccess, indices.data()))
+
+        DynamicIBAccessClass chunkAccess(static_cast<unsigned short>(indices.size()));
+        const bool chunkUploaded = Upload_Dynamic_Indices(chunkAccess, indices.data());
+        if (chunkUploaded)
+            Set_Index_Buffer(chunkAccess, 0);
+
+        for (size_t first = chunkFirst; first < chunkLast;)
         {
+            const auto batchIndex = deferred.triangles[first].batch;
+            const auto &batch = deferred.batches[batchIndex];
+            size_t next = first + 1;
+            while (next < chunkLast && deferred.triangles[next].batch == batchIndex)
+                ++next;
+
+            const auto triangles = static_cast<unsigned short>(next - first);
+            auto firstIndex = static_cast<unsigned short>((first - chunkFirst) * 3);
+            // Recover from a failed large upload with the existing per-run upload path.
+            if (!chunkUploaded)
+            {
+                DynamicIBAccessClass runAccess(static_cast<unsigned short>(triangles * 3));
+                if (!Upload_Dynamic_Indices(runAccess, indices.data() + firstIndex))
+                {
+                    first = next;
+                    continue;
+                }
+                Set_Index_Buffer(runAccess, 0);
+                firstIndex = 0;
+            }
+
             batch.state.Apply(device);
             shadowBindings.Apply(batch.shadowReceiver);
-            Set_Index_Buffer(indexAccess, 0);
             world.vertexOffset = batch.firstVertex;
-            Draw_Triangles(0, static_cast<unsigned short>(next - first), 0, static_cast<unsigned short>(batch.vertexCount));
+            Draw_Triangles(firstIndex, triangles, 0, static_cast<unsigned short>(batch.vertexCount));
+            first = next;
         }
-        first = next;
+        chunkFirst = chunkLast;
     }
 
     shadowBindings.Apply(nullptr);
