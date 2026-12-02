@@ -175,11 +175,7 @@ set(GAMEENGINEDEVICE_SRC
 )
 
 add_library(z_gameenginedevice STATIC)
-if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
-    target_compile_definitions(z_gameenginedevice PRIVATE RTS_DX11_GAME)
-else()
-    target_link_libraries(z_gameenginedevice PRIVATE rts_dx8_headers)
-endif()
+target_compile_definitions(z_gameenginedevice PRIVATE RTS_DX11_GAME)
 
 target_sources(z_gameenginedevice PRIVATE ${GAMEENGINEDEVICE_SRC})
 

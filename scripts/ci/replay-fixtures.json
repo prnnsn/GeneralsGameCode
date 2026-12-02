@@ -1,0 +1,232 @@
+{
+  "corpusCommit": "4046a96c13c98decc1fd85dfe7f4a869fe602b65",
+  "logicFramesPerSecond": 30,
+  "games": {
+    "Generals": {
+      "fixturePath": "Generals/1.08",
+      "replays": [
+        {
+          "path": "Replays/10-54-36_2v4_1_02_HardAI_HardAI_HardAI_HardAI.rep",
+          "sha256": "73BC0E1910A89C8E9724EA85D8026AE0D7E3D4434AE0904C7A053A5A186F3CB8",
+          "recordedEndFrame": 56628,
+          "lastCommandFrame": 56628,
+          "lastCommandId": 27,
+          "commandCount": 3950,
+          "mapId": "maps/armored fury"
+        },
+        {
+          "path": "Replays/15-00-59_2v6_AKAKIY_umar_HardAI_HardAI_HardAI_HardAI_HardAI_HardAI.rep",
+          "sha256": "A58048399954C23FEE35DD0DCE0E5404E3AD3D7C41E0BA1B109FA5252E81CE81",
+          "recordedEndFrame": 18379,
+          "lastCommandFrame": 18379,
+          "lastCommandId": 27,
+          "commandCount": 1777,
+          "mapId": "maps/twilight flame"
+        },
+        {
+          "path": "Replays/20_17_41_1v1v1v1v1v1_Scotsman_JoKeR_jas_DooM_Viking_mp3.rep",
+          "sha256": "E37A6F2268A390B14BA6987BA5FBECAEB821F0950E6628D0CAFE729C8857D10C",
+          "recordedEndFrame": 35428,
+          "lastCommandFrame": 35428,
+          "lastCommandId": 27,
+          "commandCount": 16992,
+          "mapId": "userdata/maps/defcon6"
+        },
+        {
+          "path": "Replays/20_51_02_2v2v2_mp3_jas_Scotsman_Viking_DooM_JoKeR.rep",
+          "sha256": "349ABB8803C6A3F54C6D68AB2553CF469AFA44B892AACC19CFB02D24C1FFD6E8",
+          "recordedEndFrame": 25747,
+          "lastCommandFrame": 25747,
+          "lastCommandId": 27,
+          "commandCount": 12592,
+          "mapId": "maps/armored fury"
+        },
+        {
+          "path": "Replays/20-49-07_1v1v1v1v1v1v1_Scotsman_Viking_LoMMiKwA_DooM_Mr_jas_RDR.rep",
+          "sha256": "033E267F50D0E128A5FA50D7F5CAC3A062BDE3370539DB90D4751C7850EB4D55",
+          "recordedEndFrame": 36529,
+          "lastCommandFrame": 36529,
+          "lastCommandId": 27,
+          "commandCount": 16849,
+          "mapId": "maps/whiteout"
+        },
+        {
+          "path": "Replays/CW_050307_OoE_Silver_CvC_awesome.rep",
+          "sha256": "C2EAEA193730B3D17BE24793CD54C967F05222F117B198CC8931A13A2A020BB3",
+          "recordedEndFrame": 61625,
+          "lastCommandFrame": 61625,
+          "lastCommandId": 27,
+          "commandCount": 11604,
+          "mapId": "maps/tournament desert"
+        }
+      ],
+      "maps": [
+        {
+          "path": "Maps/Defcon6/Defcon6.map",
+          "sha256": "1C845ABFCAEE7790719A1AEAA3B3564F2581513D8471EFD7295BA5F57E844D2B"
+        },
+        {
+          "path": "Maps/Defcon6/Defcon6.tga",
+          "sha256": "FE7B6329C925A74D68986FF9DD59C33AB03EBB1636C0B10397B591D7D0D163C5"
+        },
+        {
+          "path": "Maps/Tournament Desert [2024]/Tournament Desert [2024].map",
+          "sha256": "3A2FCB8CC801D20F7111AA857F6260627C8BA0021171263BC2F8E115DC3C6E09"
+        },
+        {
+          "path": "Maps/Tournament Desert [2024]/Tournament Desert [2024].tga",
+          "sha256": "7F52DF4A132F431F31430CC865EB7F98732EC22B94C7FAA88BDB003C22F1D7FC"
+        }
+      ],
+      "ciArchive": {
+        "name": "generals108_gamedata_trimmed_v2.7z",
+        "sha256": "269e13d4da44712a55b936d750b295694ebfb5e1100d73875ec1d5bc8f68dd77",
+        "files": [
+          "BINKW32.DLL",
+          "English.big",
+          "INI.big",
+          "Maps.big",
+          "mss32.dll",
+          "W3D.big",
+          "Data/Scripts/MultiplayerScripts.scb",
+          "Data/Scripts/SkirmishScripts.scb"
+        ]
+      }
+    },
+    "GeneralsMD": {
+      "fixturePath": "GeneralsZH/1.04",
+      "replays": [
+        {
+          "path": "Replays/!Golden Replay #1.rep",
+          "sha256": "CF56E1081EFF70E6CFAD972F5B52B096E4540CBC0C144A1BECD03820D89B4D8C",
+          "recordedEndFrame": 178496,
+          "lastCommandFrame": 178496,
+          "lastCommandId": 27,
+          "commandCount": 56986,
+          "mapId": "userdata/maps/tansooo"
+        },
+        {
+          "path": "Replays/00-03-45_2v6_PC03_ss_HardAI_HardAI_HardAI_HardAI_HardAI_HardAI.rep",
+          "sha256": "7484BEB03E790F3915CA45E8A302BFEBD093EDAD53776BD64CDD3A707688FE9C",
+          "recordedEndFrame": 20865,
+          "lastCommandFrame": 20865,
+          "lastCommandId": 27,
+          "commandCount": 2341,
+          "mapId": "maps/twilight flame"
+        },
+        {
+          "path": "Replays/00-31-22_2v2_Derky_DESKTOPJ_HardAI_HardAI.rep",
+          "sha256": "01C7766FABB7D1DC5D3D5383BA79ADF0A52942C9587509483997CF3807210688",
+          "recordedEndFrame": 55427,
+          "lastCommandFrame": 55427,
+          "lastCommandId": 27,
+          "commandCount": 4132,
+          "mapId": "maps/floodedplains"
+        },
+        {
+          "path": "Replays/00-41-30_2v2_Nic_BOMD2MAS_HardAI_HardAI.rep",
+          "sha256": "AFC4DE634DE7D8F97BAADBA43F6E7DB56DC7A72A3DE2E0CC328854BA5980537F",
+          "recordedEndFrame": 37019,
+          "lastCommandFrame": 37019,
+          "lastCommandId": 27,
+          "commandCount": 3437,
+          "mapId": "maps/tournament island"
+        },
+        {
+          "path": "Replays/05-01-50_2v2_amoor123_beshr_HardAI_HardAI.rep",
+          "sha256": "C587BEF129122788E1C5C71FCED777BFD5CA60C84058D603435BEB7AB09051F8",
+          "recordedEndFrame": 23160,
+          "lastCommandFrame": 23160,
+          "lastCommandId": 27,
+          "commandCount": 2147,
+          "mapId": "maps/tournament island"
+        },
+        {
+          "path": "Replays/11-25-57_2v2_Kana_HardAI_Erbolat_Hulk.rep",
+          "sha256": "7221F78559F9F7D96536B149FFE708902160612668614CB4C6DEC0E4B74F2F73",
+          "recordedEndFrame": 8027,
+          "lastCommandFrame": 8027,
+          "lastCommandId": 27,
+          "commandCount": 1125,
+          "mapId": "maps/tournamentb"
+        },
+        {
+          "path": "Replays/12-11-35_2v2_babai_ILnur_HardAI_HardAI.rep",
+          "sha256": "E4B1D5A48F76ABEDB705C4A77AD4C38590BAC762E6A73F6FC112DC28D9E4CC40",
+          "recordedEndFrame": 99130,
+          "lastCommandFrame": 99130,
+          "lastCommandId": 27,
+          "commandCount": 7054,
+          "mapId": "maps/dogsofwar"
+        },
+        {
+          "path": "Replays/15-07-24_2v2v2_Emkill_haker_HardAI_HardAI_HardAI_HardAI.rep",
+          "sha256": "E53FDA38CE6E7A3934CE608C1DCD9DECC2A60D0D77055740C1EDA34DBDF5D2D5",
+          "recordedEndFrame": 85581,
+          "lastCommandFrame": 85581,
+          "lastCommandId": 27,
+          "commandCount": 6749,
+          "mapId": "maps/defcon6"
+        },
+        {
+          "path": "Replays/18-13-02_3v3_Supremac_Loonen_JB_HardAI_HardAI_HardAI.rep",
+          "sha256": "BE3A803ABA44449EE0BE5D841D51D0775370FFECEA81418CD58F625201F81D7F",
+          "recordedEndFrame": 41031,
+          "lastCommandFrame": 41031,
+          "lastCommandId": 27,
+          "commandCount": 6790,
+          "mapId": "maps/hostile dawn"
+        },
+        {
+          "path": "Replays/366648.rep",
+          "sha256": "19537AB5E4021E0306BDE18BADAB1F6788EADBB5270AEF0114831933FFEC89F8",
+          "recordedEndFrame": 13500,
+          "lastCommandFrame": 13500,
+          "lastCommandId": 27,
+          "commandCount": 3209,
+          "mapId": "userdata/maps/[rank] arctic arena zh v1"
+        }
+      ],
+      "maps": [
+        {
+          "path": "Maps/[RANK] Arctic Arena ZH v1/[RANK] Arctic Arena ZH v1.map",
+          "sha256": "2EB85558096903966136455360519E0A471CC92969C16D64183F37A6EB905235"
+        },
+        {
+          "path": "Maps/[RANK] Arctic Arena ZH v1/[RANK] Arctic Arena ZH v1.tga",
+          "sha256": "3D0C4847F50D6657EB5196D76E6F514BFDAD9F7EA645B9517A2A48F430BE2B11"
+        },
+        {
+          "path": "Maps/[RANK] Arctic Arena ZH v1/map.ini",
+          "sha256": "3953ACB68F13DB3BC4AFABC86C4C4D9CBF80FFA991F2CB67A11159A7FF49258B"
+        },
+        {
+          "path": "Maps/[RANK] Arctic Arena ZH v1/map.str",
+          "sha256": "F683CE962CDFE4887BE177B1FE6A4CC2F0113B2B717531FA6FBC112759FCAC3E"
+        },
+        {
+          "path": "Maps/tansooo/tansooo.map",
+          "sha256": "39DA380CE94F2C4A23D58448AC4F7C14117312E9C057FB5679856AED452C3141"
+        },
+        {
+          "path": "Maps/tansooo/tansooo.tga",
+          "sha256": "8F0A9E059E482EEFE0CEA773E97942766BB5765EE31931F9CBB99807F962284F"
+        }
+      ],
+      "ciArchive": {
+        "name": "zerohour104_gamedata_trimmed.7z",
+        "sha256": "6837fe1e3009a4c239406c39b1598216c0943ee8ed46bb10626767029ac05e21",
+        "files": [
+          "BINKW32.DLL",
+          "INIZH.big",
+          "MapsZH.big",
+          "mss32.dll",
+          "W3DZH.big",
+          "Data/Scripts/MultiplayerScripts.scb",
+          "Data/Scripts/Scripts.ini",
+          "Data/Scripts/SkirmishScripts.scb"
+        ]
+      }
+    }
+  }
+}

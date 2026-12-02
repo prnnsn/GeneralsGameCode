@@ -40,41 +40,16 @@ project(genzh LANGUAGES C CXX)
 # This file handles extra settings wanted/needed for different compilers.
 include(cmake/compilers.cmake)
 
-# Debug symbol stripping for Release builds (MinGW)
-include(cmake/debug_strip.cmake)
+if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR IS_VS6_BUILD)
+    message(FATAL_ERROR "The active Zero Hour build requires modern MSVC Win32. For historical toolchains, use revision 1b502787ddf955ee9e47d72466ba39facea03.")
+endif()
 
 include(FetchContent)
-
-# MinGW-w64 specific configuration
-if(MINGW)
-    include(cmake/mingw.cmake)
-endif()
-
-if (IS_VS6_BUILD)
-    include(cmake/stlport.cmake)
-else()
-    add_library(stlport INTERFACE)
-endif()
-
+add_library(stlport INTERFACE)
 include(cmake/config.cmake)
 
-option(RTS_DX11_NO_DX8_SDK "Build the experimental DX11 targets without the DX8 SDK" OFF)
-if(RTS_DX11_NO_DX8_SDK)
-    if((RTS_BUILD_GENERALS AND NOT RTS_BUILD_GENERALS_DX11_EXPERIMENTAL) OR
-       (RTS_BUILD_ZEROHOUR AND NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL) OR
-       NOT RTS_SIM_SSE_VEC4)
-        message(FATAL_ERROR "The DX8 SDK-free build requires DX11 for every enabled game and RTS_SIM_SSE_VEC4")
-    endif()
-elseif((WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows") AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-    include(cmake/dx8.cmake)
-endif()
-
 include(cmake/gamespy.cmake)
-if (IS_VS6_BUILD)
-    add_library(gamemath INTERFACE)
-else()
-    include(cmake/gamemath.cmake)
-endif()
+include(cmake/gamemath.cmake)
 include(cmake/lzhl.cmake)
 include(cmake/stb.cmake)
 
@@ -103,10 +78,6 @@ add_subdirectory(Core)
 # Add main build targets
 if(RTS_BUILD_ZEROHOUR)
     add_subdirectory(GeneralsMD)
-endif()
-
-if(RTS_BUILD_GENERALS)
-    add_subdirectory(Generals)
 endif()
 
 if(RTS_BUILD_OPTION_TESTS)

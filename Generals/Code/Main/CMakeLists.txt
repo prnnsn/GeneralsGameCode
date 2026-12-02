@@ -1,13 +1,9 @@
 add_executable(g_generals WIN32)
 
 # Use a binary name that doesn't conflict with original game.
+set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv${RTS_BUILD_OUTPUT_SUFFIX}")
 if(RTS_BUILD_GENERALS_DX11_EXPERIMENTAL)
-    set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv-dx11${RTS_BUILD_OUTPUT_SUFFIX}")
     target_compile_definitions(g_generals PRIVATE RTS_DX11_GAME)
-elseif("${CMAKE_SYSTEM}" MATCHES "Windows")
-    set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv${RTS_BUILD_OUTPUT_SUFFIX}")
-else()
-    set_target_properties(g_generals PROPERTIES OUTPUT_NAME "generalsv${RTS_BUILD_OUTPUT_SUFFIX}")
 endif()
 
 target_link_libraries(g_generals PRIVATE

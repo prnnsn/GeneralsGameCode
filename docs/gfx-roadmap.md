@@ -105,7 +105,7 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 | 13e.3a | Profile matched DX8/DX11 runs on the same PC. Match effective settings, simulation ticks and camera. Include the 11-minute Contra Invasion LAN replay as one workload. | 4/3 |
 | 13e.3b | Fix substantial measured migration overhead and compare before and after against the same DX8 baseline and profiling workload. | 5/4 |
 | 13e.3c | Complete visual, performance, lifecycle, replay/save/network CRC and RNG acceptance for both games, both editors and Contra Invasion. | 4/4 |
-| 13f | Evaluate removal of DX8 after 13e.3c. Implementation requires a separate owner and MAIN decision. | 5/5 |
+| 13f | Archive DX8, validate DX11 as the default and retire the active DX8 backend. Owner and MAIN approved development after 13e.3c. | 5/5 |
 
 The [working plan](gfx-13e2-game-dx11-plan.md#current-work-plan) carries the evidence, [residual DX8 dependencies](gfx-13e2-game-dx11-plan.md#residual-dx8-dependency-register) and [profiling protocol](gfx-13e2-game-dx11-plan.md#13e3a-comparative-profiling). Use [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) for the migration and its performance regressions. Track earlier deferred optimization work under [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126).
 
@@ -171,9 +171,13 @@ The approved sequence puts further Renderer/SIM separation after GFX 13. Preserv
 
 Never change authoritative SIM tick behavior, RNG/CRC, network or replay formats incidentally to GFX. Verify per-tick replay CRC/RNG and multiplayer with differing render rates and hardware before accepting cross-direction changes.
 
-### GFX 13f — separate owner and MAIN decision
+### GFX 13f — DX8 retirement
 
-After 13e.3c, review the clean SDK-free build evidence, both editors, recovery requirements and compatibility results. Obtain the explicit owner and MAIN decision before removing the legacy backend.
+The [owner and MAIN approved development](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7344523102). Archive the DX8 reference and W3DView first, then validate the default DX11 configuration with SIM and CI. The supported targets are Zero Hour and World Builder Zero Hour on modern MSVC Win32, including vcpkg. Keep original Generals, MinGW and VC6 as historical configurations. Remove the active DX8 backend after the MSVC checkpoint. Deliver one package with separate commits and a shared acceptance report. GFX 30–32 becomes the primary development priority after 13f acceptance. [Supported target decision](https://github.com/prnnsn/GeneralsGameCode/issues/125#issuecomment-7346158059)
+
+The 13f.3 candidate passed local acceptance for Zero Hour and World Builder Zero Hour. See the [build and LAN results](gfx-13e2-game-dx11-plan.md#13f3-final-owner-acceptance). Coordinate main integration with the supported build matrix in [CI #149](https://github.com/prnnsn/GeneralsGameCode/issues/149).
+
+For subsequent GFX work, run strict Zero Hour replays at each standalone checkpoint or once after a group of compatible steps with unchanged simulation logic. When a step changes simulation calculations, validate that step separately against the prior accepted baseline before grouping further work. Keep the replay inputs, build SHA and results for each checkpoint.
 
 ## Review workflow
 

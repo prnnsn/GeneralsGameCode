@@ -149,7 +149,12 @@ void Device::Shutdown()
     gpu.context.Reset();
     if (debug)
     {
+#ifdef __MINGW32__
+        // The MinGW D3D11 headers do not expose D3D11_RLDO_IGNORE_INTERNAL.
+        const auto flags = D3D11_RLDO_DETAIL;
+#else
         const auto flags = static_cast<D3D11_RLDO_FLAGS>(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+#endif
         const HRESULT result = debug->ReportLiveDeviceObjects(flags);
         std::fprintf(stderr, "DX11: shutdown live object report returned 0x%08lx (see debugger output)\n",
                      static_cast<unsigned long>(result));

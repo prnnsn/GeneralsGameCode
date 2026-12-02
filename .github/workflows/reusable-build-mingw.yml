@@ -20,7 +20,7 @@ jobs:
   build:
     name: ${{ inputs.preset }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       MINGW_PACKAGES: mingw-w64 cmake
     steps:

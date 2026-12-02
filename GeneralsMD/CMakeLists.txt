@@ -39,7 +39,15 @@ endif()
 
 if(RTS_INSTALL_PREFIX_ZEROHOUR)
     install(TARGETS z_generals RUNTIME DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}")
-    install(FILES $<TARGET_PDB_FILE:z_generals> DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}" OPTIONAL)
+    if(VCPKG_APPLOCAL_DEPS AND NOT X_VCPKG_APPLOCAL_DEPS_INSTALL)
+        # vcpkg stages the runtime libraries beside the built executables.
+        install(DIRECTORY "$<TARGET_FILE_DIR:z_generals>/"
+            DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}"
+            FILES_MATCHING PATTERN "*.dll")
+    endif()
+    if(MSVC)
+        install(FILES $<TARGET_PDB_FILE:z_generals> DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}" OPTIONAL)
+    endif()
 
     if(TARGET z_worldbuilder)
         install(TARGETS z_worldbuilder RUNTIME DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}")
@@ -69,11 +77,6 @@ if(RTS_INSTALL_PREFIX_ZEROHOUR)
     if(TARGET z_mapcachebuilder)
         install(TARGETS z_mapcachebuilder RUNTIME DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}")
         install(FILES $<TARGET_PDB_FILE:z_mapcachebuilder> DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}" OPTIONAL)
-    endif()
-
-    if(TARGET z_w3dview)
-        install(TARGETS z_w3dview RUNTIME DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}")
-        install(FILES $<TARGET_PDB_FILE:z_w3dview> DESTINATION "${RTS_INSTALL_PREFIX_ZEROHOUR}" OPTIONAL)
     endif()
 
     if(TARGET z_wdump)

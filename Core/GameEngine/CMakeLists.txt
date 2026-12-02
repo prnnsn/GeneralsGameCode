@@ -1199,12 +1199,6 @@ target_precompile_headers(corei_gameengine_private INTERFACE
 target_include_directories(corei_gameengine_public INTERFACE
     Include
 )
-if(RTS_SIM_SSE_VEC4)
-    target_compile_definitions(corei_gameengine_public INTERFACE RTS_SIM_SSE_VEC4)
-else()
-    target_link_libraries(corei_gameengine_public INTERFACE rts_dx8_support)
-endif()
-
 target_link_libraries(corei_gameengine_public INTERFACE
     core_compression
     core_minidumper
