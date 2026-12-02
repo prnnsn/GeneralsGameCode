@@ -1068,6 +1068,8 @@ Append one row per optimization package with its exact source revision and raw e
 | DX8 reference | `82aa34224` | 1.01–1.04 / 1.40–1.50 / 3.66–5.86 | 1.44–1.45 / 2.81–2.82 / 4.14–4.44 | 9.79 / 14.49 / 21.25 | 0.81–0.83 / 0.83–0.84 / 1.67 | Saved baseline |
 | DX11 reference | `82aa34224` | 2.25–2.27 / 2.83–2.97 / 4.75–4.94 | 2.44–2.46 / 3.98–4.24 / 5.38–5.94 | 11.21 / 15.96 / 22.43 | 2.03–2.04 / 1.76 / 2.88 | Saved baseline |
 | Package 01 — constant uploads, SRV validation, spare stream | `a34d9f9a8` | 2.13–2.19 / 2.75–3.04 / 4.63–5.86 | 2.32–2.38 / 3.87–3.99 / 5.00–6.39 | 11.18 / 16.03 / 22.44 | 1.93–1.95 / 1.66–1.68 / 2.78 | `whiteout-summary.json`, `whiteout-late-summary.json` |
+| Package 02 trial — samplers and four streams | `1eaf3638a` | 2.05–2.07 / 2.78–2.98 / 4.76–4.99 | 2.42–2.50 / 4.17–4.73 / 6.44–8.27 | 12.15–12.27 / 17.65–18.57 / 23.45–25.90 | 1.81–1.83 / 1.62–1.65 / 2.87–2.91 | `packet02-timing-summary.json` |
+| Package 02 isolation — samplers only | `473b52de4` | 2.12 / 2.95 / 4.95 | 2.58 / 4.76 / 6.78 | 12.21 / 17.99 / 24.80 | 1.88 / 1.70 / 2.93 | `packet02-sampler-summary.json` |
 
 Relative to baseline DX11, the optimized median frame interval decreased by 3.7–5.7% in the early window and 2.2–5.9% in the middle window. The late median changed by 0.3% in one run. The measurements show no repeatable P99 improvement. The late optimized median frame interval remains about 14% longer than DX8 in this view. This is a fixed-camera replay workload. It does not characterize the cost of tree-heavy camera views, other resolutions, or a full LAN match.
 
@@ -1088,6 +1090,28 @@ Both diagnostics recorded zero native streaming-buffer creation and mapping fail
 The later view contains about 83 rigid mesh submissions per frame. On the baseline they used about 95 KiB of packed vertices and 8.3 KiB of copied 16-bit indices per frame. Packing and the immediate vertex/index uploads together cost about 0.10 ms per frame in both diagnostic variants. Total time in rigid mesh submission, including material and draw work, was about 0.31 ms baseline and 0.30 ms optimized on the late window. A resident index buffer can remove some of this work. The measured workload also warrants attribution of the remaining draw cost across terrain, trees, material/state submission and fixed-function emulation before choosing the next optimization. No tree-specific cost or GPU execution time was measured here.
 
 The candidate is ready for further rendering performance review. The Whiteout runs support a local reduction in CPU submission work. The larger DX8/DX11 performance gap remains open, including heavy views, P99 and other GPU/driver configurations. Counter results, the diagnostic patch and the memory samples are in `whiteout-counters-summary.json`, `whiteout-counters-*.diff`, `WhiteoutProfile.h` and `whiteout-counters-memory.csv` in the same backup packet.
+
+### Package 02 — Sampler resolution and vertex stream reuse
+
+The pass probe traced recurring immediate vertex stream creations at strides 12, 20, 24 and 44 bytes. It measured 0.13–0.16 ms per frame in sampler resolution and binding, nested within 0.24–0.29 ms in state application. The native indexed submission call accounted for 0.03–0.04 ms per frame. These are inclusive, CPU-side diagnostic measurements. The instrumentation adds overhead and was omitted from the timing comparison.
+
+- `473b52de4` retains the last resolved D3D11 sampler object for each requested slot and compares all authored sampler fields. Every draw still applies the native bindings. The lifecycle test covers a failed sampler batch, recovery and rebinding the same requests after `ClearState()`.
+- `1eaf3638a` retains four immediate vertex streams, evicting the least recently used spare on the fifth stride. The test checks buffer identity, resumed offsets, sorted staging, rejection of an invalid upload and eviction. The deferred arena remains independent.
+
+| Whiteout ticks | Sampler resolution and binding, ms per frame | State application, ms per frame | Native stream creations per frame | Streaming Map calls per frame |
+| --- | --- | --- | --- | --- |
+| 450–1199 | 0.161 → 0.040 | 0.291 → 0.170 | 4.045 → 0.045 | 1056.3 → 1056.3 |
+| 2400–3599 | 0.132 → 0.033 | 0.241 → 0.142 | 4.000 → 0.000 | 868.5 → 868.5 |
+
+The early median frame interval improved over package 01. The middle and late frame intervals rose. Relative to the archived package 01 late run, the combined trial was 8.7–9.8% slower at p50 on two runs. For the late mean frame interval, 86–89% of the difference from the archived run was between calls to the display draw. The frame breakdown does not identify a cause for that time. The sampler-only variant had a late median of 12.21 ms, inside the combined trial range. Removing the extra vertex streams did not restore the historical late frame time. Keep the two-commit packet in review and leave the late performance gate open.
+
+The remaining 44-byte allocations occur in the early diagnostic window. The number of world submissions and streaming Map calls matches the pass probe. No streaming create or Map failures were recorded. The pure timing build and both hardware/WARP smoke programs passed. The sampler-only build also passed the hardware and WARP renderer lifecycle tests. Whiteout headless playback on the package diagnostic reached the 11:26 command marker with exit 0 and zero CRC mismatch messages.
+
+The incremental diagnostic build crashed at start. Its build log showed stale objects after changes to shared backend headers. A clean diagnostic build with English MSVC include dependency messages reproduced the expected runtime behavior. The failed run and its dumps are retained with the evidence. The timing build was clean.
+
+The native tree probe submitted zero triangles in this view. The Whiteout map contains 838 instances of six tree types whose local NatureProp definitions use `W3DModelDraw`. A forest benchmark should measure those model submissions and associated shadow passes. The native tree counter alone does not measure them.
+
+Evidence is under `GFX13e3-BackendReview` in `packet02-passes-summary.json`, `packet02-diagnostics-summary.json`, `packet02-timing-summary.json`, `packet02-sampler-summary.json`, `packet02-late-frame-breakdown.json`, `packet02-whiteout-tree-inventory.json` and the run directories. Revert `1eaf3638a` followed by `473b52de4` to roll back the package source. Archived timing and diagnostic EXEs are kept separately from the review worktree.
 
 ## 13e.3c combined acceptance
 
