@@ -1160,6 +1160,18 @@ In the timing-only open replay, the early median fell to 2.01 ms. The middle res
 
 The local Zero Hour candidate is `GFX13e3-BackendReview/profile-packet03-release.exe` under project backups. Its profiling hooks are opt-in. The manual visual checkpoint is the forest view and overlapping alpha-blended geometry in Contra Invasion. Revert `26b091ce6` for source rollback.
 
+#### Package 03 checkpoint and remaining work
+
+The local candidate is `26b091ce6`. The timing-only EXE SHA-256 is `0BA573BD1CAF89E2836BF861A8CD85E53539BAC5AD088FD7B53C1D8AA6A2F52E`. Automated checks passed on RTX 5080 and WARP, including blend order across the index-chunk boundary. The comparative Whiteout runs and full headless replay completed with exit 0 and zero CRC mismatch messages. The matched forest display draw improved from 25.52 to 20.91 ms, with 13,755 to 2 deferred index uploads per frame.
+
+| Checkpoint | Status and remaining evidence |
+| --- | --- |
+| Package 03 manual visual check | NOT TESTED. In Contra Invasion on Whiteout, inspect overlaps between tree crowns, smoke and trails while turning and zooming the camera. Confirm the result for this EXE. |
+| 13e.3b forest submission | The index upload cost decreased and about 13,755 ordered draw calls per frame remain in the measured forest view. Evaluate reductions in repeated state application and compatible adjacent draws. Preserve sorted order, per-model transforms and blend behavior. Compare the next package against archived profiles. |
+| 13e.3b late open view | The package 03 median was 12.02 ms versus 11.18 ms in the archived package 01. The current trace places 8.64 ms in the game logic update. The historical difference remains open and merits review with the GFX architect and SIM if the excess is attributed to simulation. |
+| 13e.3c final candidate | Complete the combined matrix below for the final SHA, including both games and both editors, visual checks in Contra Invasion, lifecycle on the target hardware, saves and replays, sustained two-PC LAN, and performance tails. |
+| 13f | Evaluate DX8 removal after 13e.3c through the separate owner and MAIN decision. |
+
 ## 13e.3c combined acceptance
 
 | Gate | Required evidence |
