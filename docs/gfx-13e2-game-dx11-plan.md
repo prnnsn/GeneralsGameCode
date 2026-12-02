@@ -990,6 +990,23 @@ The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier
 
 Artifacts are under GFX13e2-SDKSeparation/SIM-D3DX8-x86/LAN-GTX650/live-lan in the project backups. The Intel recording pc1.rep is the 13e.3a Whiteout workload. Keep pc2.rep as the second client record and cross-check.
 
+## 13e.2g DX11 lifecycle and deferred vertex allocation
+
+The test candidate is 61bfd805ac2f6066ef698b05bd153d5158cc88cf, tree f710cb771ed0e0c597192b3b740e6bdbd678a488. Commit e7ec1b21d fixes the allocation. Commit 61bfd805a restores the standalone smoke and adds a desktop probe using the production renderer.
+
+The production probe reproduced HRESULT 0x80070057 on the local hardware adapter and WARP. Two translucent batches queued 66,000 vertices (2,904,000 bytes), and the previous renderer discarded both draws. The aggregate vertex buffer was validated against a 65,535-element limit intended for individual draw ranges. On the fixed path the aggregate uses a bounded DX11 vertex allocation. Each draw keeps local UInt16 indices and validates its span from its base vertex. The existing stable depth sort still orders all triangles across batches. The renderer logs the rejected allocation size on failure. Set RTS_DX11_TRACE_DEFERRED_VERTICES=1 to log successful allocations above 65,535 as well.
+
+| Check | Result |
+| --- | --- |
+| Deferred translucent geometry | PASS on hardware and WARP with 66,000 and 99,000 vertices. Readback verifies the expected blend color and ordering. The 99,000-vertex case exercises a base vertex of 66,000. |
+| Production renderer lifecycle | PASS on hardware and WARP. Checks include borderless transitions, a resize with a held back-buffer reference, rollback, minimize/restore, an injected device reset, and restart. |
+| Standalone device and resource probes | Eight runs passed across hardware and WARP. Both debug requests fell back because the DX11 Debug Layer is unavailable. Live-object inspection remains blocked. |
+| SDK-free Windows x86 Release | All four DX11 game and editor targets link. The standard DX11 CTest suites pass 550 cases. Six reference replay runs match their command markers without CRC mismatch. Contra renders and both editors open Tournament Desert. The existing Generals editor exit defect remains 0xC0000374. |
+| Additional replay regression | Both LAN recordings on [inv] Whiteout and the GTX 650 skirmish replay completed headless with exit 0. No CRC mismatch was reported. Recorded command markers were 12:03/12:05, 12:00/12:00, and 00:15/00:15. |
+| GTX 650 acceptance | Pending. The local launcher opened the original short GTX 650 replay on [inv] 24ME and presented its world and interface. The portable probe in the launcher uses the target PC's hardware adapter and explicitly exceeds the original limit. |
+
+Build gfx_dx11_smoke from Tests/DX11Smoke using the Windows SDK. Build gfx_dx11_renderer_smoke through the main build with RTS_BUILD_OPTION_TESTS and a DX11 game target enabled. Run the latter in a desktop session. Logs and exact executable hashes are in H:\GPT\Generals\Backups\GFX13e2g-Lifecycle. The portable package under its GTX650 directory contains Run-GTX650.cmd. The launcher accepts the Contra Invasion folder path and an optional replay mode, runs the hardware probe, and opens the game with allocation logging. The staged Zero Hour DX11 SHA-256 is 81C9CD36B9D4A8DB802A87DA258BBAA19779E936BEC10FBC028309E9B016D640. Revert 61bfd805a and then e7ec1b21d to restore the prior code.
+
 ## 13e.3a comparative profiling
 
 1. Compare Win32 Release DX8 and DX11 builds from the same source revision with the same simulation math selection, data, map, save or replay, instrumentation and driver. Run each comparison on one PC. Record the EXE hashes, adapter/driver, effective render resolution, presentation mode, MSAA, filtering, LOD, shadows, VSync and frame-rate limit. Verify settings as applied in each renderer.
