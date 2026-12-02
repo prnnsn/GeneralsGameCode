@@ -72,6 +72,9 @@ struct WorldDrawState : WorldDrawParameters
     unsigned vertexOffset = 0;
     unsigned indexOffset = 0;
     unsigned indexBase = 0;
+    // Keep at most one other vertex stride resident. Both streams belong to
+    // this device and are released with WorldDrawState on shutdown.
+    std::unique_ptr<DX11Buffers::StreamingBuffer> spareStreamVertices;
     std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices, deferredVertices;
     std::vector<VertexFormatXYZNDUV2> sortedVertices;
     std::vector<unsigned short> sortedIndices;

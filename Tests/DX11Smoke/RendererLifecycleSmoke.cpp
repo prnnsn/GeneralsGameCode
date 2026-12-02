@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WW3D2/Backend/DX11RendererLifecycle.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/dx8vertexbuffer.h"
 #include "WW3D2/rddesc.h"
 #include "WWMath/vector3.h"
 
@@ -257,6 +258,37 @@ static bool VerifyPipelineBindings()
     return !depthDesc.DepthEnable;
 }
 
+static bool VerifyAlternatingVertexStreams()
+{
+    auto &world = DX11Backend::RendererDevice().World();
+    std::array<VertexFormatXYZNDUV2, 3> mesh{};
+    std::array<VertexFormatXYZDUV1, 3> effects{};
+    DynamicVBAccessClass sorted(BUFFER_TYPE_DYNAMIC_SORTING, DX8_FVF_XYZNDUV2, 3);
+    DynamicVBAccessClass plain(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZDUV1, 3);
+
+    if (!Renderer::Upload_Dynamic_Vertices(sorted, mesh.data(), sizeof(mesh[0])))
+        return false;
+    Renderer::Set_Vertex_Buffer(sorted);
+    const auto firstMesh = world.vertices;
+    const auto meshOffset = world.vertexOffset;
+    if (!firstMesh || world.sortedVertices.size() != mesh.size() ||
+        !Renderer::Upload_Dynamic_Vertices(plain, effects.data(), sizeof(effects[0])))
+        return false;
+    Renderer::Set_Vertex_Buffer(plain);
+    const auto firstEffects = world.vertices;
+    if (!firstEffects || firstEffects.Get() == firstMesh.Get() || !world.sortedVertices.empty() ||
+        !Renderer::Upload_Dynamic_Vertices(sorted, mesh.data(), sizeof(mesh[0])))
+        return false;
+    Renderer::Set_Vertex_Buffer(sorted);
+    if (world.vertices.Get() != firstMesh.Get() || world.vertexOffset != meshOffset + mesh.size() ||
+        world.sortedVertices.size() != mesh.size())
+        return false;
+
+    return Renderer::Upload_Dynamic_Vertices(plain, effects.data(), sizeof(effects[0])) &&
+        world.streamVertices->Get() == firstEffects.Get() &&
+        !Renderer::Upload_Dynamic_Vertices(plain, effects.data(), 0) && !world.pendingVertices;
+}
+
 static bool VerifyDeferredGeometry(unsigned verticesPerBatch, bool drawThirdTriangle = false)
 {
     using DX11Backend::LastRendererResult;
@@ -392,6 +424,7 @@ static bool VerifyRendererLifecycle(HWND window, bool warp)
         return false;
 
     if (!Check(VerifyPipelineBindings(), "bind fixed-function depth, stencil, blend and rasterizer states") ||
+        !Check(VerifyAlternatingVertexStreams(), "reuse mesh and effects streams with correct offsets and sorting data") ||
         !Check(VerifyDeferredGeometry(3), "sorted translucent triangles") ||
         !Check(VerifyDeferredGeometry(33000), "sorted translucent triangles across the 16-bit vertex limit") ||
         !Check(VerifyDeferredGeometry(33000, true), "sorted triangles with a base vertex beyond 65535"))
