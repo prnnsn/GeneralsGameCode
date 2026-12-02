@@ -887,7 +887,7 @@ The Release artifacts use source tree 1d48d5784d32562be0576c39576e97bdd26d525e. 
 | Win32 Release and material CRC | Both games and both editors link in DX8 and DX11. The new material CRC regression test passes in both DX8 test suites. Total CTest coverage is 590 passing cases. |
 | Replay and runtime | Six headless runs reach their reference markers with exit 0 and zero reported CRC mismatches. Contra renders a DX11 world frame and Generals starts. Both DX11 editors open Tournament Desert, and the Generals editor reproduces the existing 0xC0000374 shutdown defect. |
 | Sampled frame parity | All 474,240 pixels below the top 46 rows match the previous DX11 candidate at the sampled Contra replay frame. The excluded region contains the performance and timing overlay. |
-| Owner visual comparison | Pending in Contra Invasion. Compare team colors, model lighting, and the visual transition to damaged or repaired materials in matched DX8 and DX11 scenes. |
+| Owner visual comparison | The owner confirmed the requested Contra Invasion comparison on both DX8 and DX11. The requested scope covered team colors, model lighting, translucent details, and transitions to damaged or repaired materials. |
 
 The GFX13e2f-W3DMaterialBoundary backup contains the builds, SHA-256 manifests, SDK-free compile probe, material CRC test logs, replay and runtime evidence and Compare-Contra.cmd launcher. DX11 Zero Hour SHA-256 is 9B357A0DDFB282A1F29D24D2C61A87DF7D018123C6FA899F7524B317B8B20D15.
 
