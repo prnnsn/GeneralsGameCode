@@ -4,7 +4,10 @@
 #include "WW3D2/Backend/DX11FixedFunctionVertex.h"
 #include "WW3D2/RenderBuffer.h"
 
+#include <array>
 #include <cstddef>
+#include <cstring>
+#include <type_traits>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -39,6 +42,38 @@ private:
     Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
 };
 
+// Cache only the bytes last uploaded to one private constant buffer. This is
+// not a context binding cache: each Bind still sets all its shader slots.
+// The owner must invalidate on successful replacement of the native buffer.
+template <typename T>
+class ConstantUploadCache
+{
+    static_assert(std::is_trivially_copyable<T>::value, "Constant data must be byte-copyable");
+
+public:
+    ConstantUploadCache() = default;
+    ConstantUploadCache(const ConstantUploadCache &) = delete;
+    ConstantUploadCache &operator=(const ConstantUploadCache &) = delete;
+    ConstantUploadCache(ConstantUploadCache &&) = default;
+    ConstantUploadCache &operator=(ConstantUploadCache &&) = default;
+
+    bool UploadIfChanged(ID3D11DeviceContext &context, ID3D11Buffer &buffer, const T &values)
+    {
+        if (valid && std::memcmp(bytes.data(), &values, sizeof(T)) == 0)
+            return false;
+        context.UpdateSubresource(&buffer, 0, nullptr, &values, 0, 0);
+        std::memcpy(bytes.data(), &values, sizeof(T));
+        valid = true;
+        return true;
+    }
+
+    void Invalidate() { valid = false; }
+
+private:
+    std::array<unsigned char, sizeof(T)> bytes = {};
+    bool valid = false;
+};
+
 enum class WorldLayout { Color, ColorUV, ColorUV2, LitUV, LitColorUV2, Tree, Position, ScreenColor };
 
 class WorldProgram
@@ -52,6 +87,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D11VertexShader> shader;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
     Microsoft::WRL::ComPtr<ID3D11Buffer> transforms, fog, coordinates, lights, trees, screen;
+    mutable ConstantUploadCache<TransformConstants> uploadedTransforms;
+    mutable ConstantUploadCache<FogConstants> uploadedFog;
+    mutable ConstantUploadCache<TextureCoordinateConstants> uploadedCoordinates;
+    mutable ConstantUploadCache<LightingConstants> uploadedLights;
+    mutable ConstantUploadCache<TreeConstants> uploadedTrees;
+    mutable ConstantUploadCache<ScreenSpaceConstants> uploadedScreen;
 };
 
 // Pixel program for the translated legacy texture stages. Vertex layout,
@@ -65,5 +106,6 @@ public:
 private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader> shader;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants;
+    mutable ConstantUploadCache<TextureStageConstants> uploadedStages;
 };
 }

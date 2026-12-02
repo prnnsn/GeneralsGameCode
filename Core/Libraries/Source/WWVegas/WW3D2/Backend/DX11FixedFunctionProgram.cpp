@@ -85,6 +85,7 @@ HRESULT TextureStageProgram::Create(ID3D11Device &device, ComPtr<ID3DBlob> &diag
 
     shader = std::move(nextShader);
     constants = std::move(nextConstants);
+    uploadedStages.Invalidate();
     return S_OK;
 }
 
@@ -191,22 +192,22 @@ HRESULT WorldProgram::Bind(ID3D11DeviceContext &context, const WorldConstants &v
     if (!MatchesContext(*shader.Get(), context))
         return E_INVALIDARG;
 
-    context.UpdateSubresource(transforms.Get(), 0, nullptr, &values.transforms, 0, 0);
-    context.UpdateSubresource(fog.Get(), 0, nullptr, &values.fog, 0, 0);
-    context.UpdateSubresource(coordinates.Get(), 0, nullptr, &values.coordinates, 0, 0);
+    uploadedTransforms.UploadIfChanged(context, *transforms.Get(), values.transforms);
+    uploadedFog.UploadIfChanged(context, *fog.Get(), values.fog);
+    uploadedCoordinates.UploadIfChanged(context, *coordinates.Get(), values.coordinates);
     if (lights)
-        context.UpdateSubresource(lights.Get(), 0, nullptr, &values.lights, 0, 0);
+        uploadedLights.UploadIfChanged(context, *lights.Get(), values.lights);
 
     if (screen)
     {
-        context.UpdateSubresource(screen.Get(), 0, nullptr, &values.screen, 0, 0);
+        uploadedScreen.UploadIfChanged(context, *screen.Get(), values.screen);
         auto *screenBuffer = screen.Get();
         context.VSSetConstantBuffers(4, 1, &screenBuffer);
     }
 
     if (trees)
     {
-        context.UpdateSubresource(trees.Get(), 0, nullptr, &values.trees, 0, 0);
+        uploadedTrees.UploadIfChanged(context, *trees.Get(), values.trees);
         auto *treeBuffer = trees.Get();
         context.VSSetConstantBuffers(7, 1, &treeBuffer);
     }
@@ -232,7 +233,7 @@ HRESULT TextureStageProgram::Bind(ID3D11DeviceContext &context, const TextureSta
     if (!MatchesContext(*shader.Get(), context))
         return E_INVALIDARG;
 
-    context.UpdateSubresource(constants.Get(), 0, nullptr, &stages, 0, 0);
+    uploadedStages.UploadIfChanged(context, *constants.Get(), stages);
     auto *buffer = constants.Get();
     context.PSSetConstantBuffers(1, 1, &buffer);
     context.PSSetShader(shader.Get(), nullptr, 0);

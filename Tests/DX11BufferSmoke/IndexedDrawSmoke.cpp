@@ -1579,8 +1579,67 @@ bool VerifyTargets(ID3D11Device &device, ID3D11DeviceContext &context, DX11State
 }
 }
 
+namespace
+{
+bool VerifyConstantUploadCache(ID3D11Device &device, ID3D11DeviceContext &context)
+{
+    using DX11FixedFunction::ConstantUploadCache;
+    using DX11FixedFunction::FogConstants;
+    const D3D11_BUFFER_DESC native = {sizeof(FogConstants), D3D11_USAGE_DEFAULT,
+                                      D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    const D3D11_BUFFER_DESC readback = {sizeof(FogConstants), D3D11_USAGE_STAGING,
+                                        0, D3D11_CPU_ACCESS_READ, 0, 0};
+    ComPtr<ID3D11Buffer> buffer, staging;
+    if (!Check(device.CreateBuffer(&native, nullptr, buffer.GetAddressOf()), "Create cache test constants") ||
+        !Check(device.CreateBuffer(&readback, nullptr, staging.GetAddressOf()), "Create constant readback"))
+        return false;
+
+    const auto matches = [&](const FogConstants &expected)
+    {
+        context.CopyResource(staging.Get(), buffer.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (!Check(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Read cached constants"))
+            return false;
+        const bool same = mapped.pData && std::memcmp(mapped.pData, &expected, sizeof(expected)) == 0;
+        context.Unmap(staging.Get(), 0);
+        return same;
+    };
+
+    ConstantUploadCache<FogConstants> cache;
+    FogConstants values = {};
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values) ||
+        cache.UploadIfChanged(context, *buffer.Get(), values))
+        return false;
+
+    // Bitwise, not numerical comparison: a negative zero must be uploaded.
+    const std::uint32_t negativeZero = 0x80000000u;
+    std::memcpy(&values.start, &negativeZero, sizeof(negativeZero));
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values) ||
+        cache.UploadIfChanged(context, *buffer.Get(), values))
+        return false;
+
+    values.end = 25.0f;
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values))
+        return false;
+
+    // Replacing a resource requires an upload even for unchanged values.
+    ComPtr<ID3D11Buffer> replacement;
+    if (!Check(device.CreateBuffer(&native, nullptr, replacement.GetAddressOf()), "Recreate cached constants"))
+        return false;
+    buffer = replacement;
+    cache.Invalidate();
+    if (!cache.UploadIfChanged(context, *buffer.Get(), values) || !matches(values))
+        return false;
+
+    std::puts("Constant upload cache: first, equal, signed zero, changed, replacement verified");
+    return true;
+}
+}
+
 bool RunIndexedDrawTests(ID3D11Device &device, ID3D11DeviceContext &context)
 {
+    if (!VerifyConstantUploadCache(device, context))
+        return false;
     const std::array<Vertex, 6> vertices = {{
         {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
         {0xffff0000u, {0, 0, 0}, 0, {}, {}, {}},
