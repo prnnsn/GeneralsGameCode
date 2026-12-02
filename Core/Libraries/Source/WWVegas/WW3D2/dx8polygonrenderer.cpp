@@ -38,6 +38,7 @@
 
 #include "dx8polygonrenderer.h"
 #include "dx8renderer.h"
+#include "dx8wrapper.h"
 
 
 // ----------------------------------------------------------------------------

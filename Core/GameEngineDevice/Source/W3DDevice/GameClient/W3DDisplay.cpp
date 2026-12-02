@@ -835,6 +835,7 @@ void W3DDisplay::init()
 	{
 
 		const OptionPreferences options;
+#ifndef RTS_DX11_GAME
 		const AsciiString renderWorkers = options.getAsciiString("RenderWorkers", AsciiString::TheEmptyString);
 		SortingRendererClass::ConfigureQuadDepthWorkers(renderWorkers.str());
 
@@ -842,6 +843,7 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
+#endif
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 

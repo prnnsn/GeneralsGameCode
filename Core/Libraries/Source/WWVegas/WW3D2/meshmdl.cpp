@@ -45,6 +45,9 @@
 #include "camera.h"
 #include "dx8renderer.h"
 #include "WW3D2/Renderer.h"
+#ifndef RTS_DX11_GAME
+#include "dx8wrapper.h"
+#endif
 #include "WWLib/hashtemplate.h"
 #include <Utility/bit_adapter.h>
 
@@ -620,6 +623,7 @@ void GapFillerClass::Shrink_Buffers()
 
 void MeshModelClass::Init_For_NPatch_Rendering()
 {
+#ifndef RTS_DX11_GAME
 	if (!DX8Wrapper::Get_Current_Caps()->Support_NPatches()) return;
 	if (!Get_Flag(MeshGeometryClass::ALLOW_NPATCHES)) return;
 	if (GapFiller) return;
@@ -726,4 +730,5 @@ void MeshModelClass::Init_For_NPatch_Rendering()
 	SideHash.Remove_All();
 
 	if (GapFiller) GapFiller->Shrink_Buffers();
+#endif
 }

@@ -53,6 +53,7 @@
 #include "meshgeometry.h"
 #include "ww3d.h"
 #include "Renderer.h"
+#include "RenderBuffer.h"
 #include "camera.h"
 #include "texture.h"
 #include "rinfo.h"

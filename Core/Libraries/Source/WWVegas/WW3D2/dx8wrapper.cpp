@@ -489,7 +489,9 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Shutdowns()
 
 
 	TextureLoader::Deinit();
+#ifndef RTS_DX11_GAME
 	SortingRendererClass::Deinit();
+#endif
 	DynamicVBAccessClass::_Deinit();
 	DynamicIBAccessClass::_Deinit();
 	ShatterSystem::Shutdown();

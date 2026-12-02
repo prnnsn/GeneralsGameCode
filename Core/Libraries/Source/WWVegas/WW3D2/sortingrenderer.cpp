@@ -37,17 +37,20 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "sortingrenderer.h"
+#include "Renderer.h"
+#include "WWMath/sphere.h"
+#include <Lib/Profile.h>
+#include <WWDebug/wwprofile.h>
+
+#ifndef RTS_DX11_GAME
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
 #include "dx8wrapper.h"
 #include "dx8convert.h"
-#include "Renderer.h"
 #include "vertmaterial.h"
 #include "texture.h"
 #include "d3d8.h"
 #include "statistics.h"
-#include <Lib/Profile.h>
-#include <WWDebug/wwprofile.h>
 #include <Utility/cmath_adapter.h>
 #include <algorithm>
 #include <list>
@@ -66,9 +69,11 @@
 #include <new>
 #include <system_error>
 #include <thread>
-
+#endif
 
 bool SortingRendererClass::_EnableTriangleDraw=true;
+
+#ifndef RTS_DX11_GAME
 static unsigned DEFAULT_SORTING_POLY_COUNT = 16384;	// (count * 3) must be less than 65536
 static unsigned DEFAULT_SORTING_VERTEX_COUNT = 32768;	// count must be less than 65536
 
@@ -290,6 +295,8 @@ static TempIndexStruct* Get_Temp_Index_Array(unsigned count)
 //
 // ----------------------------------------------------------------------------
 
+#endif
+
 void SortingRendererClass::Insert_Triangles(
 	const SphereClass& bounding_sphere,
 	unsigned short start_index,
@@ -298,12 +305,10 @@ void SortingRendererClass::Insert_Triangles(
 	unsigned short vertex_count,
 	bool billboard_quads)
 {
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		if (!Renderer::Try_Queue_Sorted_Triangles(start_index, polygon_count, billboard_quads))
-			Renderer::Draw_Triangles(start_index, polygon_count, min_vertex_index, vertex_count);
-		return;
-	}
+#ifdef RTS_DX11_GAME
+	if (!Renderer::Try_Queue_Sorted_Triangles(start_index, polygon_count, billboard_quads))
+		Renderer::Draw_Triangles(start_index, polygon_count, min_vertex_index, vertex_count);
+#else
 	if (!WW3D::Is_Sorting_Enabled()) {
 		Renderer::Draw_Triangles(start_index,polygon_count,min_vertex_index,vertex_count);
 		return;
@@ -366,6 +371,7 @@ void SortingRendererClass::Insert_Triangles(
 		WWASSERT(idx3<state->vertex_count);
 	}
 #endif // DEBUG_CRASHING
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -395,6 +401,7 @@ void SortingRendererClass::Insert_Quads(unsigned short quad_count, unsigned shor
 	Insert_Triangles(SphereClass(), 0, quad_count * 2, 0, vertex_count, true);
 }
 
+#ifndef RTS_DX11_GAME
 void Release_Refs(SortingNodeStruct* state)
 {
 	int i;
@@ -1052,15 +1059,15 @@ void SortingRendererClass::Flush_Sorting_Pool()
 
 // ----------------------------------------------------------------------------
 
+#endif
+
 void SortingRendererClass::Flush()
 {
 	WWPROFILE("SortingRenderer::Flush");
 	PROFILER_SECTION_NAME("SortingRenderer::Flush");
-	if (!Renderer::Supports_Legacy_Shader_Programs())
-	{
-		Renderer::Flush_Deferred_Meshes();
-		return;
-	}
+#ifdef RTS_DX11_GAME
+	Renderer::Flush_Deferred_Meshes();
+#else
 	Matrix4x4 old_view;
 	Matrix4x4 old_world;
 	Renderer::Get_Transform(RenderTransform_View,old_view);
@@ -1106,11 +1113,12 @@ void SortingRendererClass::Flush()
 
 	Renderer::Set_Transform(RenderTransform_View,old_view);
 	Renderer::Set_Transform(RenderTransform_World,old_world);
-
+#endif
 }
 
 // ----------------------------------------------------------------------------
 
+#ifndef RTS_DX11_GAME
 void SortingRendererClass::Deinit()
 {
 	quadDepthPool.reset();
@@ -1144,3 +1152,4 @@ void SortingRendererClass::Deinit()
 	temp_index_array_count=0;
 	std::vector<TempIndexStruct>().swap(depth_sort_scratch);
 }
+#endif
