@@ -1,4 +1,4 @@
-# Core GameEngine code needs a game to compile, so g_googletest and z_googletest compile these sources.
+# Core GameEngine code needs a game to compile, so z_googletest compiles these sources.
 set(COREI_GOOGLETEST_SRC
     GoogleTestMain.cpp
     GameEngine/Common/AsciiStringTest.cpp
@@ -34,13 +34,4 @@ target_link_libraries(corei_googletest INTERFACE
     imm32
     vfw32
     winmm
-)
-
-add_library(corei_googletest_dx8 INTERFACE)
-target_sources(corei_googletest_dx8 INTERFACE
-    Libraries/WWVegas/WW3D2/DX8ManagedBufferWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8StreamingBufferWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8TextureMipWriteTest.cpp
-    Libraries/WWVegas/WW3D2/DX8VertexLayoutTest.cpp
-    Libraries/WWVegas/WW3D2/TextureAtlasTest.cpp
 )

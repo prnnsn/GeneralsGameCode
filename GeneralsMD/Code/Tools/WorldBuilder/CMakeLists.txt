@@ -215,10 +215,6 @@ target_precompile_headers(z_worldbuilder PRIVATE
     [["WWLib/WWCommon.h"]]
 )
 
-if(NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
-    target_link_libraries(z_worldbuilder PRIVATE rts_dx8_headers)
-endif()
-
 target_link_libraries(z_worldbuilder PRIVATE
     imm32
     vfw32
@@ -229,12 +225,9 @@ target_link_libraries(z_worldbuilder PRIVATE
 
 if(WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows")
     target_link_options(z_worldbuilder PRIVATE /NODEFAULTLIB:libci.lib /NODEFAULTLIB:libc.lib)
-    target_compile_definitions(z_worldbuilder PRIVATE _AFXDLL)
+    target_compile_definitions(z_worldbuilder PRIVATE _AFXDLL RTS_DX11_GAME)
     target_sources(z_worldbuilder PRIVATE res/WorldBuilder.rc)
     set_target_properties(z_worldbuilder PROPERTIES OUTPUT_NAME "WorldBuilderZH${RTS_BUILD_OUTPUT_SUFFIX}")
-    if(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
-        target_compile_definitions(z_worldbuilder PRIVATE RTS_DX11_GAME)
-    endif()
 else()
     set_target_properties(z_worldbuilder PROPERTIES OUTPUT_NAME "worldbuilderzh${RTS_BUILD_OUTPUT_SUFFIX}")
 endif()

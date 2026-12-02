@@ -13,9 +13,6 @@ set(WW3D2_SRC
     #assetmgr.h
     assetstatus.cpp
     assetstatus.h
-    Backend/DX8ManagedBufferWrite.h
-    Backend/DX8StreamingBufferWrite.h
-    Backend/DX8TextureMipWrite.h
     Backend/DX8VertexLayout.h
     bitmaphandler.cpp
     bitmaphandler.h
@@ -57,7 +54,6 @@ set(WW3D2_SRC
     dx8list.h
     dx8polygonrenderer.h
     dx8renderer.h
-    dx8rendererdebugger.cpp
     dx8rendererdebugger.h
     dx8texman.h
     dx8vertexbuffer.cpp
@@ -255,23 +251,6 @@ target_link_libraries(corei_ww3d2 INTERFACE
     core_wwlib
     core_wwmath
 )
-
-if(TARGET d3d8lib)
-    add_library(corei_ww3d2_dx8 INTERFACE)
-    target_sources(corei_ww3d2_dx8 INTERFACE
-        Backend/DX8Backend.cpp
-        dx8caps.cpp
-        dx8convert.cpp
-        dx8polygonrenderer.cpp
-        dx8renderer.cpp
-        dx8texman.cpp
-        dx8wrapper.cpp
-        formconv.cpp
-        missingtexture.cpp
-        textureatlas.cpp
-    )
-    target_link_libraries(corei_ww3d2_dx8 INTERFACE d3d8lib)
-endif()
 
 if(WIN32 AND NOT IS_VS6_BUILD)
     add_library(core_ww3d2_dx11_native STATIC EXCLUDE_FROM_ALL)
