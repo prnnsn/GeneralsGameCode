@@ -57,6 +57,7 @@ if(MINGW)
     link_libraries(
         comctl32    # Common controls
         dinput8     # DirectInput 8
+        dxguid      # DirectInput GUID definitions
         dsound      # DirectSound
         gdi32       # GDI
         imm32       # Input Method Manager (IME)

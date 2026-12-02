@@ -48,6 +48,7 @@
 #include "WWLib/bound.h"
 #include "Renderer.h"
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <utility>
 #include <vector>
