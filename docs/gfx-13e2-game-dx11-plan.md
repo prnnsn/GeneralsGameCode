@@ -1051,7 +1051,47 @@ Archived input copies and verified SHA-256 values are in project backup `GFX13e3
 
 Build DX8 and unoptimized DX11 from the pinned baseline, then measure them before running the optimized DX11 candidate. Use equivalent Release builds and matched SimVec4 settings. Use separate, consistently instrumented variants for detailed Tracy attribution. Save raw traces, run metadata, and the same fixed-camera light and heavy tick ranges per run. Then capture the candidate on the same PC and replay. Record constant upload attempts and actual writes, SRV requests and revalidation, buffer creations and retained bytes by stride, Map/Unmap and bytes, and per-pass mesh packing/submission time alongside frame-time and memory metrics. Include GTX 650 buffer errors and tree-heavy versus open views if the scenario exercises those paths. The older GFX 09b.1 traces use a different workload and build.
 
-Static review and conflict resolution are complete. Compilation, runtime smoke tests, and matched performance captures are pending separate authorization. Evaluate each retained optimization against the stored unoptimized DX11 runs and retain DX8 as the reference for migration regressions.
+Static review and conflict resolution are complete. The owner authorized local builds and profiling. The source candidate and the unoptimized baseline were preserved separately.
+
+#### Whiteout profiling results
+
+The Win32 Release builds of baseline DX8, baseline DX11 and optimized DX11 completed with `RTS_SIM_SSE_VEC4=ON`. The candidate buffer and renderer lifecycle smoke tests passed on NVIDIA RTX 5080 hardware and WARP. All three builds completed the primary Whiteout headless playback with exit 0 and zero CRC mismatch messages. The last reported command time was 11:26 for the 11:27 recording.
+
+PresentMon could not start its ETW session under the current Windows account. The same timing-only diagnostic patch was applied to detached copies of the baseline and candidate. It records QPC intervals between rendered frames and elapsed CPU-side time inside the display draw, including any wait in Present. It records the tick, render size and camera pose per frame. The timing data does not separate GPU time from CPU submission and waiting. Frame samples were buffered and written after each run. The review branch contains neither the diagnostic patch nor the experimental data-directory override used to isolate the game profiles.
+
+The comparisons ran with identical options and map hashes at 1920×1080 in a window, using bilinear filtering, MSAA off and dynamic LOD off on the Intel i7-14700KF and RTX 5080. The built-in replay runner advanced the same Whiteout recording without manual input or a game FPS cap. One rendered frame was captured per simulation tick in the sampled ranges. Camera position, direction and zoom matched at every common tick. The early and middle ranges were measured twice in forward and reverse backend order. The late range had one run per backend.
+
+| Whiteout ticks | Backend | Frame interval p50 / p95 / p99, ms | Display draw p50, ms |
+| --- | --- | --- | --- |
+| 450–1199 | DX8 | 1.01–1.04 / 1.40–1.50 / 3.66–5.86 | 0.81–0.83 |
+| 450–1199 | DX11 baseline | 2.25–2.27 / 2.83–2.97 / 4.75–4.94 | 2.03–2.04 |
+| 450–1199 | DX11 optimized | 2.13–2.19 / 2.75–3.04 / 4.63–5.86 | 1.93–1.95 |
+| 2400–3599 | DX8 | 1.44–1.45 / 2.81–2.82 / 4.14–4.44 | 0.83–0.84 |
+| 2400–3599 | DX11 baseline | 2.44–2.46 / 3.98–4.24 / 5.38–5.94 | 1.76 |
+| 2400–3599 | DX11 optimized | 2.32–2.38 / 3.87–3.99 / 5.00–6.39 | 1.66–1.68 |
+| 14400–17999 | DX8 | 9.79 / 14.49 / 21.25 | 1.67 |
+| 14400–17999 | DX11 baseline | 11.21 / 15.96 / 22.43 | 2.88 |
+| 14400–17999 | DX11 optimized | 11.18 / 16.03 / 22.44 | 2.78 |
+
+Relative to baseline DX11, the optimized median frame interval decreased by 3.7–5.7% in the early window and 2.2–5.9% in the middle window. The late median changed by 0.3% in one run. The measurements show no repeatable P99 improvement. The late optimized median frame interval remains about 14% longer than DX8 in this view. This is a fixed-camera replay workload. It does not characterize the cost of tree-heavy camera views, other resolutions, or a full LAN match.
+
+Timing traces, launch options, hardware metadata, build logs, test logs and replay hashes are under project backup `GFX13e3-BackendReview`. The timing CSVs are in `whiteout-forward`, `whiteout-reverse`, and `whiteout-late` with summaries in `whiteout-summary.json` and `whiteout-late-summary.json`.
+
+#### DX11 diagnostic counters
+
+A separate instrumented pair measured CPU work and API calls on the same ticks and camera. Each value below is a mean per captured frame. The timing table above uses the timing-only builds.
+
+| Whiteout ticks | Constant uploads | SRV device/resource validations | Native streaming-buffer creations | Streaming Map calls | Streaming upload KiB |
+| --- | --- | --- | --- | --- | --- |
+| 450–1199 | 2821 → 632 | 438 → 96 | 6.05 → 4.05 | 1056.3 → 1056.3 | 437.46 → 437.46 |
+| 2400–3599 | 2403 → 536 | 371 → 57 | 5.00 → 4.00 | 868.5 → 871.2 | 307.21 → 307.65 |
+| 14400–17999 | 2662 → 535 | 436 → 98 | 5.00 → 4.00 | 868.9 → 868.9 | 306.20 → 306.20 |
+
+Both diagnostics recorded zero native streaming-buffer creation and mapping failures. The packet reduces constant uploads by 78–80%, SRV validations by 78–85% and native streaming-buffer creations by 20–33% across the sampled windows. The byte counts and Map frequency show that the underlying geometry traffic persists. Periodic process samples in this diagnostic pair reached about 444 MiB peak working set and 203 MiB dedicated GPU memory for each build. These observed peaks are sampled estimates.
+
+The later view contains about 83 rigid mesh submissions per frame. On the baseline they used about 95 KiB of packed vertices and 8.3 KiB of copied 16-bit indices per frame. Packing and the immediate vertex/index uploads together cost about 0.10 ms per frame in both diagnostic variants. Total time in rigid mesh submission, including material and draw work, was about 0.31 ms baseline and 0.30 ms optimized on the late window. A resident index buffer can remove some of this work. The measured workload also warrants attribution of the remaining draw cost across terrain, trees, material/state submission and fixed-function emulation before choosing the next optimization. No tree-specific cost or GPU execution time was measured here.
+
+The candidate is ready for further rendering performance review. The Whiteout runs support a local reduction in CPU submission work. The larger DX8/DX11 performance gap remains open, including heavy views, P99 and other GPU/driver configurations. Counter results, the diagnostic patch and the memory samples are in `whiteout-counters-summary.json`, `whiteout-counters-*.diff`, `WhiteoutProfile.h` and `whiteout-counters-memory.csv` in the same backup packet.
 
 ## 13e.3c combined acceptance
 
