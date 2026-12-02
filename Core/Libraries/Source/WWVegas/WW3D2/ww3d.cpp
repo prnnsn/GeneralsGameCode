@@ -62,6 +62,7 @@
 #include "dx8vertexbuffer.h"
 #include "meshmdl.h"
 #include "Renderer.h"
+#include "RenderStartup.h"
 #include "RenderReadback.h"
 #include "render2d.h"
 #include "WWLib/bound.h"
@@ -1292,3 +1293,6 @@ void WW3D::Set_Gamma(float gamma,float bright,float contrast,bool calibrate)
 {
 	Renderer::Set_Gamma(gamma,bright,contrast,calibrate);
 }
+
+bool RenderStartup::UseWindowedErrorHandling = true;
+int RenderStartup::PreserveFpuEnvironment = 0;
