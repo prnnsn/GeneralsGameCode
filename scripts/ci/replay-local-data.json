@@ -1,0 +1,285 @@
+{
+  "games": {
+    "Generals": {
+      "installDirectory": "Command and Conquer Generals",
+      "files": [
+        {
+          "path": "0!Russian.big",
+          "sha256": "c92336aa21bb10b66a66a7fc87b7447a276af7f05dece95f18e9b82b19c7dd42"
+        },
+        {
+          "path": "00Russian.big",
+          "sha256": "cb6d71011070d5e7561f054502c1de002d926a5908e4bd009b43f82e5e4ba1cf"
+        },
+        {
+          "path": "Audio.big",
+          "sha256": "d522df264149e3e27fd46f027548cc38bd60614a43666555219b7b1d45fb3bad"
+        },
+        {
+          "path": "AudioEnglish.big",
+          "sha256": "4d999f3c5080cac80b981af667b08998e097ca8a671f9dc9912e8984446e483c"
+        },
+        {
+          "path": "BINKW32.DLL",
+          "sha256": "892a51c4056efcb22297a3b44a3491e3f5888f28b08ed1b17030f24acffedb44"
+        },
+        {
+          "path": "BrowserEngine.dll",
+          "sha256": "3653210a9e021be8c28144db1420320bc999a1c9ca13084a056f4b51ff03bd8a"
+        },
+        {
+          "path": "Data/Scripts/MultiplayerScripts.scb",
+          "sha256": "86c6a3b82a4188ba3c7abf1388f9d5ee503f06634466be095256a2aefb4ae06b"
+        },
+        {
+          "path": "Data/Scripts/SkirmishScripts.scb",
+          "sha256": "9eedadc0d8d9deb241d56a3db148720029e119c0cfc03a3ef74cade9da3106a5"
+        },
+        {
+          "path": "dbghelp.dll",
+          "sha256": "a29056a9810ff08c708505f1ac20d0263d5d894a223696e20217c0e9d132bf84"
+        },
+        {
+          "path": "DrvMgt.dll",
+          "sha256": "1366302382f84813e3f6d097e8e401b17ac3887ca7bd9f71827763aa4fc23916"
+        },
+        {
+          "path": "English.big",
+          "sha256": "218440f15bd2f718c6897f631eeacb8a42378679bcc0a6aa8a9cf83d0798f543"
+        },
+        {
+          "path": "gensec.big",
+          "sha256": "99c6f200392488aeace0ecf7a0833c9426f068b698b5fb3e70ecd1b0d410913f"
+        },
+        {
+          "path": "INI.big",
+          "sha256": "bff8d621088b25fd8b041c8acca020a020fabc66f972ab2bd131fc67d905a72c"
+        },
+        {
+          "path": "maps.big",
+          "sha256": "8a241df0c87ea47f6ad992984ea73dabf4f2ac5f96f8924f30bb0bf5fc4ac4d1"
+        },
+        {
+          "path": "mss32.dll",
+          "sha256": "441b290e7dc6334eb5023cd9b7937739298fdd66c104d4c96e5edcf642ae912d"
+        },
+        {
+          "path": "Music.big",
+          "sha256": "c1e162b8a7575d98d9e20c7ef582e3edc96b35e3d071d821b01c5426d3c55450"
+        },
+        {
+          "path": "P2XDLL.DLL",
+          "sha256": "15dad960f53ba3238564a10678b993ddbe9964b4c5033d905337e0bfb79039d2"
+        },
+        {
+          "path": "Patch.big",
+          "sha256": "28dc194412f96dc1f66412430cf74f2d89ad0cdabf70d2c8d1179d8e51743494"
+        },
+        {
+          "path": "patchw32.dll",
+          "sha256": "0ec6e25234ad74489eb1890d4de57bb6140bb8196bdc4a5dcac90dd9d16eb2dd"
+        },
+        {
+          "path": "shaders.big",
+          "sha256": "b982d3a99c8fae32a6d07ab0994274c1754a0fb08f69646f96d698b3986fe2a5"
+        },
+        {
+          "path": "Speech.big",
+          "sha256": "5106e92a91b1159fd861d5e4475beb6e7e05b0d5ac43d65520e02d89e39e33d4"
+        },
+        {
+          "path": "SpeechEnglish.big",
+          "sha256": "faeec385341a742597373df893c5145866591f13bfef00e71aaa818d32855c58"
+        },
+        {
+          "path": "Terrain.big",
+          "sha256": "4c203b31ccbf7f4a41ca0288d3e782a356a0f75f3315c05a83d7364e19f86f71"
+        },
+        {
+          "path": "Textures.big",
+          "sha256": "1303e92c57c9cf4e24bf85b342bd58799924565796f3a4aef65dd4a9967aad5b"
+        },
+        {
+          "path": "W3D.big",
+          "sha256": "87727b698089cdc32bc378b1746bf315c2a920d5df33cace0d7085e027b67d36"
+        },
+        {
+          "path": "Window.big",
+          "sha256": "344f830ce00eabc247524b5e8b1305f10fe8c742a667e238d3a9c1c63fbe6479"
+        }
+      ],
+      "stockMaps": [
+        {
+          "path": "maps/armored fury/armored fury.map",
+          "archive": "maps.big",
+          "sha256": "2dd6e3053c0f3dd910e983cabf26304fba44386c8e2ba13c3e9b4bfa16309d27"
+        },
+        {
+          "path": "maps/tournament desert/tournament desert.map",
+          "archive": "maps.big",
+          "sha256": "e23466dc797eceb8e9b555bb2bd9c28be7cafe166382d205e86bde5aae6972ff"
+        },
+        {
+          "path": "maps/twilight flame/twilight flame.map",
+          "archive": "maps.big",
+          "sha256": "a6811e2f16baa0ed1e47839c71347ccb51f1f088bde8ea696e1750687f65e115"
+        },
+        {
+          "path": "maps/whiteout/whiteout.map",
+          "archive": "maps.big",
+          "sha256": "253ac2fa08aa86088256de3f927f2d947926ec3682250198d0bdab920782b829"
+        }
+      ]
+    },
+    "GeneralsMD": {
+      "installDirectory": "Command and Conquer Generals Zero Hour",
+      "files": [
+        {
+          "path": "00RussianZH.big",
+          "sha256": "0285ffc84b54811307916ef97020f222eb431bb49c639abc79745f0b26f32bd9"
+        },
+        {
+          "path": "AudioEnglishZH.big",
+          "sha256": "2669f364669999f1f8521cd64543e1d674971c335835670bd306da6a3737b646"
+        },
+        {
+          "path": "AudioZH.big",
+          "sha256": "6fbd05e43491bfd5f56c9250c3f9c30fc3061cd5867cb912c46486fc78f5e8c7"
+        },
+        {
+          "path": "BINKW32.DLL",
+          "sha256": "892a51c4056efcb22297a3b44a3491e3f5888f28b08ed1b17030f24acffedb44"
+        },
+        {
+          "path": "Data/Scripts/MultiplayerScripts.scb",
+          "sha256": "86d6bd295dd56dc17c6c1289f9a530506c755b0dbc3e868448d93dd468738ab6"
+        },
+        {
+          "path": "Data/Scripts/Scripts.ini",
+          "sha256": "2c72d91a77929fd5f2b6f590b4af5ef1c099379bf9c6e39b0f249022a54b7554"
+        },
+        {
+          "path": "Data/Scripts/SkirmishScripts.scb",
+          "sha256": "8f93862b751f289b052206b87170cc840044cb66660fbf6ae30d5782c1d73776"
+        },
+        {
+          "path": "dbghelp.dll",
+          "sha256": "a29056a9810ff08c708505f1ac20d0263d5d894a223696e20217c0e9d132bf84"
+        },
+        {
+          "path": "DrvMgt.dll",
+          "sha256": "cbae2ee6166028bcd26768e0ab375e29b007b06208291347cd80c0e676ca4570"
+        },
+        {
+          "path": "EnglishZH.big",
+          "sha256": "d3904216ac210a363d9e0e46980c6ef70232046ba713ea137e8a87cbd57a32d6"
+        },
+        {
+          "path": "GensecZH.big",
+          "sha256": "ac2aaf5536a2f748dc99178aa431280f26d9d85179e6c2abedf5adfabc971b15"
+        },
+        {
+          "path": "INIZH.big",
+          "sha256": "1a6d41a7a2cb31e67ad2f868aca9264ad069c275e0074f8a0d970a336071e9a0"
+        },
+        {
+          "path": "MapsZH.big",
+          "sha256": "35cc8947f34f363d69f5045b9ac65f6ee164b8d5a382a1f7af213dbc2a744b96"
+        },
+        {
+          "path": "mss32.dll",
+          "sha256": "441b290e7dc6334eb5023cd9b7937739298fdd66c104d4c96e5edcf642ae912d"
+        },
+        {
+          "path": "Music.big",
+          "sha256": "3f2af9c6dcc2b35852556bdc020c95e43c2f43127c50dbff018e12a2bed6116f"
+        },
+        {
+          "path": "MusicZH.big",
+          "sha256": "5aa7b8408e5cf61fd53633f6e6310c76d79e74d75dd3286b6e9b9c718d9c5b5e"
+        },
+        {
+          "path": "P2XDLL.DLL",
+          "sha256": "15dad960f53ba3238564a10678b993ddbe9964b4c5033d905337e0bfb79039d2"
+        },
+        {
+          "path": "patchw32.dll",
+          "sha256": "0ec6e25234ad74489eb1890d4de57bb6140bb8196bdc4a5dcac90dd9d16eb2dd"
+        },
+        {
+          "path": "PatchZH.big",
+          "sha256": "450276fbabd19f79dc0143f70fe755e44a99b22c552bc00c5854fc810e615722"
+        },
+        {
+          "path": "ShadersZH.big",
+          "sha256": "6246a6906f93261669c8c19e021c8d3484a6f7449bd5e253c8e998c1a9d31d6e"
+        },
+        {
+          "path": "SpeechEnglishZH.big",
+          "sha256": "2eebda3a1d874dcbe66f6c90e5fcbe8a389e1e4f9d7e47e19554b844d2624859"
+        },
+        {
+          "path": "SpeechZH.big",
+          "sha256": "4498097a3c294bc638e72e09e967bb417b0c9b171b4eee95e2c6c0bffef68fa2"
+        },
+        {
+          "path": "TerrainZH.big",
+          "sha256": "501ef71d12e7a1398800231f2526d47e8e583607f843a2ebcb0c622e26fc73b3"
+        },
+        {
+          "path": "TexturesZH.big",
+          "sha256": "aa975400abd70e45e13eacf4ab22505ea322941dfc492097c68245cd35d4b791"
+        },
+        {
+          "path": "W3DEnglishZH.big",
+          "sha256": "f5d164d1e294f26744e2b87ecfbe13e68affaf5ceb4cf12f43005beb8f54defd"
+        },
+        {
+          "path": "W3DZH.big",
+          "sha256": "e308c3aeb49d023ffd98b50400f24643a782a68ac4d2e53171c17fc45d73fdc6"
+        },
+        {
+          "path": "WindowZH.big",
+          "sha256": "68b519f28d012cd297fae2663d431a4b0e6e416aa7bb1a57a79e5500ebcc14b4"
+        }
+      ],
+      "stockMaps": [
+        {
+          "path": "maps/defcon6/defcon6.map",
+          "archive": "MapsZH.big",
+          "sha256": "7c13207e87ca248dc4815f1351906880c772e6fd93290ca71e0087157f051526"
+        },
+        {
+          "path": "maps/dogsofwar/dogsofwar.map",
+          "archive": "MapsZH.big",
+          "sha256": "59658593f15d48d2ae149261b334c007fe2fcdc4aae8eff8749ce70ff92133f9"
+        },
+        {
+          "path": "maps/floodedplains/floodedplains.map",
+          "archive": "MapsZH.big",
+          "sha256": "28d039af3289a3d4b4eeace9d05f825c3c68ede4b87dced77f72430eb737ff5d"
+        },
+        {
+          "path": "maps/hostile dawn/hostile dawn.map",
+          "archive": "MapsZH.big",
+          "sha256": "de79d1709bdadbf420166d21540efc5d5494847dbe53bcfeae8f5f92717b62db"
+        },
+        {
+          "path": "maps/tournament island/tournament island.map",
+          "archive": "MapsZH.big",
+          "sha256": "2cf556a21869fca4fd781c42242ee4cba6c724d31768361d49d7ec2dc215b755"
+        },
+        {
+          "path": "maps/tournamentb/tournamentb.map",
+          "archive": "MapsZH.big",
+          "sha256": "d34f22c7ab4de60ead7650f293e3f51bb3e789775f09b2fdffa8900e125aa32d"
+        },
+        {
+          "path": "maps/twilight flame/twilight flame.map",
+          "archive": "MapsZH.big",
+          "sha256": "3b8b47e1af6e5d8d479f282ef6b6e542b5c2dbbd700a91fcf55aa7da209b1100"
+        }
+      ]
+    }
+  }
+}

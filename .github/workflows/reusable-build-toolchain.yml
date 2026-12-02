@@ -46,7 +46,7 @@ jobs:
   build:
     name: ${{ inputs.preset }}${{ inputs.tools && '+t' || '' }}${{ inputs.extras && '+e' || '' }}
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     env:
       # Fork pull requests get a read-only GITHUB_TOKEN, so they restore from the
@@ -261,6 +261,33 @@ jobs:
           }
 
           $files | Move-Item -Destination $artifactsDir -Verbose -Force
+
+      - name: Record Replay Check Build Provenance
+        if: inputs.tools && inputs.extras && (inputs.preset == 'win32' || inputs.preset == 'win32-releaselog')
+        shell: pwsh
+        env:
+          REPLAY_GAME: ${{ inputs.game }}
+          REPLAY_PRESET: ${{ inputs.preset }}
+        run: |
+          $build = Join-Path build $env:REPLAY_PRESET
+          $folder = Join-Path $build "$env:REPLAY_GAME/artifacts"
+          $exe = if ($env:REPLAY_GAME -eq 'Generals') { 'generalsv.exe' } else { 'generalszh.exe' }
+          $source = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine build source SHA.' }
+          $exeHash = (Get-FileHash -LiteralPath (Join-Path $folder $exe) -Algorithm SHA256).Hash
+          $compiler = Get-Item -LiteralPath (Get-Command cl.exe).Source
+          $summary = @(
+              "commit=$source", "game=$env:REPLAY_GAME", "preset=$env:REPLAY_PRESET", "exeSha256=$exeHash",
+              "compiler=$($compiler.FullName)", "compilerVersion=$($compiler.VersionInfo.FileVersion)", "toolset=$env:VCToolsVersion"
+          )
+          $cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt')
+          $settings = $cache | Where-Object { $_ -match '^(CMAKE_(CXX_FLAGS(_RELEASE)?|MSVC_RUNTIME_LIBRARY)|RTS_(FLAGS|DEBUG_(LOGGING|CRASHING)|BUILD_OPTION_RETAIL_COMPATIBLE_GAME)):' }
+          $commands = Get-Content -LiteralPath (Join-Path $build 'compile_commands.json') -Raw | ConvertFrom-Json
+          $replayCommands = $commands | Where-Object {
+              $_.file -match '[\\/](ReplaySimulation|Recorder|GameLogic)\.cpp$' -and
+              "$($_.command) $($_.output)" -match '[\\/]Release[\\/]'
+          } | ForEach-Object { "$($_.file) : $($_.command)" }
+          @($summary) + @($settings) + @($replayCommands) | Set-Content -LiteralPath (Join-Path $folder 'replay-build-info.txt')
 
       - name: Upload ${{ inputs.game }} ${{ inputs.preset }}${{ inputs.tools && '+t' || '' }}${{ inputs.extras && '+e' || '' }} Artifact
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
