@@ -7,7 +7,7 @@ option(RTS_BUILD_OPTION_PROFILE "Build code with the \"Profile\" configuration."
 option(RTS_BUILD_OPTION_PROFILE_TRACY "Build code with Tracy profiling enabled." OFF)
 option(RTS_BUILD_OPTION_DEBUG "Build code with the \"Debug\" configuration." OFF)
 option(RTS_BUILD_OPTION_ASAN "Build code with Address Sanitizer." OFF)
-option(RTS_SIM_SSE_VEC4 "Use the SDK-independent SSE Bézier math candidate" OFF)
+option(RTS_SIM_SSE_VEC4 "Use SDK-independent SSE Bézier math" ${RTS_DX11_NO_DX8_SDK})
 if(RTS_SIM_SSE_VEC4 AND (IS_VS6_BUILD OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
     NOT (MSVC OR (MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))))
     message(FATAL_ERROR "The SIM SSE Vec4 candidate requires modern MSVC Win32 or MinGW-w64 i686 GCC")
@@ -40,7 +40,7 @@ if(RTS_BUILD_ZEROHOUR)
     option(RTS_BUILD_ZEROHOUR_TOOLS "Build tools for Zero Hour" ON)
     option(RTS_BUILD_ZEROHOUR_EXTRAS "Build extra tools/tests for Zero Hour" OFF)
     option(RTS_BUILD_ZEROHOUR_DOCS "Build documentation for Zero Hour" OFF)
-    option(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL "Build experimental DX11 Zero Hour targets" OFF)
+    option(RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL "Build Zero Hour targets with DX11" ${RTS_DX11_NO_DX8_SDK})
 
     add_feature_info(ZeroHourTools RTS_BUILD_ZEROHOUR_TOOLS "Build Zero Hour Mod Tools")
     add_feature_info(ZeroHourExtras RTS_BUILD_ZEROHOUR_EXTRAS "Build Zero Hour Extra Tools/Tests")

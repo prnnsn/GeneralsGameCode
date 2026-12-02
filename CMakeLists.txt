@@ -45,7 +45,12 @@ include(cmake/debug_strip.cmake)
 
 include(FetchContent)
 
-option(RTS_DX11_NO_DX8_SDK "Build DX11 targets without the DX8 SDK" OFF)
+set(rts_sdk_free_default OFF)
+if(WIN32 AND MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT IS_VS6_BUILD)
+    set(rts_sdk_free_default ON)
+endif()
+option(RTS_DX11_NO_DX8_SDK "Build DX11 targets without the DX8 SDK" ${rts_sdk_free_default})
+unset(rts_sdk_free_default)
 
 # MinGW-w64 specific configuration
 if(MINGW)
