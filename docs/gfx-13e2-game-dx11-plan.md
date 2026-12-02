@@ -950,9 +950,22 @@ Configure a new MSVC x86 Release build directory with RTS_BUILD_GENERALS_DX11_EX
 | CTest | The SDK-free DX11 configuration passed 550 cases. The DX8 reference linked all four targets and passed 590 cases, including the DX8-specific coverage. |
 | Replay and game runtime | Six headless runs matched the previous command markers with exit 0 and zero reported CRC mismatches. Generals presented its stock menu and Zero Hour rendered Contra Invasion. The sampled Contra frame matched the previous DX11 candidate across 474,240 pixels below the top 46 rows used by the timing overlay. |
 | World Builder | Both DX11 editors opened the Tournament Desert fixture with D3D11 active. Zero Hour closed normally. Generals reproduced the existing 0xC0000374 shutdown defect. |
-| Owner acceptance | Manual visual checks and a live LAN run on the new executable are pending. |
+| Owner acceptance | The live same-candidate LAN run passed. The full visual matrix remains pending. |
 
 The logs, EXEs and SHA-256 manifests are in H:\GPT\Generals\Backups\GFX13e2f-NoDx8Sdk. The Zero Hour DX11 SHA-256 is 4CB76811424C35AA52284C9BD4E24B6AEA2C2EC10FA7783492B739E24CEFA006. Compare-Contra.cmd accepts 11 for the DX11 candidate and 8 for the DX8 reference. The launcher uses the current mod data and loads the EXE from the backup directory. Verify terrain and shoreline, projected and stencil shadows, particles and trails, cursor after Alt+Tab, and a second map load. For source rollback, revert b8ed43b5e, then 5deac9941.
+
+#### 13e.2f same-candidate LAN on Intel and AMD
+
+The owner played a sustained Contra Invasion match on [inv] Whiteout using the SDK-free DX11 Zero Hour build at b8ed43b5e. The Intel PC ran with no FPS cap and the AMD PC ran with a 60 FPS cap, as reported by the owner. Both replay headers report normal completion and no desync. All 216 common simulation CRC checkpoints match from tick 108 through tick 21605. The Intel replay has one additional checkpoint at tick 21705.
+
+| Recording | Simulation ticks | Replay game time | INI CRC |
+| --- | ---: | ---: | --- |
+| Intel | 21762 | 12:05 | FB32BCE6 |
+| AMD | 21615 | 12:00 | 439A7D4A |
+
+Both replays record game compatibility CRC 6D017079. Recomputing it from the candidate executable, version number and the two multiplayer script files reproduces that value with each PC's data. The separate DX11 executable on the AMD PC matches the local candidate SHA-256 4CB76811424C35AA52284C9BD4E24B6AEA2C2EC10FA7783492B739E24CEFA006. The INI CRC difference remains consistent with the earlier BIG alias finding. The final acceptance checklist still requires aligned effective data.
+
+The replay snapshots and CRC reports are in H:\GPT\Generals\Backups\GFX13e2f-NoDx8Sdk\LAN-20261202-084347Z.
 
 ## GeForce GTX 650 texture stages
 
@@ -973,7 +986,7 @@ PASS for the tested mixed pair in Contra Invasion. Both clients used DX11 with t
 | Intel | 11:27 | 11:26/11:27 | 206EB823F4422616F038D729283D56A667BE47845C7B1EDC00C47BE6DA902E01 |
 | AMD | 11:25 | 11:23/11:25 | 7CC5391AB287EDBAE72C2F0AF1B8306A2BD57C3286745FA7E4CD03DD8F62159F |
 
-The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier .big1 load comparison reproduced the pair. Record the resolved asset set and align it for final acceptance and profiling. The mixed test and captured CRCs cover compatibility for the tested pair. SDK independence was verified in the later 13e.2f candidate. Same-candidate LAN verification and measured FPS parity remain open. The owner observed DX11 FPS drops relative to DX8 during the match. The observation has no matched frame-time capture yet.
+The replay headers retain different INI CRCs, FB32BCE6 and 439A7D4A. The earlier .big1 load comparison reproduced the pair. Record the resolved asset set and align it for final acceptance and profiling. The mixed test and captured CRCs cover compatibility for the tested pair. SDK independence and same-candidate LAN passed on the later 13e.2f candidate. Performance parity remains open. The owner observed DX11 FPS drops relative to DX8 during the match. The observation has no matched frame-time capture yet.
 
 Artifacts are under GFX13e2-SDKSeparation/SIM-D3DX8-x86/LAN-GTX650/live-lan in the project backups. The Intel recording pc1.rep is the 13e.3a Whiteout workload. Keep pc2.rep as the second client record and cross-check.
 
