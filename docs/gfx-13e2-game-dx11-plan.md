@@ -1166,7 +1166,7 @@ The local candidate is `26b091ce6`. The timing-only EXE SHA-256 is `0BA573BD1CAF
 
 | Checkpoint | Status and remaining evidence |
 | --- | --- |
-| Package 03 manual visual check | NOT TESTED. In Contra Invasion on Whiteout, inspect overlaps between tree crowns, smoke and trails while turning and zooming the camera. Confirm the result for this EXE. |
+| Package 03 manual visual check | PASS. The owner confirmed the manual Contra Invasion visual checkpoint on Whiteout for candidate `26b091ce6`. The test covered overlapping tree crowns, smoke and trails while turning and zooming the camera. |
 | 13e.3b forest submission | The index upload cost decreased and about 13,755 ordered draw calls per frame remain in the measured forest view. Evaluate reductions in repeated state application and compatible adjacent draws. Preserve sorted order, per-model transforms and blend behavior. Compare the next package against archived profiles. |
 | 13e.3b late open view | The package 03 median was 12.02 ms versus 11.18 ms in the archived package 01. The current trace places 8.64 ms in the game logic update. The historical difference remains open and merits review with the GFX architect and SIM if the excess is attributed to simulation. |
 | 13e.3c final candidate | Complete the combined matrix below for the final SHA, including both games and both editors, visual checks in Contra Invasion, lifecycle on the target hardware, saves and replays, sustained two-PC LAN, and performance tails. |
