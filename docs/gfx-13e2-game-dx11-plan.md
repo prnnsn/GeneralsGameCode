@@ -12,7 +12,7 @@ The local engineering baseline for this update is fddce92156f31f3474e33429566cba
 | 13e.2g | Close known correctness defects and validate resource lifetime, resize, reset and restart. Reproduce the deferred buffer failure on GTX 650, record the rejected size and operation, and verify dense translucent scenes preserve sort order and draws after the fix. Run Debug Layer and live-object checks when available. |
 | 13e.3a | Capture matched DX8/DX11 frame times and submission costs on the same machine using the [profiling protocol](#13e3a-comparative-profiling). Record the baseline and its run-to-run variation before changing the implementation. |
 | 13e.3b | Fix substantial migration overhead supported by the captures. Keep each change reversible and rerun the same measurements and correctness checks. |
-| 13e.3c | Run the [combined acceptance matrix](#13e3c-combined-acceptance) on the final candidate and record known limitations. |
+| 13e.3c | CLOSED. [Final acceptance and LAN evidence](#13e3c-closure) for candidate `26b091ce6`. |
 | 13f | Obtain the separate owner and MAIN decision after 13e.3c before removing DX8. |
 | GFX 30–32 | Continue with Renderer/SIM separation in the agreed order after GFX 13. Keep the existing work under [#128](https://github.com/prnnsn/GeneralsGameCode/issues/128). |
 
@@ -1192,12 +1192,27 @@ The owner authorized freezing the package 03 source and proceeding to 13e.3c. Th
 | --- | --- |
 | Four DX11 targets and SDK audit | PASS. Win32 Release built for Generals, Zero Hour and both World Builders with `RTS_DX11_NO_DX8_SDK=ON` and `RTS_SIM_SSE_VEC4=ON`. The audit found the D3D11 import and no DX8 SDK headers or libraries in the checked compiler commands, include records, link commands and PE dependencies. The first build attempt lacked the MFC include path. Adding the installed x86 MFC include and library paths resolved it. |
 | Tests and game startup | PASS. CTest passed both suites, with 275 cases each. Hardware and WARP renderer lifecycle probes passed. Both stock games rendered menus. Zero Hour rendered Whiteout through DX11 in Contra Invasion. The archived DX8 EXE loaded D3D8 in the reference launch. The automated game startup probes stopped processes after capture. Normal close in the final game run remains part of manual acceptance. |
-| Editor startup and map opening | PASS for opening Tournament Desert in both DX11 editors. Zero Hour World Builder exited normally. Generals World Builder reproduced the existing shutdown defect `0xC0000374`. Overlay checks are pending. |
+| Editor startup and map opening | PASS for opening Tournament Desert in both DX11 editors. Zero Hour World Builder exited normally. Generals World Builder reproduced the existing shutdown defect `0xC0000374`. The owner accepted the manual checks in both editors. |
 | Device lifecycle and Debug Layer | Hardware and WARP resize, window toggle, minimize/restore, error propagation and device restart probes passed. Injected menu device loss returned code 1. The world-injection run logged device removal after rendering the map and was terminated by the harness while waiting for the interactive error path. Debug Layer and live-object inspection are BLOCKED on the local PC because the SDK layer is unavailable. |
-| Replays and saves | PASS for archived Intel and AMD Whiteout and the Contra regression replay. All completed with exit 0, matched their established last-command markers and reported no CRC mismatch. The AMD marker is 11:23/11:25, as recorded by both historical math builds for this file. Manual save and reload are pending. |
-| Live LAN and mod visuals | NOT TESTED for this EXE. The final Zero Hour DX11 EXE was installed on the Intel and AMD PCs with SHA-256 `949D7FB724EE3EE42E7E8D961E6E4780536019EDECA2A370492E53A132D86F70`. Both prior EXEs are backed up. All 471 checked mod files matched across the two PCs, including the active BIG files, loose INI and scripts and Whiteout files. |
+| Replays and saves | PASS for archived Intel and AMD Whiteout and the Contra regression replay. All completed with exit 0, matched their established last-command markers and reported no CRC mismatch. The AMD marker is 11:23/11:25, as recorded by both historical math builds for this file. Save and reload passed in the owner test. |
+| Live LAN and mod visuals | PASS in the owner test on Whiteout. The final Zero Hour DX11 EXE was installed on the Intel and AMD PCs with SHA-256 `949D7FB724EE3EE42E7E8D961E6E4780536019EDECA2A370492E53A132D86F70`. Both prior EXEs are backed up. All 471 checked mod files matched across the two PCs, including the active BIG files, loose INI and scripts and Whiteout files. |
 | Performance disposition | REVIEW. Keep the saved comparisons in the cumulative table. On late Whiteout ticks, package 03 measured 12.02 ms p50 and 23.51 ms p99 versus 9.79 ms and 21.25 ms for DX8. In the matched forest diagnostics, package 03 reduced mean display draw time by 18% against package 02. Assess playability on the two target PCs and record the disposition of the remaining performance gap with the architect. |
 
 For the remaining manual check, start both installed EXEs in their mod folders. Use uncapped render FPS on Intel and 60 FPS on AMD for a sustained Whiteout LAN match under combat load. Keep both replays and report desyncs, hangs, visual artifacts and sustained FPS drops. Exercise save/load in a local skirmish. Check Alt+Tab, resolution changes and a subsequent map load. The final editor binaries are in the backup packet under `runtime/Generals` and `runtime/ZeroHour` alongside isolated stock test data and Tournament Desert. Open the map and inspect waypoints, trigger and boundary overlays, brush previews, and wireframe. Mod EXE rollback is available through `Install-LANCandidate.ps1 -Restore`.
 
-The candidate remains in 13e.3c pending the manual evidence and disposition of open acceptance items. The 13f decision belongs to the owner and MAIN.
+The owner confirmed the manual checks and authorized closing 13e.3c. The 13f decision belongs to the owner and MAIN.
+
+### 13e.3c closure
+
+**CLOSED for candidate `26b091ce6e08cc439fbbd8fa4e557379fb711d83`.** The owner accepted the manual Contra Invasion checks, including a live LAN match on Whiteout, save/load and both World Builders. Acceptance applies to the tested DX11 candidate. Further backend optimization is deferred. The measured DX8 performance gap, the local Debug Layer check, and the known Generals World Builder shutdown defect remain documented.
+
+Both mod installations had the final Zero Hour EXE SHA-256 `949D7FB724EE3EE42E7E8D961E6E4780536019EDECA2A370492E53A132D86F70`. Both GENREP records have the same executable compatibility CRC `1E36E407`, map CRC and seed. The session lasted 11:05–11:06 by the wall clock. Both recordings report normal completion with no desync, early quit or player disconnect flags.
+
+| Recording | Simulation ticks | Recorded game time | Strict headless marker | INI CRC |
+| --- | ---: | ---: | --- | --- |
+| Intel | 18,216 | 10:07 | 10:06/10:07 | `FB32BCE6` |
+| AMD | 18,277 | 10:09 | 10:07/10:09 | `439A7D4A` |
+
+All 182 shared simulation CRC checkpoints match from tick 105 to 18,205. Both strict headless playbacks on the pinned candidate reached their last recorded command and exited with code 0 without CRC mismatch messages. The recurring INI CRC pair matches the earlier BIG alias investigation. The 471 verified mod files and the simulation CRC checkpoints agree. Leave the difference in effective INI loading recorded as an existing configuration discrepancy.
+
+The original replay copies, hashes, parsed CRC evidence and playback logs are in `GFX13e3c-Final/lan-final`. See `acceptance.json` for the verified summary. The DX8 removal decision remains separately tracked as 13f. GFX 30–32 continues under the existing #128 roadmap and its own acceptance gates.
