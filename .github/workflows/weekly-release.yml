@@ -135,7 +135,7 @@ jobs:
             shift 4
             local binary
 
-            for binary in "$game_exe" "WorldBuilder$tool_suffix.exe" "W3DView$tool_suffix.exe" \
+            for binary in "$game_exe" "WorldBuilder$tool_suffix.exe" \
                 guiedit.exe imagepacker.exe mapcachebuilder.exe DebugWindow.dll ParticleEditor.dll "$@"; do
               if [ ! -s "$directory/$binary" ] || [ ! -s "$directory/${binary%.*}.pdb" ]; then
                 echo "::error::Missing $binary or its PDB in $directory"
