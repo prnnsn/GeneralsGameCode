@@ -82,8 +82,11 @@ enum
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "WW3D2/camera.h"
-#include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBuffer.h"
+#include "WW3D2/VertexFormats.h"
+#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/dx8vertexbuffer.h"
 #include "WW3D2/Backend/DX8VertexLayout.h"
 #include "WWMath/matrix4.h"
 
@@ -93,6 +96,7 @@ enum
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #ifndef RTS_DX11_GAME
+#include "WW3D2/dx8wrapper.h"
 #include "d3dx8math.h"
 #include "d3dx8tex.h"
 #endif
@@ -254,9 +258,11 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 //=============================================================================
 void W3DTreeBuffer::W3DTreeTextureClass::setLOD(Int LOD) const
 {
+#ifndef RTS_DX11_GAME
 	if (Peek_D3D_Texture()) {
 		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)LOD));
 	}
+#endif
 }
 //=============================================================================
 // W3DTreeBuffer::W3DTreeTextureClass::Apply
@@ -1123,6 +1129,7 @@ void W3DTreeBuffer::freeTreeBuffers()
 		REF_PTR_RELEASE(m_indexTree[i]);
 	}
 
+#ifndef RTS_DX11_GAME
 	if (m_dwTreePixelShader)
 		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwTreePixelShader);
 	m_dwTreePixelShader = 0;
@@ -1130,6 +1137,7 @@ void W3DTreeBuffer::freeTreeBuffers()
 	if (m_dwTreeVertexShader)
 		DX8Wrapper::_Get_D3D_Device8()->DeleteVertexShader(m_dwTreeVertexShader);
 	m_dwTreeVertexShader = 0;
+#endif
 }
 
 //=============================================================================
@@ -1218,15 +1226,12 @@ void W3DTreeBuffer::unitMoved(Object *unit)
 //=============================================================================
 void W3DTreeBuffer::allocateTreeBuffers()
 {
-	const bool legacy = Renderer::Supports_Legacy_Shader_Programs();
 	for (Int i = 0; i < MAX_BUFFERS; ++i)
 	{
-		if (legacy)
-		{
-			m_vertexTree[i] = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZNDUV1, MAX_TREE_VERTEX + 4, DX8VertexBufferClass::USAGE_DEFAULT));
-			m_indexTree[i] = NEW_REF(DX8IndexBufferClass, (MAX_TREE_INDEX + 4, DX8IndexBufferClass::USAGE_DEFAULT));
-		}
-		else
+#ifndef RTS_DX11_GAME
+		m_vertexTree[i] = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZNDUV1, MAX_TREE_VERTEX + 4, DX8VertexBufferClass::USAGE_DEFAULT));
+		m_indexTree[i] = NEW_REF(DX8IndexBufferClass, (MAX_TREE_INDEX + 4, DX8IndexBufferClass::USAGE_DEFAULT));
+#else
 		{
 			using namespace RenderBuffers;
 			VertexLayout layout;
@@ -1244,15 +1249,15 @@ void W3DTreeBuffer::allocateTreeBuffers()
 				return;
 			}
 		}
+#endif
 		m_curNumTreeVertices[i]=0;
 		m_curNumTreeIndices[i]=0;
 	}
 	// TheSuperHackers @bugfix arcticdolphin 09/10/2026 Refill the new buffers after a device reset.
 	m_anythingChanged = true;
-	if (!legacy)
-		return;
 
-		//shader decleration
+#ifndef RTS_DX11_GAME
+	// Shader declaration
 	// DX8_FVF_XYZNDUV1
 	DWORD Declaration[] =
 	{
@@ -1272,6 +1277,7 @@ void W3DTreeBuffer::allocateTreeBuffers()
 	hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\Trees.pso", &Declaration[0], 0, false, &m_dwTreePixelShader);
 	if (FAILED(hr))
 		return;
+#endif
 }
 
 //=============================================================================

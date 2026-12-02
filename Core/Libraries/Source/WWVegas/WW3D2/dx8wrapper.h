@@ -43,6 +43,7 @@
 #include <Utility/bit_adapter.h>
 #include "dllist.h"
 #include "d3d8.h"
+#include "dx8cleanuphook.h"
 #include "WWMath/matrix4.h"
 #include "statistics.h"
 #include "WWLib/wwstring.h"
@@ -179,17 +180,6 @@ public:
 	}
 };
 #endif
-
-
-// This virtual interface was added for the Generals RTS.
-// It is called before resetting the dx8 device to ensure
-// that all dx8 resources are released.  Otherwise reset fails. jba.
-class DX8_CleanupHook
-{
-public:
-	virtual void ReleaseResources()=0;
-	virtual void ReAcquireResources()=0;
-};
 
 
 struct RenderStateStruct

@@ -81,8 +81,11 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#if !defined(RTS_DX11_GAME) || defined(EXTENDED_STATS)
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/ShorelineAlpha.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
@@ -306,7 +309,9 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 #else
 	m_shroud = NEW W3DShroud;
 #endif
+#ifndef RTS_DX11_GAME
 	DX8Wrapper::SetCleanupHook(this);
+#endif
 }
 
 void BaseHeightMapRenderObjClass::scheduleFullUpdate()
@@ -1456,8 +1461,10 @@ RenderObjClass *	 BaseHeightMapRenderObjClass::Clone() const
 //=============================================================================
 void BaseHeightMapRenderObjClass::loadRoadsAndBridges(W3DTerrainLogic *pTerrainLogic, Bool saveGame)
 {
+#ifndef RTS_DX11_GAME
 	if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != D3D_OK)
 		return;	//device not ready to render anything
+#endif
 
 #ifdef DO_ROADS
 	if (m_roadBuffer) {

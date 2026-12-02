@@ -49,6 +49,7 @@ set(WW3D2_SRC
     dllist.h
     dx8caps.cpp
     dx8caps.h
+    dx8cleanuphook.h
     dx8convert.cpp
     dx8convert.h
     dx8fvf.cpp
@@ -164,6 +165,7 @@ set(WW3D2_SRC
     render2dsentence.h
     RenderBuffer.h
     RenderColor.h
+    RenderStartup.h
     RenderShaderOutput.h
     Renderer.h
     RenderTexture.cpp

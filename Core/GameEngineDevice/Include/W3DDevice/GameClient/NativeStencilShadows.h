@@ -2,6 +2,7 @@
 #pragma once
 
 #include "GameClient/View.h"
+#include "WW3D2/RenderBuffer.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/dx8fvf.h"
 #include "WW3D2/dx8indexbuffer.h"

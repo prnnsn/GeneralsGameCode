@@ -47,6 +47,7 @@
 
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/lightenvironment.h"
 #include "WW3D2/RenderReadback.h"
 #include "WWLib/TARGA.h"
 

@@ -1201,13 +1201,14 @@ target_include_directories(corei_gameengine_public INTERFACE
 )
 if(RTS_SIM_SSE_VEC4)
     target_compile_definitions(corei_gameengine_public INTERFACE RTS_SIM_SSE_VEC4)
+else()
+    target_link_libraries(corei_gameengine_public INTERFACE rts_dx8_support)
 endif()
 
 target_link_libraries(corei_gameengine_public INTERFACE
     core_compression
     core_minidumper
     #core_wwvegas
-    rts_dx8_support
     deps_dbghelp
     gamespy::gamespy
     stlport

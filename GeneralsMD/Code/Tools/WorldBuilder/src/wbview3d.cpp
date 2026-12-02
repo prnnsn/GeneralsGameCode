@@ -33,10 +33,14 @@
 #include "WW3D2/agg_def.h"
 #include "WW3D2/part_ldr.h"
 #include "WW3D2/hanim.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8wrapper.h"
+#endif
 #include "WW3D2/dx8indexbuffer.h"
 #include "WW3D2/dx8vertexbuffer.h"
+#ifndef RTS_DX11_GAME
 #include "WW3D2/dx8renderer.h"
+#endif
 #include "WW3D2/dx8fvf.h"
 #include "WW3D2/vertmaterial.h"
 #include "WW3D2/font3d.h"
@@ -2141,13 +2145,17 @@ void WbView3d::render()
 		}
 		if (m_showObjToolTrackingObj && m_objectToolTrackingObj) {
 			m_transparentObjectsScene->Add_Render_Object(m_objectToolTrackingObj);
+#ifndef RTS_DX11_GAME
 			DX8TextureCategoryClass::SetForceMultiply(true);
 			TheDX8MeshRenderer.Enable_Lighting(false);
+#endif
 			Real lightLevel = 1.0f;
 			m_transparentObjectsScene->Set_Ambient_Light(Vector3(lightLevel,lightLevel,lightLevel));
 			WW3D::Render(m_transparentObjectsScene, m_camera);
+#ifndef RTS_DX11_GAME
 			TheDX8MeshRenderer.Enable_Lighting(true);
 			DX8TextureCategoryClass::SetForceMultiply(false);
+#endif
 			m_transparentObjectsScene->Remove_Render_Object(m_objectToolTrackingObj);
 		}
 

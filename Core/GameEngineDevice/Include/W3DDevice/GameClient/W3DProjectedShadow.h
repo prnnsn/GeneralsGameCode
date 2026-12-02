@@ -36,6 +36,7 @@
 #include "GameClient/Shadow.h"
 #include "WWMath/aabox.h"
 #include "WWMath/matrix3.h"
+#include "WW3D2/lightenvironment.h"
 
 class W3DShadowTexture;	//forward reference
 class W3DShadowTextureManager;	//forward reference

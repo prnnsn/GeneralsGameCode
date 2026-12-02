@@ -215,6 +215,10 @@ target_precompile_headers(z_worldbuilder PRIVATE
     [["WWLib/WWCommon.h"]]
 )
 
+if(NOT RTS_BUILD_ZEROHOUR_DX11_EXPERIMENTAL)
+    target_link_libraries(z_worldbuilder PRIVATE rts_dx8_headers)
+endif()
+
 target_link_libraries(z_worldbuilder PRIVATE
     imm32
     vfw32
