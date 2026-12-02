@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <unordered_map>
 #include <vector>
 
@@ -246,10 +247,36 @@ struct DeferredTriangle
     float depth;
 };
 
+// The engine's ordinary operator new can return eight-byte-aligned storage.
+// Explicit aligned allocation preserves the alignment of the copied draw constants.
+template <typename T>
+struct AlignedMeshAllocator
+{
+    using value_type = T;
+
+    AlignedMeshAllocator() = default;
+    template <typename U>
+    AlignedMeshAllocator(const AlignedMeshAllocator<U> &) noexcept {}
+
+    T *allocate(std::size_t count)
+    {
+        if (count > (std::numeric_limits<std::size_t>::max)() / sizeof(T))
+            throw std::bad_array_new_length();
+        return static_cast<T *>(::operator new(count * sizeof(T), std::align_val_t{alignof(T)}));
+    }
+
+    void deallocate(T *memory, std::size_t) noexcept
+    {
+        ::operator delete(memory, std::align_val_t{alignof(T)});
+    }
+
+    bool operator==(const AlignedMeshAllocator &) const = default;
+};
+
 struct DeferredMeshes
 {
     std::vector<VertexFormatXYZNDUV2> vertices;
-    std::vector<DeferredBatch> batches;
+    std::vector<DeferredBatch, AlignedMeshAllocator<DeferredBatch>> batches;
     std::vector<DeferredTriangle> triangles;
 };
 
