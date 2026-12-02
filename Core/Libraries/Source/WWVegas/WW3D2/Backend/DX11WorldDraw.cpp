@@ -190,8 +190,7 @@ HRESULT WorldPass::Submit(ID3D11DeviceContext &context, const IndexedGeometry &g
                           const DX11FixedFunction::WorldConstants &world, const DX11FixedFunction::TextureStageConstants &stages)
 {
     if (!RenderBuffers::ValidLayout(layout) || layout.stride_bytes != geometry.vertexStride ||
-        !RenderBuffers::ValidIndexedDraw(offsets, topology, primitiveCount, geometry.indexCount, minVertex,
-                                        vertexCount, geometry.vertexCount))
+        !ValidIndexedGeometry(geometry, offsets, topology, primitiveCount, minVertex, vertexCount))
         return E_INVALIDARG;
 
     Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;

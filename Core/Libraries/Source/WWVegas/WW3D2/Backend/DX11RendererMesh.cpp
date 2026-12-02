@@ -18,6 +18,8 @@
 #include "WW3D2/vertmaterial.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -265,8 +267,8 @@ bool QueueMeshDraw(DX11Backend::Device &device, DeferredGeometry &geometry,
 {
     if (geometry.depths.empty())
     {
-        if (vertices.size() + deferred.vertices.size() > D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_A_TERM *
-                (1024u * 1024u / sizeof(VertexFormatXYZNDUV2)))
+        constexpr auto maxArenaVertices = DX11Buffers::MaxVertexArenaBytes / sizeof(VertexFormatXYZNDUV2);
+        if (vertices.size() > RenderBuffers::MaxElements || deferred.vertices.size() + vertices.size() > maxArenaVertices)
             return false;
         geometry.firstVertex = static_cast<unsigned>(deferred.vertices.size());
         deferred.vertices.insert(deferred.vertices.end(), vertices.begin(), vertices.end());
@@ -357,8 +359,8 @@ void Renderer::Flush_Deferred_Meshes()
     auto &world = device.World();
     // Upload the retained vertices together. They must survive dynamic buffer DISCARDs
     // caused by any immediate draws submitted before this flush.
-    using namespace RenderBuffers;
     const auto count = static_cast<unsigned>(deferred.vertices.size());
+    const auto bytes = deferred.vertices.size() * sizeof(VertexFormatXYZNDUV2);
     RenderBuffers::VertexLayout layout;
     if (!DX8VertexLayout::TryDecode(DX8_FVF_XYZNDUV2, sizeof(VertexFormatXYZNDUV2), layout))
     {
@@ -366,21 +368,22 @@ void Renderer::Flush_Deferred_Meshes()
         return;
     }
     auto &stream = world.deferredVertices;
-    if (!stream || stream->Capacity() < count)
+    if (!stream || !stream->Get() || stream->Capacity() < count)
     {
-        const BufferDesc desc{Role::Vertex, Storage::Gpu, Update::Streaming, Recreation::Regenerate,
-                              count, sizeof(VertexFormatXYZNDUV2), IndexFormat::Absent, layout};
         auto replacement = std::make_unique<DX11Buffers::StreamingBuffer>();
-        if (!DX11Backend::ReportRendererResult(replacement->Create(*device.NativeDevice(), desc),
-                                               "allocate deferred DX11 vertices"))
+        const HRESULT result = replacement->CreateVertexArena(*device.NativeDevice(), count, layout);
+        if (!DX11Backend::ReportRendererResult(result, "allocate deferred DX11 vertices"))
         {
+            std::fprintf(stderr, "DX11 deferred vertex allocation rejected %u vertices (%zu bytes)\n", count, bytes);
             DX11Backend::DiscardDeferredMeshes();
             return;
         }
         stream = std::move(replacement);
+        if (count > RenderBuffers::MaxElements && std::getenv("RTS_DX11_TRACE_DEFERRED_VERTICES"))
+            std::fprintf(stderr, "DX11 deferred vertex allocation accepted %u vertices (%zu bytes)\n", count, bytes);
     }
     if (!DX11Backend::ReportRendererResult(stream->Restart(*device.ImmediateContext(), count,
-        deferred.vertices.data(), deferred.vertices.size() * sizeof(VertexFormatXYZNDUV2)), "stream deferred DX11 vertices"))
+        deferred.vertices.data(), bytes), "stream deferred DX11 vertices"))
     {
         DX11Backend::DiscardDeferredMeshes();
         return;

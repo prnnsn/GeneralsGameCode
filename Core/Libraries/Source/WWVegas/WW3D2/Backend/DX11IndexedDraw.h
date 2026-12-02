@@ -47,6 +47,10 @@ private:
 // Buffers must belong to the context's device. Counts describe the published
 // portions of the buffers. The index buffer stores 16-bit index values.
 // The declared vertex span is validated, without scanning the indices.
+bool ValidIndexedGeometry(const IndexedGeometry &geometry, const RenderBuffers::DrawOffsets &offsets,
+                          RenderBuffers::Topology topology, std::uint32_t primitiveCount,
+                          std::uint32_t minVertex, std::uint32_t vertexCount);
+
 bool SubmitIndexed(ID3D11DeviceContext &context, const IndexedGeometry &geometry,
                    const RenderBuffers::DrawOffsets &offsets, RenderBuffers::Topology topology,
                    std::uint32_t primitiveCount, std::uint32_t minVertex, std::uint32_t vertexCount);
