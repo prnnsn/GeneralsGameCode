@@ -73,7 +73,7 @@ bool Upload(std::unique_ptr<DX11Buffers::StreamingBuffer> &stream, const BufferD
     std::uint32_t bytes;
     if (!device.IsRenderThread() || FAILED(device.DeviceStatus()) || !source || !TryBufferSize(desc, bytes))
         return false;
-    if (!stream || stream->Stride() != desc.stride_bytes || stream->Capacity() < desc.element_count)
+    if (!stream || !stream->Get() || stream->Stride() != desc.stride_bytes || stream->Capacity() < desc.element_count)
     {
         auto next = std::make_unique<DX11Buffers::StreamingBuffer>();
         auto capacity = desc;
@@ -197,15 +197,25 @@ void Renderer::Set_Index_Buffer_Index_Offset(unsigned offset) { RendererDevice()
 bool Renderer::Upload_Dynamic_Vertices(DynamicVBAccessClass &access, const void *source, unsigned stride)
 {
     auto &world = RendererDevice().World();
+    world.pendingVertices = nullptr;
     const unsigned count = access.Get_Vertex_Count();
     RenderBuffers::VertexLayout layout;
     if (!DX8VertexLayout::TryDecode(access.FVF_Info().Get_FVF(), stride, layout))
         return false;
     const RenderBuffers::BufferDesc desc = {RenderBuffers::Role::Vertex, RenderBuffers::Storage::Gpu,
         RenderBuffers::Update::Streaming, RenderBuffers::Recreation::Regenerate, count, stride, RenderBuffers::IndexFormat::Absent, layout};
-    world.pendingVertices = nullptr;
-    if (!Upload(world.streamVertices, desc, source, world.streamedVertexFirst))
+
+    // Alternating mesh/terrain/particle formats need not destroy a stream
+    // solely because its stride changed. Retain one spare, not an unbounded
+    // cache. Publish the chosen stream only after its upload succeeds.
+    const bool alternate = world.streamVertices && world.streamVertices->Stride() != stride;
+    auto &target = alternate ? world.spareStreamVertices : world.streamVertices;
+    unsigned first = 0;
+    if (!Upload(target, desc, source, first))
         return false;
+    if (alternate)
+        world.streamVertices.swap(world.spareStreamVertices);
+    world.streamedVertexFirst = first;
     world.streamedLayout = layout;
     world.pendingVertices = &access;
     return true;

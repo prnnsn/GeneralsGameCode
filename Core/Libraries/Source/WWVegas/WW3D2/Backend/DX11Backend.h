@@ -62,6 +62,9 @@ struct WorldDrawState
     bool alphaEnabled = false;
     DX11FixedFunction::AlphaTest alphaCompare = DX11FixedFunction::AlphaTest::GreaterEqual;
     std::unique_ptr<DX11Buffers::StreamingBuffer> streamVertices, streamIndices;
+    // Keep at most one other vertex stride resident. Both streams belong to
+    // this device and are released with WorldDrawState on shutdown.
+    std::unique_ptr<DX11Buffers::StreamingBuffer> spareStreamVertices;
     const void *pendingVertices = nullptr;
     const void *pendingIndices = nullptr;
     RenderBuffers::VertexLayout streamedLayout = {};
