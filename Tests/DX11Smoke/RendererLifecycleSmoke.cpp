@@ -177,7 +177,14 @@ static bool VerifySamplerBindings()
         return false;
     Renderer::Set_Texture_Address_U(0, Address::Border);
     Renderer::Set_Texture_Mip_Filter(1, Filter::None);
-    return true;
+    Renderer::Apply_Render_State_Changes();
+    if (DX11Backend::LastRendererResult() != S_OK || !VerifyProgrammedSamplers())
+        return false;
+
+    // Resolved sampler objects remain usable after the native slots are cleared.
+    DX11Backend::RendererDevice().ImmediateContext()->ClearState();
+    Renderer::Apply_Render_State_Changes();
+    return DX11Backend::LastRendererResult() == S_OK && VerifyProgrammedSamplers();
 }
 
 static bool VerifyPipelineBindings()

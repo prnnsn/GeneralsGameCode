@@ -100,13 +100,20 @@ public:
 
 private:
     HRESULT ApplySamplers(ID3D11DeviceContext &context);
+    static auto SamplerKey(const Sampler &state)
+    {
+        return std::tie(state.u, state.v, state.w, state.min, state.mag, state.mip, state.maxAnisotropy, state.borderArgb);
+    }
+
     struct SamplerLess
     {
-        bool operator()(const Sampler &left, const Sampler &right) const
-        {
-            return std::tie(left.u, left.v, left.w, left.min, left.mag, left.mip, left.maxAnisotropy, left.borderArgb) <
-                std::tie(right.u, right.v, right.w, right.min, right.mag, right.mip, right.maxAnisotropy, right.borderArgb);
-        }
+        bool operator()(const Sampler &left, const Sampler &right) const { return SamplerKey(left) < SamplerKey(right); }
+    };
+
+    struct ResolvedSampler
+    {
+        Sampler requested;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> native;
     };
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
@@ -115,6 +122,7 @@ private:
     std::map<Blend, Microsoft::WRL::ComPtr<ID3D11BlendState>> blend_;
     std::map<Sampler, Microsoft::WRL::ComPtr<ID3D11SamplerState>, SamplerLess> sampler_;
     Sampler requestedSamplers_[ShaderTextureSlots];
+    ResolvedSampler resolvedSamplers_[ShaderTextureSlots];
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> textures_[ShaderTextureSlots];
     Microsoft::WRL::ComPtr<ID3D11Resource> sampledResources_[ShaderTextureSlots];
     Pipeline requestedPipeline_;

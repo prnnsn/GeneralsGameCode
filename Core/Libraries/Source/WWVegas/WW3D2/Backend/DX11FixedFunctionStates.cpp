@@ -255,13 +255,18 @@ HRESULT Cache::ApplySamplers(ID3D11DeviceContext &context)
     ID3D11SamplerState *states[ShaderTextureSlots];
     for (unsigned stage = 0; stage < ShaderTextureSlots; ++stage)
     {
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
-        const HRESULT result = Get(ResolveLegacySampler(requestedSamplers_[stage]), sampler);
-        if (FAILED(result))
-            return result;
-        // The cache keeps every resolved state alive until after binding.
-        states[stage] = sampler.Get();
+        const auto &requested = requestedSamplers_[stage];
+        auto &resolved = resolvedSamplers_[stage];
+        if (!resolved.native || SamplerKey(resolved.requested) != SamplerKey(requested))
+        {
+            const HRESULT result = Get(ResolveLegacySampler(requested), resolved.native);
+            if (FAILED(result))
+                return result;
+            resolved.requested = requested;
+        }
+        states[stage] = resolved.native.Get();
     }
+    // Other passes may change the context bindings even when the requests match.
     context.PSSetSamplers(0, ShaderTextureSlots, states);
     return S_OK;
 }
