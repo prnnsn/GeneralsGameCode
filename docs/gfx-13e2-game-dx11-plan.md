@@ -975,7 +975,7 @@ The game uses the verified compile flag for OutputTextureStages on PCI 10de:0fc6
 
 The owner accepted the Release Zero Hour build in Contra Invasion. The hardware buffer and texture stand passed on the GTX 650 and the game recorded textured UI and world frames at 640x480 and 1920x1080 with MSAA 2x. The checks on the RTX 5080 included the hardware and WARP stands and a rendered Contra replay. The accepted GTX 650 EXE SHA-256 is 68C3C5BC1613A0847478443164B784DEF77FFE9CF3DAEB24492DB7E1BE9F0E28. The test binary and logs are under GFX13e2-SDKSeparation/AMD-Display/GTX650-Fix in the project backups.
 
-The GTX 650 skirmish recorded five deferred vertex allocation failures (0x80070057). The deferred mesh queue can aggregate more vertices than the 65,535-element limit checked by StreamingBuffer::Create. The short local replay comparison did not reproduce the diagnostic with either EXE. The queued count and cause of those five failures remain to be verified before closing combined graphics acceptance.
+The GTX 650 skirmish recorded five deferred vertex allocation failures (0x80070057). The deferred mesh queue can aggregate more vertices than the 65,535-element limit checked by StreamingBuffer::Create. The short local replay comparison did not reproduce the diagnostic with either EXE. The later 13e.2g probe reproduced this allocation failure with 66,000 queued vertices. The exact counts of the five original failures were not captured.
 
 ## Mixed LAN SIM evidence
 
@@ -1003,9 +1003,11 @@ The production probe reproduced HRESULT 0x80070057 on the local hardware adapter
 | Standalone device and resource probes | Eight runs passed across hardware and WARP. Both debug requests fell back because the DX11 Debug Layer is unavailable. Live-object inspection remains blocked. |
 | SDK-free Windows x86 Release | All four DX11 game and editor targets link. The standard DX11 CTest suites pass 550 cases. Six reference replay runs match their command markers without CRC mismatch. Contra renders and both editors open Tournament Desert. The existing Generals editor exit defect remains 0xC0000374. |
 | Additional replay regression | Both LAN recordings on [inv] Whiteout and the GTX 650 skirmish replay completed headless with exit 0. No CRC mismatch was reported. Recorded command markers were 12:03/12:05, 12:00/12:00, and 00:15/00:15. |
-| GTX 650 acceptance | Pending. The local launcher opened the original short GTX 650 replay on [inv] 24ME and presented its world and interface. The portable probe in the launcher uses the target PC's hardware adapter and explicitly exceeds the original limit. |
+| GTX 650 acceptance | PASS for the portable hardware probe and short [inv] 24ME replay startup on the second PC. The adapter log identifies GeForce GTX 650. Exact blend readback passed at 66,000 and 99,000 vertices, including after the simulated device reset and restart. The game presented its world and interface at fullscreen 800×600 on a 1920×1080 display. The buffer allocation failure count was zero. |
 
 Build gfx_dx11_smoke from Tests/DX11Smoke using the Windows SDK. Build gfx_dx11_renderer_smoke through the main build with RTS_BUILD_OPTION_TESTS and a DX11 game target enabled. Run the latter in a desktop session. Logs and exact executable hashes are in H:\GPT\Generals\Backups\GFX13e2g-Lifecycle. The portable package under its GTX650 directory contains Run-GTX650.cmd. The launcher accepts the Contra Invasion folder path and an optional replay mode, runs the hardware probe, and opens the game with allocation logging. The staged Zero Hour DX11 SHA-256 is 81C9CD36B9D4A8DB802A87DA258BBAA19779E936BEC10FBC028309E9B016D640. Revert 61bfd805a and then e7ec1b21d to restore the prior code.
+
+The second PC's game, probe, scripts and replay match the package SHA-256 manifest. The probe's sampler, pipeline and held-buffer resize errors are the expected negative checks. Original tester logs and parsed results are in H:\GPT\Generals\Backups\GFX13e2g-Lifecycle\GTX650-20261202-091401Z. The replay confirmed presentation. The hardware probe covers the over-limit allocation and ordering.
 
 ## 13e.3a comparative profiling
 
