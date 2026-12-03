@@ -7,7 +7,7 @@ passes still run before the color mask is restored and the composite is
 drawn. The blend fallback and the failure behavior of the device read
 remain in the same path.
 
-In Zero Hour and Invasion Panel, enable volume shadows and watch solid
+In Zero Hour and Invasion, enable volume shadows and watch solid
 geometry cast shadows across units and terrain. Move the camera while
 shadows cross a unit silhouette and check that later transparent effects,
 such as smoke, still draw. Repeat with shadows disabled. This checks the

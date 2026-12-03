@@ -34,6 +34,10 @@ Changes to Zero Hour take precedence over Generals, if applicable. When the chan
 
 ## Change documentation
 
+Use **Invasion Engine** for this engine project and **Invasion** for the mod.
+Keep PR and issue descriptions focused on scope, verification or acceptance, and the next open step.
+Link to the repository's technical notes for detailed logs and design history. Source and license notices belong with the code.
+
 User facing changes need to be documented in code, Pull Requests and change logs. All documentation ideally is written in the present tense, and not the past.
 
 Good:

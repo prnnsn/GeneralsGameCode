@@ -11,7 +11,17 @@ review gates and internal handoffs, read [MAIN coordination](docs/main-architect
 Keep work within the assigned direction; coordinate cross-direction changes through MAIN.
 The existing GFX priority and upstream contribution policies remain in force.
 
-## GFX priority: DX11 first
+## Project naming and tracking
+
+Use **Invasion Engine** for the engine project and **Invasion** for the mod.
+Keep comparisons with other projects in local notes unless the public code or documentation requires attribution.
+Keep GitHub descriptions concise. Record detailed evidence in repository docs and mark acceptance separately from integration.
+
+## GFX priority and current status
+
+DX11 is active by default and GFX 13 is integrated. GFX 30–32 (#128) is the
+current graphics priority. Hosted CI and Weekly validation remain open in #149.
+The original DX11-first planning decision below provides historical context.
 
 See [the GFX roadmap](docs/gfx-roadmap.md) for stage dependencies and review gates.
 

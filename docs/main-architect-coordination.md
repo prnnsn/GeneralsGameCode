@@ -53,7 +53,7 @@ Every work item states primary owner, related directions, existing issue/PR, dep
 
 Use low-risk compatible stacks to reduce build/test overhead when changes share a test matrix and do not hide regressions; keep separate commits and rollback boundaries. Do not bundle independent protocol, simulation, save-schema or renderer-lifetime changes just to reduce build count. Rebase or reconcile stacked branches before integration.
 
-Common gates where applicable: stock ZH and Invasion Panel, shared Core consumers/base Generals, World Builder; INI/map overrides, saves and replays; golden replay per-tick CRC/RNG, multiplayer with differing render FPS and hardware, pause/reset/map reload; performance baselines with identical workload and instrumentation. Compatibility claims require evidence; intentional changes to deterministic behavior or schema need an explicit migration/version policy. No new builds/compiles/packages without explicit owner command; no automatic merge. Local agent supplies actual results, not assumed pass.
+Common gates where applicable: stock ZH and Invasion, shared Core consumers/base Generals, World Builder; INI/map overrides, saves and replays; golden replay per-tick CRC/RNG, multiplayer with differing render FPS and hardware, pause/reset/map reload; performance baselines with identical workload and instrumentation. Compatibility claims require evidence; intentional changes to deterministic behavior or schema need an explicit migration/version policy. No new builds/compiles/packages without explicit owner command; no automatic merge. Local agent supplies actual results, not assumed pass.
 
 ## Reporting / handoff
 

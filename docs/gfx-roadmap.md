@@ -1,5 +1,7 @@
 # GFX roadmap — DX11 first
 
+> Current status. GFX 13 and the DX11 default are integrated in main. The active DX8 dependency was removed in the accepted 13f delivery. GFX 30–32 is the current priority (#128). Hosted CI and Weekly validation stay open in #149. The stages below also record historical decisions and evidence.
+
 Owner decision: 2026-11-27. Follow [AGENTS.md](../AGENTS.md) and the existing contribution policies.
 This is a planning snapshot, not a claim that untested features work. Refresh main, PRs and profiles before choosing work.
 Baseline main for original snapshot: `f01d1eb38654cdcef3eefbf750f7f1d7ed911d80`; delivery audit: `669bdff725182da2b279bc8f7787a55ddab2f837`.
@@ -109,7 +111,7 @@ Previous documentation briefs #93 (retained surface access) and #100 (ordinary 2
 
 The [working plan](gfx-13e2-game-dx11-plan.md#current-work-plan) carries the evidence, [residual DX8 dependencies](gfx-13e2-game-dx11-plan.md#residual-dx8-dependency-register) and [profiling protocol](gfx-13e2-game-dx11-plan.md#13e3a-comparative-profiling). Use [#125](https://github.com/prnnsn/GeneralsGameCode/issues/125) for the migration and its performance regressions. Track earlier deferred optimization work under [#126](https://github.com/prnnsn/GeneralsGameCode/issues/126).
 
-DX8 remains the default and the functional and performance reference through 13e.3c. Address correctness and stability defects when found. Use matched measurements to select 13e.3b optimizations. Keep larger architectural redesign, deeper graphics optimization and new visual effects deferred. Group compatible changes for shared verification and retain separate logical commits for rollback. Owner authorization is required for builds, compilation and merges. Code adapted from Reforged needs a license and attribution check and must preserve the DX8 reference semantics.
+DX8 remains the default and the functional and performance reference through 13e.3c. Address correctness and stability defects when found. Use matched measurements to select 13e.3b optimizations. Keep larger architectural redesign, deeper graphics optimization and new visual effects deferred. Group compatible changes for shared verification and retain separate logical commits for rollback. Owner authorization is required for builds, compilation and merges. Check licensing and attribution for externally sourced code. Preserve the DX8 reference semantics for this historical stage.
 
 ## Deferred optimization backlog — after stable DX11 and new profiles
 
@@ -209,7 +211,7 @@ Owner → MAIN → GFX Architect → GFX local agent. Follow #135 and its coordi
 | #124 / 13a.10 and residual states | Refresh source inventory against accepted #120; prepare typed state/draw call conversions in small equivalent batches | Trace equivalence, both games/editors, visual/CRC review | No #118 replay; 3/2 to 4/3 |
 | #124 / 13b.2, 13b.3l–n | Source-based buffer/texture ownership audit, checked CPU helpers and unit tests; narrow consumer conversions where semantics are established | Native lifetime, actual asset formats, pitch and reset tests | Existing #88–107/#115 contracts; 4/3 to 4/4 |
 | #124 / 13b.4b+ | Target/depth/viewport, copy/readback and editor contract slices; prepare descriptors and safe wrappers after source audit | Native target lifetime, preview/screenshots, failure and reset | #116 descriptors only; isolate reset, 4/4 |
-| #125 / 13c.2 and 13d | Design and prepare DX11 buffer/layout adapters and state/shader translation from vetted Reforged algorithms | SDK build, GPU/debug tests, shader comparison, game bring-up | #95 device gate; approved neutral contracts, 4/4 to 5/4 |
+| #125 / 13c.2 and 13d | Design and prepare DX11 buffer/layout adapters and state/shader translation using the approved renderer contracts | SDK build, GPU/debug tests, shader comparison, game bring-up | #95 device gate; approved neutral contracts, 4/4 to 5/4 |
 | #128 / #121 | Keep profiling-only baseline and coordinate common measurements with PERF/SIM | Authorized captures before #122, CRC/tick comparison | 1/1; no scheduler changes |
 | #128 / #122, #123 | Value-only radar scratch and audit; plan stable visible history/interpolation tests, avoid stale hidden data | Pixel and visibility comparison, map/observer/reset, snapshot cost | 2/2; #122 accepted before interpolation |
 | #128 / broader 30–32 | Presentation boundary design only until SIM/RNG/NET/PERF agree on state ownership, ordering, visibility and lifetime | Cross-direction validation, multiplayer/replay, race and load tests | Do not split threads or alter pacing yet; 5/5 |

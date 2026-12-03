@@ -30,7 +30,7 @@ not an approved implementation queue. Preserve legacy stage IDs and issue histor
 
 | Stage | Scope and tracking | C/R | Priority | State / gate |
 | --- | --- | --- | --- | --- |
-| NET 01 | [#1](https://github.com/prnnsn/GeneralsGameCode/issues/1), [PR #130](https://github.com/prnnsn/GeneralsGameCode/pull/130): network pacing, GeneralsX #445 | 2/2 | P1 | Draft code, local review and tests pending |
+| NET 01 | [#1](https://github.com/prnnsn/GeneralsGameCode/issues/1), [PR #130](https://github.com/prnnsn/GeneralsGameCode/pull/130): network pacing | 2/2 | P1 | Draft code, local review and tests pending |
 | NET 04a | [#3](https://github.com/prnnsn/GeneralsGameCode/issues/3), [PR #136](https://github.com/prnnsn/GeneralsGameCode/pull/136): selected-interface IPv4 policy and tests | 2/1 | P1/P2 | Draft code, local review and tests pending; no runtime integration |
 | NET 04b | #3: adapter metadata snapshot and selected-interface discovery | 3/2 | P1/P2 | Planned; resolve Windows API/PCH/link compatibility, validate delivery; depends on 04a contract |
 | NET 04c | #3: join/deny, host and slot identity, safe endpoint lifecycle | 3/3 | P1/P2 | Conditional on defects/evidence after 04b; no automatic widening of identity or fan-out |
@@ -123,7 +123,7 @@ third-party online services.
 
 | Scope | Required evidence (not yet obtained) |
 | --- | --- |
-| Common | exact commit/build/config; stock ZH and Invasion Panel, shared Core/base Generals where applicable; identical builds/commands/seed; matching-frame CRC and replay, pause/restart/map reload |
+| Common | exact commit/build/config; stock ZH and Invasion, shared Core/base Generals where applicable; identical builds/commands/seed; matching-frame CRC and replay, pause/restart/map reload |
 | Pacing #130 | 3 real clients, FPS 60/59/60 and 144/60/30, 20/30, zero and below-minimum render limit; latency/jitter/loss/router migration; tick targets, run-ahead, command lead, stall durations, single-player regression |
 | LAN #136 / #3 | GoogleTest policy fixtures (both game targets), one NIC, wired+Wi-Fi, explicit IP, VPN/virtual adapter, disconnected adapter, /24 /16 /30 /31 /32, distinct local loopback instances, Direct Connect; no duplicate/ghost players or unwanted broadcasts; join/deny/leave/start and host authorization |
 | 04b/c | selected endpoint and captured packet source/destination, unchanged wire sizes, valid/invalid and stale join responses, slot bounds, safe transport lifecycle; no unapproved interface or CRC policy expansion |

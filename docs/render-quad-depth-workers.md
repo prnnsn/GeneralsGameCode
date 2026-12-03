@@ -1,6 +1,6 @@
 # GFX 11 parallel billboard depth preparation
 
-The sorting renderer can use worker threads to calculate depth keys for transparent billboard quads during large batches. It uses the existing sort and draw order and preserves the mixed quad and triangle entry count fixed in PR #26. This is an adaptation of the render fork/join approach in [CnCGeneralsZH-Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged), by Olcay Seygan and contributors.
+The sorting renderer can use worker threads to calculate depth keys for transparent billboard quads during large batches. It uses the existing sort and draw order and preserves the mixed quad and triangle entry count fixed in PR #26. Source credit for the render fork/join approach is recorded in the implementation.
 
 The change is in `Core/Libraries/Source/WWVegas/WW3D2/sortingrenderer.cpp` and applies to the shared Generals and Zero Hour renderer. Workers read CPU vertex data and write to disjoint entries. The render thread releases the GPU buffer lock before dispatch and waits for workers before sorting or recycling buffers. Renderer shutdown joins the workers. Game INI, assets, saves, replays, network protocol, and simulation formats are unchanged.
 
