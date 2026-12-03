@@ -1462,7 +1462,7 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 	// get geometry requirements
 	numVerts = geometry->GetNumActiveVertex();
 	numPolys = geometry->GetNumActivePolygon();
-	// Reforged (Olcay Seygan and contributors): reject an upload that cannot
+	// From work by Olcay Seygan and contributors: reject an upload that cannot
 	// fit even an empty streaming buffer before multiplying the index count.
 	if (numVerts <= 0 || numPolys <= 0 ||
 		numVerts > SHADOW_VERTEX_SIZE || numPolys > SHADOW_INDEX_SIZE / 3)

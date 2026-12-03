@@ -159,7 +159,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	// Number of particles/points being rendered.
 	UnsignedInt pointCount = 0;
 
-	// Adapted from Zero Hour Reforged (Olcay Seygan et al.), W3DParticleSys.cpp.
+	// Adapted from particle renderer work by Olcay Seygan and contributors.
 	// Cache only for this render pass: no stale texture across reloads or device resets.
 	// Holding the AsciiString keeps its shared name buffer alive for the pointer key.
 	struct ParticleTextureEntry
@@ -272,7 +272,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		const Coord3D *pos;
 		const RGBColor *color;
 		Real psize;
-		// Reforged: these properties belong to the system, not individual particles.
+		// These properties are computed once per particle system.
 		const UnsignedInt fieldParticleIncrement = (sys->getPriority() == AREA_EFFECT && sys->isFieldParticle()) ? 1 : 0;
 
 

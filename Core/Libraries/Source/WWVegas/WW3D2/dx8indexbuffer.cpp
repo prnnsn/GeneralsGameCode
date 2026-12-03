@@ -55,7 +55,7 @@ static SortingIndexBufferClass* _DynamicSortingIndexArray;
 static unsigned short _DynamicSortingIndexArraySize=0;
 static unsigned short _DynamicSortingIndexArrayOffset=0;
 
-// Adapted from Zero Hour Reforged (Olcay Seygan and contributors).
+// Adapted from work by Olcay Seygan and contributors.
 // Keep a bounded number of retired CPU sorting pages for reuse after queued draws release them.
 static constexpr unsigned short SORTING_INDEX_ARRAY_CAPACITY = 65535;
 static constexpr int MAX_RETIRED_SORTING_INDEX_ARRAYS = 4;

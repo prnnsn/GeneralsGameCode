@@ -212,7 +212,7 @@ static SortingNodeStruct* Get_Sorting_Struct()
 static TempIndexStruct* temp_index_array;
 static unsigned temp_index_array_count;
 
-// Adapted from Zero Hour Reforged (Olcay Seygan and contributors): stable
+// Adapted from work by Olcay Seygan and contributors: stable
 // three-pass radix sort of depth keys. Keep the old sort for small pools.
 static std::vector<TempIndexStruct> depth_sort_scratch;
 
@@ -511,7 +511,7 @@ static void Apply_Render_State(RenderStateStruct& render_state)
 
 // ----------------------------------------------------------------------------
 
-// Conservative adaptation of Reforged's state-run grouping: only adjacent
+// State-run grouping adapted from work by Olcay Seygan and contributors: only adjacent
 // unlit billboard entries with identical captured state can share a draw.
 // Never move an entry across another depth entry.
 static bool Same_Billboard_Run(const SortingNodeStruct *a, const SortingNodeStruct *b)
@@ -538,7 +538,7 @@ static bool Same_Billboard_Run(const SortingNodeStruct *a, const SortingNodeStru
 	return true;
 }
 
-// Render-only adaptation of Reforged's fork/join JobSystem. Workers only read
+// Fork/join approach adapted from work by Olcay Seygan and contributors. Workers only read
 // immutable CPU vertex data and write disjoint preallocated depth entries.
 // Opt in for A/B testing until the target's threading and FPU behavior are verified.
 namespace
@@ -778,7 +778,7 @@ void SortingRendererClass::Flush_Sorting_Pool()
 		vertexAllocCount = DEFAULT_SORTING_VERTEX_COUNT;	//make sure that we force the DX8 dynamic vertex buffer to maximum size
 	if (overlapping_vertex_count > vertexAllocCount)
 		vertexAllocCount = overlapping_vertex_count;
-	// Reforged (Olcay Seygan and contributors): sort globally, then stream geometry
+	// From work by Olcay Seygan and contributors: sort globally, then stream geometry
 	// in 16-bit-safe batches. Keep the original shared-vertex fast path for small pools.
 	const bool streamed = vertexAllocCount > 65535u ||
 		(DEFAULT_SORTING_VERTEX_COUNT != 1 && vertexAllocCount > DEFAULT_SORTING_VERTEX_COUNT);
@@ -832,7 +832,7 @@ void SortingRendererClass::Flush_Sorting_Pool()
 
 			const Matrix4x4 mtx=To_Matrix4x4(state->sorting_state.view)*To_Matrix4x4(state->sorting_state.world);
 
-			// Adapted from Reforged (Olcay Seygan and contributors): one depth entry per billboard quad.
+			// Adapted from work by Olcay Seygan and contributors: one depth entry per billboard quad.
 			if (state->billboard_quads)
 			{
 				const unsigned quadCount = state->polygon_count / 2u;

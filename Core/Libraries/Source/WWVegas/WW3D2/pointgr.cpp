@@ -565,7 +565,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			unsigned char *vb=(unsigned char*)Lock.Get_Formatted_Vertex_Array();
 			const FVFInfoClass& fvfinfo=PointVerts.FVF_Info();
 
-			// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
+			// From work by Olcay Seygan and contributors: reuse packed colors across vertices.
 			const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 				Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 			const Vector4 *lastDiffuse = nullptr;
@@ -1479,7 +1479,7 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 				const FVFInfoClass& fvfinfo = PointVerts.FVF_Info();
 
 
-				// Reforged (Olcay Seygan and contributors): reuse packed colors across vertices.
+				// From work by Olcay Seygan and contributors: reuse packed colors across vertices.
 				const unsigned defaultColor = current_diffuse ? 0u : RenderColor::Convert_Color_Clamp(
 					Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
 				const Vector4 *lastDiffuse = nullptr;

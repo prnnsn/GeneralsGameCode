@@ -123,7 +123,7 @@ int	nShadowDecalVertsInBatch=0;
 int SHADOW_DECAL_VERTEX_SIZE=32768;
 int SHADOW_DECAL_INDEX_SIZE=65536;
 
-// Adapted from Zero Hour Reforged (Olcay Seygan and contributors): stage
+// Adapted from work by Olcay Seygan and contributors: stage
 // decal geometry on the CPU and upload once per batch, using the existing D3D8 buffers.
 static std::vector<SHADOW_DECAL_VERTEX> decalStageVertices;
 static std::vector<UnsignedShort> decalStageIndices;
