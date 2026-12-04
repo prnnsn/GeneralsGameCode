@@ -87,6 +87,9 @@
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/AIPathfind.h"
 
+#include <algorithm>
+#include <vector>
+
 
 // Kind of hacky, but we need to dance on the guts of the terrain.
 extern void oversizeTheTerrain(Int amount);
@@ -5391,6 +5394,25 @@ void ScriptActions::doMoveTeamTowardsNearest( const AsciiString& teamName, const
 		ObjectTypes *objectTypes = TheScriptEngine->getObjectTypes( objectType );
 		if( objectTypes )
 		{
+			const bool prefilterTypes = triggerName == ENEMY_INNER_PERIMETER && objectTypes->getListSize() > 1;
+			std::vector<const ThingTemplate*> candidateTemplates;
+			if( prefilterTypes )
+			{
+				// TheSuperHackers @performance Find candidate templates in the resolved perimeter once per action.
+				// Registered objects are a superset of the objects visited by the closest-object search.
+				PartitionFilter *candidateFilters[] = { &acceptWithin, &filterMapStatus, nullptr };
+				SimpleObjectIterator *candidates = ThePartitionManager->iterateAllObjects( candidateFilters );
+				MemoryPoolObjectHolder holdCandidates( candidates );
+				for( Object *candidate = candidates->first(); candidate; candidate = candidates->next() )
+				{
+					const ThingTemplate *candidateTemplate = candidate->getTemplate();
+					if( std::find( candidateTemplates.begin(), candidateTemplates.end(), candidateTemplate ) == candidateTemplates.end() )
+					{
+						candidateTemplates.push_back( candidateTemplate );
+					}
+				}
+			}
+
 			Real closestDist;
 			Real dist;
 			for( size_t typeIndex = 0; typeIndex < objectTypes->getListSize(); typeIndex++ )
@@ -5399,6 +5421,16 @@ void ScriptActions::doMoveTeamTowardsNearest( const AsciiString& teamName, const
 				const ThingTemplate *thisType = TheThingFactory->findTemplate( thisTypeName );
 				if( thisType )
 				{
+					// Use the same template comparison as PartitionFilterThing, including build variations.
+					const auto matchesType = [thisType](const ThingTemplate *candidateTemplate)
+					{
+						return thisType->isEquivalentTo(candidateTemplate);
+					};
+					if( prefilterTypes && !std::any_of( candidateTemplates.begin(), candidateTemplates.end(), matchesType ) )
+					{
+						continue;
+					}
+
 					PartitionFilterThing thingToAccept( thisType, true );
 					PartitionFilter *filters[] = {
 						&thingToAccept,
