@@ -549,6 +549,7 @@ set(GAMEENGINE_SRC
     Include/GameNetwork/GameSpyThread.h
 #    Include/GameNetwork/GUIUtil.h
     Include/GameNetwork/IPEnumeration.h
+    Include/GameNetwork/LANInterfacePolicy.h
     Include/GameNetwork/LANAPI.h
     Include/GameNetwork/LANAPICallbacks.h
     Include/GameNetwork/LANGameInfo.h
