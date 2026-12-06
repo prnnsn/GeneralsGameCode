@@ -59,7 +59,6 @@
 SkirmishGameInfo *TheChallengeGameInfo = nullptr;
 
 // defines
-static const Int DEFAULT_GENERAL = 0;
 static const Int TELETYPE_SKIP = 2;
 
 // window ids ------------------------------------------------------------------------------
@@ -71,7 +70,6 @@ static NameKeyType bioNameEntryID = NAMEKEY_INVALID;
 static NameKeyType bioDOBEntryID = NAMEKEY_INVALID;
 static NameKeyType bioBirthplaceEntryID = NAMEKEY_INVALID;
 static NameKeyType bioStrategyEntryID = NAMEKEY_INVALID;
-static NameKeyType buttonGeneralPositionID[NUM_GENERALS] = {NAMEKEY_INVALID};
 static NameKeyType backdropID = NAMEKEY_INVALID;
 static NameKeyType bioParentID = NAMEKEY_INVALID;
 
@@ -84,7 +82,6 @@ static GameWindow *bioLine1Entry = nullptr;
 static GameWindow *bioLine2Entry = nullptr;
 static GameWindow *bioLine3Entry = nullptr;
 static GameWindow *bioLine4Entry = nullptr;
-static GameWindow *buttonGeneralPosition[NUM_GENERALS] = {nullptr};
 static GameWindow *backdrop = nullptr;
 static GameWindow *bioParent = nullptr;
 
@@ -97,9 +94,16 @@ static Int	initialGadgetDelay = 2;
 static Bool justEntered = FALSE;
 static Bool isShuttingDown = FALSE;
 
-static Int lastButtonIndex = -1;
-Int lastHilitedIndex = -1;
-Bool isAutoSelecting = FALSE;
+// TheSuperHackers @feature Bind controls to stable persona IDs, never vector element addresses.
+struct ChallengeMarkerBinding
+{
+	GameWindow* window;
+	AsciiString personaId;
+	Bool owned;
+};
+static std::vector<ChallengeMarkerBinding> markerBindings;
+static AsciiString selectedPersonaId;
+static Bool isAutoSelecting = FALSE;
 
 // for use by the teletype style bio text display
 UnicodeString bioLine1;
@@ -113,9 +117,6 @@ UnicodeString bioLine4Readout;
 Int bioTextPosition = 0;
 Int bioTotalLength = 0;
 
-// for use by the intro animation
-static Int buttonSequenceStep = 0;
-
 // audio
 AudioHandle lastSelectionSound = 0;
 AudioHandle lastPreviewSound = 0;
@@ -126,94 +127,236 @@ static Bool hasPlayedIntroAudio = FALSE;
 //-------------------------------------------------------------------------------------------------
 // returns the index of the General Position button selected, or -1 if not found
 //-------------------------------------------------------------------------------------------------
-Int findPositionButton( Int controlID )
+static const GeneralPersona* getPersonaForWindow(GameWindow* window)
 {
-	for (Int i = 0; i < NUM_GENERALS; i++)
+	if (!window || !TheChallengeGenerals)
+		return nullptr;
+	for (const auto& binding : markerBindings)
 	{
-		if (controlID == buttonGeneralPositionID[i])
-			return i;
+		if (binding.window == window)
+			return TheChallengeGenerals->getGeneralById(binding.personaId);
 	}
-	return -1;
+	return nullptr;
 }
 
-
-//-------------------------------------------------------------------------------------------------
-// enable the appropriate buttons, make sure they aren't hidden, and set the correct images
-//-------------------------------------------------------------------------------------------------
-void setEnabledButtons()
+static GameWindow* getWindowForPersona(const AsciiString& id)
 {
-	for (Int i = 0; i < NUM_GENERALS; i++)
+	for (const auto& binding : markerBindings)
 	{
-		const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-		buttonGeneralPosition[i]->winEnable(generals[i].isStartingEnabled());
-		buttonGeneralPosition[i]->winHide(! generals[i].isStartingEnabled());
+		if (binding.personaId.compareNoCase(id.str()) == 0)
+			return binding.window;
+	}
+	return nullptr;
+}
 
-		Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[i].getPlayerTemplateName());
-		const PlayerTemplate *playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
-		if (playerTemplate)
+static const PlayerTemplate* getPersonaTemplate(const GeneralPersona& persona)
+{
+	if (!ThePlayerTemplateStore || persona.getPlayerTemplateName().isEmpty())
+		return nullptr;
+	return ThePlayerTemplateStore->getNthPlayerTemplate(
+		ThePlayerTemplateStore->getTemplateNumByName(persona.getPlayerTemplateName()));
+}
+
+static void bindMarker(GameWindow* window, const GeneralPersona& persona, Bool owned)
+{
+	ChallengeMarkerBinding binding;
+	binding.window = window;
+	binding.personaId = persona.getId();
+	binding.owned = owned;
+	markerBindings.push_back(binding);
+	window->winSetOwner(parentMenu);
+	window->winEnable(TRUE);
+	window->winHide(FALSE);
+}
+
+static void clearMarkers()
+{
+	// Remove bindings before destroying windows: destruction/focus changes can send callbacks.
+	std::vector<ChallengeMarkerBinding> old;
+	old.swap(markerBindings);
+	selectedPersonaId.clear();
+	for (const auto& binding : old)
+	{
+		if (binding.owned)
+			TheWindowManager->winDestroy(binding.window);
+	}
+}
+
+static void configureLegacyImages(GameWindow* window, const PlayerTemplate& playerTemplate)
+{
+	const Image* normal = TheMappedImageCollection->findImageByName(playerTemplate.getMedallionNormal());
+	GadgetCheckBoxSetEnabledImage(window, normal);
+	if (normal)
+		window->winSetSize(normal->getImageWidth(), normal->getImageWidth());
+	const Image* selected = TheMappedImageCollection->findImageByName(playerTemplate.getMedallionSelected());
+	GadgetCheckBoxSetHiliteUncheckedBoxImage(window, selected);
+	GadgetCheckBoxSetDisabledUncheckedBoxImage(window, selected);
+	GadgetCheckBoxSetHiliteImage(window, TheMappedImageCollection->findImageByName(playerTemplate.getMedallionHilite()));
+}
+
+static void visitLegacyMarkers(GameWindow* parent, Bool useLegacyLayout)
+{
+	const char* prefix = "ChallengeMenu.wnd:GeneralPosition";
+	const size_t prefixLength = strlen(prefix);
+	for (GameWindow* child = parent->winGetChild(); child; child = child->winGetNext())
+	{
+		const char* name = child->winGetInstanceData()->m_decoratedNameString.str();
+		if (strncmp(name, prefix, prefixLength) == 0 && name[prefixLength])
 		{
-			const Image *enabledImage = TheMappedImageCollection->findImageByName( playerTemplate->getMedallionNormal() );
-			GadgetCheckBoxSetEnabledImage( buttonGeneralPosition[i], enabledImage );
-			if (enabledImage)
-				// image size keeps changing, so it'll drive the window size directly
-				buttonGeneralPosition[i]->winSetSize( enabledImage->getImageWidth(), enabledImage->getImageWidth() );
-
-			const Image *selectedImage = TheMappedImageCollection->findImageByName( playerTemplate->getMedallionSelected() );
-			GadgetCheckBoxSetHiliteUncheckedBoxImage( buttonGeneralPosition[i], selectedImage);
-			GadgetCheckBoxSetDisabledUncheckedBoxImage( buttonGeneralPosition[i], selectedImage);
-
-			const Image *hilitedImage = TheMappedImageCollection->findImageByName( playerTemplate->getMedallionHilite() );
-			GadgetCheckBoxSetHiliteImage( buttonGeneralPosition[i], hilitedImage);
+			child->winHide(TRUE);
+			child->winEnable(FALSE);
+			if (useLegacyLayout && BitIsSet(child->winGetStyle(), GWS_CHECK_BOX))
+			{
+				AsciiString id;
+				id.format("GeneralPersona%s", name + prefixLength);
+				const GeneralPersona* persona = TheChallengeGenerals->getGeneralById(id);
+				const PlayerTemplate* playerTemplate = persona ? getPersonaTemplate(*persona) : nullptr;
+				if (persona && persona->isStartingEnabled() && playerTemplate && TheMappedImageCollection)
+				{
+					configureLegacyImages(child, *playerTemplate);
+					bindMarker(child, *persona, FALSE);
+				}
+			}
 		}
+		visitLegacyMarkers(child, useLegacyLayout);
 	}
 }
 
-
-//-------------------------------------------------------------------------------------------------
-// sets the appropriate campaign for the chosen general
-//-------------------------------------------------------------------------------------------------
-void setGeneralCampaign( Int buttonIndex )
+static void createMarkers()
 {
-	if (buttonIndex < 0 || buttonIndex >= NUM_GENERALS)
+	if (!TheChallengeGenerals || !parentMenu || TheWindowManager->isDummy())
+		return;
+	const Bool dynamicLayout = TheChallengeGenerals->hasMapLayout();
+	visitLegacyMarkers(parentMenu, !dynamicLayout);
+	if (!dynamicLayout)
 		return;
 
-	// determine which general and player template is selected and store it
-	const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-	TheCampaignManager->setCampaign(generals[buttonIndex].getCampaign());
-	Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[buttonIndex].getPlayerTemplateName());
-	TheChallengeGenerals->setCurrentPlayerTemplateNum(templateNum);
+	// WND provides only the map area. The layout INI controls all marker positions.
+	GameWindow* area = TheWindowManager->winGetWindowFromId(parentMenu,
+		TheNameKeyGenerator->nameToKey("ChallengeMenu.wnd:ChallengeMapArea"));
+	if (!area || !parentMenu->winIsChild(area) || !TheMappedImageCollection)
+	{
+		DEBUG_LOG(("Challenge: missing ChallengeMapArea or mapped images\n"));
+		return;
+	}
+	Int areaX, areaY, areaWidth, areaHeight, parentX, parentY;
+	area->winGetScreenPosition(&areaX, &areaY);
+	area->winGetSize(&areaWidth, &areaHeight);
+	parentMenu->winGetScreenPosition(&parentX, &parentY);
+	if (areaWidth <= 0 || areaHeight <= 0)
+		return;
 
-	// set up the skirmish games single player slot
+	// Local negative window IDs avoid allocating new NameKeys in the simulation's shared namespace.
+	Int nextWindowId = -2;
+	for (const auto& marker : TheChallengeGenerals->getMapMarkers())
+	{
+		const GeneralPersona* persona = TheChallengeGenerals->getGeneralById(marker.personaId);
+		if (!persona)
+		{
+			DEBUG_LOG(("Challenge: unknown persona %s\n", marker.personaId.str()));
+			continue;
+		}
+		if (!persona->isStartingEnabled())
+			continue;
+		const PlayerTemplate* playerTemplate = getPersonaTemplate(*persona);
+		if (!playerTemplate || persona->getCampaign().isEmpty())
+		{
+			DEBUG_LOG(("Challenge: missing template or campaign for %s\n", marker.personaId.str()));
+			continue;
+		}
+		const Image* normal = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionNormal());
+		const Image* selected = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionSelected());
+		const Image* hilite = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionHilite());
+		if (!normal || !selected || !hilite)
+		{
+			DEBUG_LOG(("Challenge: missing medallion image for %s\n", marker.personaId.str()));
+			continue;
+		}
+		// Ordered comparisons also reject NaN. X/Y are normalized marker centers.
+		if (!(marker.x >= 0.0f && marker.x <= 1.0f && marker.y >= 0.0f && marker.y <= 1.0f &&
+			marker.width > 0.0f && marker.width <= 1.0f))
+		{
+			DEBUG_LOG(("Challenge: invalid marker geometry for %s\n", marker.personaId.str()));
+			continue;
+		}
+		const Int size = static_cast<Int>(marker.width * areaWidth + 0.5f);
+		const Int x = static_cast<Int>(marker.x * areaWidth + 0.5f) - size / 2;
+		const Int y = static_cast<Int>(marker.y * areaHeight + 0.5f) - size / 2;
+		if (size < 7 || x < 0 || y < 0 || x + size > areaWidth || y + size > areaHeight)
+		{
+			DEBUG_LOG(("Challenge: marker outside map area for %s\n", marker.personaId.str()));
+			continue;
+		}
+		while (nextWindowId == NAMEKEY_INVALID || TheWindowManager->winGetWindowFromId(nullptr, nextWindowId))
+			--nextWindowId;
+		WinInstanceData data;
+		data.m_id = nextWindowId--;
+		data.m_style = GWS_CHECK_BOX | GWS_MOUSE_TRACK;
+		data.m_status = WIN_STATUS_ENABLED | WIN_STATUS_ACTIVE | WIN_STATUS_IMAGE;
+		GameWindow* window = TheWindowManager->gogoGadgetCheckbox(parentMenu, data.m_status,
+			areaX - parentX + x, areaY - parentY + y, size, size, &data, nullptr, FALSE);
+		if (!window)
+		{
+			DEBUG_LOG(("Challenge: cannot create marker for %s\n", marker.personaId.str()));
+			continue;
+		}
+		// The standard W3D image checkbox draws checked/unchecked slots, not the background.
+		GadgetCheckBoxSetEnabledUncheckedBoxImage(window, normal);
+		GadgetCheckBoxSetEnabledCheckedBoxImage(window, selected);
+		GadgetCheckBoxSetHiliteUncheckedBoxImage(window, hilite);
+		GadgetCheckBoxSetHiliteCheckedBoxImage(window, selected);
+		GadgetCheckBoxSetDisabledUncheckedBoxImage(window, normal);
+		GadgetCheckBoxSetDisabledCheckedBoxImage(window, selected);
+		bindMarker(window, *persona, TRUE);
+	}
+}
+
+static Bool setGeneralCampaign(const GeneralPersona& persona)
+{
+	const PlayerTemplate* playerTemplate = getPersonaTemplate(persona);
+	if (!playerTemplate || !persona.isStartingEnabled() || !TheChallengeGameInfo ||
+		persona.getCampaign().isEmpty())
+		return FALSE;
+	TheCampaignManager->setCampaign(persona.getCampaign());
+	if (TheCampaignManager->getCurrentMap().isEmpty())
+	{
+		DEBUG_LOG(("Challenge: invalid campaign for %s\n", persona.getId().str()));
+		return FALSE;
+	}
+	const Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(persona.getPlayerTemplateName());
+	TheChallengeGenerals->setCurrentPlayerTemplateNum(templateNum);
 	GameSlot slot;
-	const PlayerTemplate *playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
 	slot.setState(SLOT_PLAYER, playerTemplate->getDisplayName());
 	slot.setPlayerTemplate(templateNum);
 	TheChallengeGameInfo->setSlot(0, slot);
+	return TRUE;
 }
-
 
 //-------------------------------------------------------------------------------------------------
 // set the appropriate bio for the given general and initialize the bio windows
 //-------------------------------------------------------------------------------------------------
-void setGeneralBio( Int buttonIndex )
+static void setGeneralBio(const GeneralPersona* persona)
 {
-	if (buttonIndex < 0 || buttonIndex >= NUM_GENERALS)
+	if (!persona)
+	{
+		bioTextPosition = bioTotalLength = 0;
+		bioParent->winHide(TRUE);
 		return;
+	}
 
 	// this is hidden until the a bio is set
 	// @todo: use a fancy transition
 	bioParent->winHide(FALSE);
 
-	const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-	const Image *image = generals[buttonIndex].getBioPortraitSmall();
+	const Image *image = persona->getBioPortraitSmall();
 	bioPortrait->winSetEnabledImage( 0, image );
 	bioPortrait->winSetStatus( WIN_STATUS_IMAGE );
 
 	bioTextPosition = 0;
-	bioLine1 = TheGameText->fetch(generals[buttonIndex].getBioName());
-	bioLine2 = TheGameText->fetch(generals[buttonIndex].getBioRank());
-	bioLine3 = TheGameText->fetch(generals[buttonIndex].getBioBranch());
-	bioLine4 = TheGameText->fetch(generals[buttonIndex].getBioStrategy());
+	bioLine1 = TheGameText->fetch(persona->getBioName());
+	bioLine2 = TheGameText->fetch(persona->getBioRank());
+	bioLine3 = TheGameText->fetch(persona->getBioBranch());
+	bioLine4 = TheGameText->fetch(persona->getBioStrategy());
 	bioTotalLength = bioLine1.getLength() + bioLine2.getLength() + bioLine3.getLength() + bioLine4.getLength();
 
 	// clear the bio readout text, because updateBio likes it that way
@@ -221,51 +364,6 @@ void setGeneralBio( Int buttonIndex )
 	GadgetStaticTextSetText(bioLine2Entry, UnicodeString::TheEmptyString);
 	GadgetStaticTextSetText(bioLine3Entry, UnicodeString::TheEmptyString);
 	GadgetStaticTextSetText(bioLine4Entry, UnicodeString::TheEmptyString);
-}
-
-//-------------------------------------------------------------------------------------------------
-// update the intro button sequence UNFINISHED
-//-------------------------------------------------------------------------------------------------
-void updateButtonSequence(Int stepsPerUpdate)
-{
-	const static Int cleanupStates = 2;
-	if (buttonSequenceStep > NUM_GENERALS + cleanupStates)
-		return;
-
-	const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-
-	for (Int i = 0; i < stepsPerUpdate; i++)
-	{
-		// selected look
-		Int pos = buttonSequenceStep;
-		if (pos < NUM_GENERALS && !buttonGeneralPosition[pos]->winIsHidden())
-		{
-			Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[pos].getPlayerTemplateName());
-			const PlayerTemplate *playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
-			if (playerTemplate)
-				GadgetCheckBoxSetEnabledImage( buttonGeneralPosition[pos], TheMappedImageCollection->findImageByName( playerTemplate->getMedallionSelected() ) );
-		}
-
-		// mouseover look
-		if (--pos > 0 && pos < NUM_GENERALS && !buttonGeneralPosition[pos]->winIsHidden())
-		{
-			Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[pos].getPlayerTemplateName());
-			const PlayerTemplate *playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
-			if (playerTemplate)
-				GadgetCheckBoxSetEnabledImage( buttonGeneralPosition[pos], TheMappedImageCollection->findImageByName( playerTemplate->getMedallionHilite() ) );
-		}
-
-		// regular look
-		if (--pos > 0 && pos < NUM_GENERALS && !buttonGeneralPosition[pos]->winIsHidden())
-		{
-			Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[pos].getPlayerTemplateName());
-			const PlayerTemplate *playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
-			if (playerTemplate)
-				GadgetCheckBoxSetEnabledImage( buttonGeneralPosition[pos], TheMappedImageCollection->findImageByName( playerTemplate->getMedallionNormal() ) );
-		}
-
-		buttonSequenceStep++;
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,24 +457,17 @@ void ChallengeMenuInit( WindowLayout *layout, void *userData )
 	bioParentID = TheNameKeyGenerator->nameToKey( "ChallengeMenu.wnd:GeneralsBioParent" );
 	bioParent = TheWindowManager->winGetWindowFromId( parentMenu, bioParentID);
 
-	AsciiString strButtonName;
-	for (Int i = 0; i < NUM_GENERALS; i++)
-	{
-		strButtonName.format("ChallengeMenu.wnd:GeneralPosition%d", i);
-		buttonGeneralPositionID[i] = TheNameKeyGenerator->nameToKey( strButtonName );
-		buttonGeneralPosition[i] = TheWindowManager->winGetWindowFromId( parentMenu, buttonGeneralPositionID[i] );
-		DEBUG_ASSERTCRASH(buttonGeneralPosition[i], ("Could not find the ButtonGeneralPosition[%d]",i ));
-
-		// start all buttons hidden, then expose them later if there is a general for this spot
-		buttonGeneralPosition[i]->winHide( TRUE );
-	}
+	// The layout owns its children; the controller owns only its current bindings.
+	markerBindings.clear();
+	selectedPersonaId.clear();
+	bioTextPosition = bioTotalLength = 0;
+	isShuttingDown = FALSE;
+	createMarkers();
 
 	// set defaults
 	bioParent->winHide(TRUE);
 	buttonPlay->winHide(TRUE);
 	isAutoSelecting = FALSE;
-	buttonSequenceStep = 0;
-	setEnabledButtons();
 
 	// show menu
 	layout->hide( FALSE );
@@ -421,8 +512,6 @@ void ChallengeMenuUpdate( WindowLayout *layout, void *userData )
 			initialGadgetDelay--;
 	}
 
-//	if (TheTransitionHandler->isFinished())
-//		updateButtonSequence( 1 );
 
 	// delay the voice for N updates after the transition is done
 	if (!hasPlayedIntroAudio && TheTransitionHandler->isFinished())
@@ -457,11 +546,11 @@ void ChallengeMenuShutdown( WindowLayout *layout, void *userData )
 	delete wndVideoManager;
 	wndVideoManager = nullptr;
 
-	lastButtonIndex = -1;
+	isShuttingDown = TRUE;
+	clearMarkers();
 
-	buttonSequenceStep = 0;
 
-	Bool popImmediate = *(Bool *)userData;
+	Bool popImmediate = userData && *(Bool *)userData;
 	if( popImmediate )
 	{
 		layout->hide( TRUE );
@@ -540,7 +629,10 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 	{
 		case GWM_CREATE: break;
 
-		case GWM_DESTROY: break;
+		case GWM_DESTROY:
+			markerBindings.clear();
+			selectedPersonaId.clear();
+			break;
 
 		case GWM_INPUT_FOCUS:
 		{
@@ -553,96 +645,46 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 
 		case GBM_MOUSE_ENTERING:
 		{
-			// preview the bio for this position
-			GameWindow *control = (GameWindow *)mData1;
-			Int controlID = control->winGetWindowId();
-			Int buttonIndex = findPositionButton(controlID);
-			if( buttonIndex != -1 && buttonIndex != lastButtonIndex )
+			if (isShuttingDown)
+				break;
+			const GeneralPersona* persona = getPersonaForWindow((GameWindow*)mData1);
+			if (persona && persona->getId().compareNoCase(selectedPersonaId.str()) != 0)
 			{
-				setGeneralBio(buttonIndex);
-
-				// special sound for Harvard
-				AudioEventRTS event( "GUILogoMouseOver" );
-				TheAudio->addAudioEvent( &event );
-
-				lastHilitedIndex = buttonIndex;
+				setGeneralBio(persona);
+				AudioEventRTS event("GUILogoMouseOver");
+				TheAudio->addAudioEvent(&event);
 			}
-
 			break;
 		}
-
 		case GBM_MOUSE_LEAVING:
 		{
-			// set the bio back to the selected one
-			GameWindow *control = (GameWindow *)mData1;
-			Int controlID = control->winGetWindowId();
-			Int buttonIndex = findPositionButton(controlID);
-			if( buttonIndex != -1 && buttonIndex != lastButtonIndex )
-			{
-				if (lastButtonIndex == -1)
-				{
-					// they're just browsing and haven't made a selection yet
-					// @todo: make this a nice transition
-//					bioParent->winHide(TRUE);
-//					buttonPlay->winHide(TRUE);
-				}
-
-				setGeneralBio(lastButtonIndex);
-			}
+			if (!isShuttingDown && getPersonaForWindow((GameWindow*)mData1))
+				setGeneralBio(TheChallengeGenerals->getGeneralById(selectedPersonaId));
 			break;
 		}
-
 		case GBM_SELECTED:
 		{
-			UnicodeString filename;
-			GameWindow *control = (GameWindow *)mData1;
-			Int controlID = control->winGetWindowId();
-
- 			// we don't need to handle these
- 			if ( isAutoSelecting )
- 			{
- 				isAutoSelecting = FALSE;
- 				break;
- 			}
-
-			Int buttonIndex = findPositionButton(controlID);
-			if( buttonIndex != -1)
+			if (isAutoSelecting || isShuttingDown)
+				break;
+			GameWindow* control = (GameWindow*)mData1;
+			const GeneralPersona* persona = getPersonaForWindow(control);
+			if (persona && persona->isStartingEnabled())
 			{
-				// partial radio button behavior (I'm not using actual radio buttons
-				// because it limits options on how the interface can work, which is a
-				// bad thing when the design is constantly in flux.)
-				// ...basically this just makes you have exactly one button selected
-				// once the first choice has been made.
-				if (lastButtonIndex != -1)
-				{
-					isAutoSelecting = TRUE;
-					GameWindow *lastControl = TheWindowManager->winGetWindowFromId( nullptr, buttonGeneralPositionID[lastButtonIndex]);
-					GadgetCheckBoxToggle(lastControl);
-				}
-
-				// play audio to indicate selection
+				GameWindow* previous = getWindowForPersona(selectedPersonaId);
+				isAutoSelecting = TRUE;
+				if (previous && previous != control)
+					GadgetCheckBoxSetChecked(previous, FALSE);
+				GadgetCheckBoxSetChecked(control, TRUE);
+				isAutoSelecting = FALSE;
+				selectedPersonaId = persona->getId();
+				setGeneralBio(persona);
 				TheAudio->removeAudioEvent(lastSelectionSound);
 				TheAudio->removeAudioEvent(lastPreviewSound);
-				const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-				AudioEventRTS event( generals[buttonIndex].getPreviewSound() );
-				lastPreviewSound = TheAudio->addAudioEvent( &event );
-
-/*
-				// play audio to indicate selection
-				TheAudio->removeAudioEvent(lastSelectionSound);
-				TheAudio->removeAudioEvent(lastPreviewSound);
-				const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
-				AudioEventRTS event( generals[buttonIndex].getSelectionSound() );
-				lastSelectionSound = TheAudio->addAudioEvent( &event );
-*/
-
-				lastButtonIndex = buttonIndex;
-
+				AudioEventRTS event(persona->getPreviewSound());
+				lastPreviewSound = TheAudio->addAudioEvent(&event);
 				buttonPlay->winHide(FALSE);
-
-				//@todo: outro transitions
 			}
-			else if( controlID == buttonPlayID )
+			else if( control == buttonPlay )
  			{
 				if( TheChallengeGameInfo == nullptr )
 				{
@@ -651,18 +693,20 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 					return MSG_HANDLED;
 				}
 
-				setGeneralCampaign(lastButtonIndex);
+				const GeneralPersona* selected = TheChallengeGenerals->getGeneralById(selectedPersonaId);
+				if (!selected || !setGeneralCampaign(*selected))
+					return MSG_HANDLED;
 				TheWritableGlobalData->m_pendingFile = TheCampaignManager->getCurrentMap();
 				TheChallengeGameInfo->setMap(TheCampaignManager->getCurrentMap());
 
-				// turn off the last button so the screen will be pristine when the user returns
+				// Reset selection before the game transition.
 				isAutoSelecting = TRUE;
-				GameWindow *lastControl = TheWindowManager->winGetWindowFromId( nullptr, buttonGeneralPositionID[lastButtonIndex]);
-				GadgetCheckBoxSetChecked(lastControl, FALSE);
-				lastButtonIndex = -1;
-//				introAudioHasPlayed = FALSE;
-
-				buttonSequenceStep = 0;
+				GameWindow* lastControl = getWindowForPersona(selectedPersonaId);
+				if (lastControl)
+					GadgetCheckBoxSetChecked(lastControl, FALSE);
+				selectedPersonaId.clear();
+				isAutoSelecting = FALSE;
+				buttonPlay->winHide(TRUE);
 
 				if (TheGameLogic->isInGame())
 					TheGameLogic->clearGameData();
@@ -688,7 +732,7 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 
 				InitRandom(0);
 			}
-			else if( controlID == buttonBackID )
+			else if( control == buttonBack )
 			{
 				TheShell->pop();
 			}

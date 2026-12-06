@@ -99,6 +99,7 @@ static const BlockParse theTypeTable[] =
 	{ "Bridge",                         INI::parseTerrainBridgeDefinition },
 	{ "Campaign",                       INI::parseCampaignDefinition },
 	{ "ChallengeGenerals",              INI::parseChallengeModeDefinition },
+	{ "ChallengeMapLayout",             INI::parseChallengeMapLayoutDefinition },
 	{ "CommandButton",                  INI::parseCommandButtonDefinition },
 	{ "CommandMap",                     INI::parseMetaMapDefinition },
 	{ "CommandSet",                     INI::parseCommandSetDefinition },

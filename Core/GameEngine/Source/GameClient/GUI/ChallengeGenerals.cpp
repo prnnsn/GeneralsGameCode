@@ -40,7 +40,8 @@ ChallengeGenerals *createChallengeGenerals()
 }
 
 
-ChallengeGenerals::ChallengeGenerals()
+ChallengeGenerals::ChallengeGenerals() :
+	m_hasMapLayout(FALSE), m_PlayerTemplateNum(-1), m_currentDifficulty(DIFFICULTY_NORMAL)
 {
 	//ctor
 }
@@ -54,6 +55,9 @@ ChallengeGenerals::~ChallengeGenerals()
 
 void ChallengeGenerals::init()
 {
+	m_personas.clear();
+	m_markers.clear();
+	m_hasMapLayout = FALSE;
 	INI ini;
 	ini.loadFileDirectory( "Data\\INI\\ChallengeMode", INI_LOAD_OVERWRITE, nullptr );
 }
@@ -96,23 +100,105 @@ void ChallengeGenerals::parseGeneralPersona(INI *ini, void *instance, void *stor
 }
 
 
+// TheSuperHackers @feature Load arbitrary named personas and legacy numbered definitions by stable ID.
+GeneralPersona& ChallengeGenerals::upsertPersona(const AsciiString& id)
+{
+	for (auto& persona : m_personas)
+	{
+		if (persona.getId().compareNoCase(id.str()) == 0)
+			return persona;
+	}
+	m_personas.emplace_back();
+	m_personas.back().m_id = id;
+	return m_personas.back();
+}
+
+const GeneralPersona* ChallengeGenerals::getGeneralById(const AsciiString& id) const
+{
+	if (id.isEmpty())
+		return nullptr;
+	for (const auto& persona : m_personas)
+	{
+		if (persona.getId().compareNoCase(id.str()) == 0)
+			return &persona;
+	}
+	return nullptr;
+}
+
+void ChallengeGenerals::parseNamedPersona(INI* ini, void *instance, void *, const void *)
+{
+	const AsciiString id = ini->getNextToken();
+	ChallengeGenerals *owner = static_cast<ChallengeGenerals*>(instance);
+	parseGeneralPersona(ini, instance, &owner->upsertPersona(id), nullptr);
+}
+
+void ChallengeGenerals::parseLegacyPersona(INI* ini, void *instance, void *, const void *userData)
+{
+	// Copy the fallback token before parsing its nested block (INI reuses its line buffer).
+	const AsciiString id = static_cast<const char*>(userData);
+	const char* prefix = "GeneralPersona";
+	const char* token = id.str();
+	const size_t prefixLength = strlen(prefix);
+	if (strncmp(token, prefix, prefixLength) != 0 || !token[prefixLength])
+		throw INI_UNKNOWN_TOKEN;
+	for (const char* digit = token + prefixLength; *digit; ++digit)
+	{
+		if (*digit < '0' || *digit > '9')
+			throw INI_UNKNOWN_TOKEN;
+	}
+	if (token[prefixLength] == '0' && token[prefixLength + 1])
+		throw INI_INVALID_DATA;
+	ChallengeGenerals *owner = static_cast<ChallengeGenerals*>(instance);
+	parseGeneralPersona(ini, instance, &owner->upsertPersona(id), nullptr);
+}
+
 const FieldParse ChallengeGenerals::s_fieldParseTable[] =
 {
-	{ "GeneralPersona0", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[0] ) },
-	{ "GeneralPersona1", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[1] ) },
-	{ "GeneralPersona2", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[2] ) },
-	{ "GeneralPersona3", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[3] ) },
-	{ "GeneralPersona4", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[4] ) },
-	{ "GeneralPersona5", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[5] ) },
-	{ "GeneralPersona6", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[6] ) },
-	{ "GeneralPersona7", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[7] ) },
-	{ "GeneralPersona8", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[8] ) },
-	{ "GeneralPersona9", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[9] ) },
-	{ "GeneralPersona10", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[10] ) },
-	{ "GeneralPersona11", ChallengeGenerals::parseGeneralPersona, nullptr, offsetof( ChallengeGenerals, m_position[11] ) },
-	{ nullptr, nullptr, nullptr, 0 }
+	{ "GeneralPersona", ChallengeGenerals::parseNamedPersona, nullptr, 0 },
+	{ nullptr, ChallengeGenerals::parseLegacyPersona, nullptr, 0 }
 };
 
+void ChallengeGenerals::parseMapMarker(INI* ini, void *instance, void *, const void *)
+{
+	const AsciiString id = ini->getNextToken();
+	ChallengeGenerals *owner = static_cast<ChallengeGenerals*>(instance);
+	static const FieldParse fields[] =
+	{
+		{ "X", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, x) },
+		{ "Y", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, y) },
+		{ "Width", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, width) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	ChallengeMapMarker marker;
+	marker.personaId = id;
+	for (auto& existing : owner->m_markers)
+	{
+		if (existing.personaId.compareNoCase(id.str()) == 0)
+		{
+			ini->initFromINI(&existing, fields);
+			return;
+		}
+	}
+	ini->initFromINI(&marker, fields);
+	owner->m_markers.push_back(marker);
+}
+
+void ChallengeGenerals::parseMapLayout(INI* ini)
+{
+	static const FieldParse fields[] =
+	{
+		{ "Marker", ChallengeGenerals::parseMapMarker, nullptr, 0 },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	m_hasMapLayout = TRUE;
+	ini->initFromINI(this, fields);
+}
+
+void INI::parseChallengeMapLayoutDefinition(INI* ini)
+{
+	if (TheChallengeGenerals)
+		TheChallengeGenerals->parseMapLayout(ini);
+}
 
 //-------------------------------------------------------------------------------------------------
 /** Parse Gen Challenge entries */
@@ -127,11 +213,13 @@ void INI::parseChallengeModeDefinition( INI* ini )
 
 const GeneralPersona* ChallengeGenerals::getPlayerGeneralByCampaignName( AsciiString name ) const
 {
-	for (Int i = 0; i < NUM_GENERALS; i++)
+	if (!name.isEmpty())
 	{
-		AsciiString campaignName = m_position[i].getCampaign();
-		if (campaignName.compareNoCase( name.str() ) == 0)
-			return &m_position[i];
+		for (const auto& persona : m_personas)
+		{
+			if (persona.getCampaign().compareNoCase(name.str()) == 0)
+				return &persona;
+		}
 	}
 	DEBUG_CRASH(("Can't find General by Campaign Name"));
 	return nullptr;
@@ -139,22 +227,26 @@ const GeneralPersona* ChallengeGenerals::getPlayerGeneralByCampaignName( AsciiSt
 
 const GeneralPersona* ChallengeGenerals::getGeneralByGeneralName( AsciiString name ) const
 {
-	for (Int i = 0; i < NUM_GENERALS; i++)
+	if (!name.isEmpty())
 	{
-		AsciiString generalName = m_position[i].getBioName();
-		if (generalName.compareNoCase( name.str() ) == 0)
-			return &m_position[i];
+		for (const auto& persona : m_personas)
+		{
+			if (persona.getBioName().compareNoCase(name.str()) == 0)
+				return &persona;
+		}
 	}
 	return nullptr;
 }
 
 const GeneralPersona* ChallengeGenerals::getGeneralByTemplateName( AsciiString name ) const
 {
-	for (Int i = 0; i < NUM_GENERALS; i++)
+	if (!name.isEmpty())
 	{
-		AsciiString templateName = m_position[i].getPlayerTemplateName();
-		if (templateName.compareNoCase( name.str() ) == 0)
-			return &m_position[i];
+		for (const auto& persona : m_personas)
+		{
+			if (persona.getPlayerTemplateName().compareNoCase(name.str()) == 0)
+				return &persona;
+		}
 	}
 	return nullptr;
 }
