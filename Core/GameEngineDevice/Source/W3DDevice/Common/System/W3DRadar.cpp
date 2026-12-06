@@ -52,6 +52,7 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/Water.h"
+#include "Lib/Profile.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
@@ -1370,6 +1371,7 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 	// refresh the overlay texture once every so many frames
 	if( TheGameClient->getFrame() % OVERLAY_REFRESH_RATE == 0 )
 	{
+		PROFILER_SECTION_NAME("GFX31.RadarOverlayDraw");
 		updateObjectTexture(m_overlayTexture);
 	}
 
@@ -1423,6 +1425,7 @@ void W3DRadar::refreshObjects()
 	{
 		if (m_overlayTexture != nullptr)
 		{
+			PROFILER_SECTION_NAME("GFX31.RadarOverlayRefresh");
 			updateObjectTexture(m_overlayTexture);
 		}
 	}
