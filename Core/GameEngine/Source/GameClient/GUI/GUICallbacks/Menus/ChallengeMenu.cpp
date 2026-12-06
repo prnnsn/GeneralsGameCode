@@ -125,7 +125,7 @@ static Bool hasPlayedIntroAudio = FALSE;
 
 
 //-------------------------------------------------------------------------------------------------
-// returns the index of the General Position button selected, or -1 if not found
+// Resolve a live marker through its stable persona ID.
 //-------------------------------------------------------------------------------------------------
 static const GeneralPersona* getPersonaForWindow(GameWindow* window)
 {
@@ -179,6 +179,12 @@ static void clearMarkers()
 	{
 		if (binding.owned)
 			TheWindowManager->winDestroy(binding.window);
+		else if (!(binding.window->winGetStatus() & WIN_STATUS_DESTROYED))
+		{
+			GadgetCheckBoxSetChecked(binding.window, FALSE);
+			binding.window->winHide(TRUE);
+			binding.window->winEnable(FALSE);
+		}
 	}
 }
 
@@ -437,7 +443,13 @@ void ChallengeMenuInit( WindowLayout *layout, void *userData )
 
 	// init window ids and pointers
 	parentID = TheNameKeyGenerator->nameToKey( "ChallengeMenu.wnd:ParentChallengeMenu" );
-	parentMenu = TheWindowManager->winGetWindowFromId( nullptr, parentID );
+	GameWindow* newParent = TheWindowManager->winGetWindowFromId(nullptr, parentID);
+	isShuttingDown = TRUE;
+	if (newParent && newParent == parentMenu)
+		clearMarkers();
+	else
+		markerBindings.clear(); // A different layout owns its old windows.
+	parentMenu = newParent;
 	buttonPlayID = TheNameKeyGenerator->nameToKey( "ChallengeMenu.wnd:ButtonPlay" );
 	buttonPlay = TheWindowManager->winGetWindowFromId( parentMenu, buttonPlayID );
 	buttonBackID = TheNameKeyGenerator->nameToKey( "ChallengeMenu.wnd:ButtonBack" );
@@ -458,7 +470,6 @@ void ChallengeMenuInit( WindowLayout *layout, void *userData )
 	bioParent = TheWindowManager->winGetWindowFromId( parentMenu, bioParentID);
 
 	// The layout owns its children; the controller owns only its current bindings.
-	markerBindings.clear();
 	selectedPersonaId.clear();
 	bioTextPosition = bioTotalLength = 0;
 	isShuttingDown = FALSE;
@@ -531,6 +542,7 @@ void ChallengeMenuUpdate( WindowLayout *layout, void *userData )
 	if(isShuttingDown && TheShell->isAnimFinished() && TheTransitionHandler->isFinished())
 	{
 		TheShell->shutdownComplete( layout );
+		return;
 	}
 
 	if(wndVideoManager)
@@ -550,16 +562,7 @@ void ChallengeMenuShutdown( WindowLayout *layout, void *userData )
 	clearMarkers();
 
 
-	Bool popImmediate = userData && *(Bool *)userData;
-	if( popImmediate )
-	{
-		layout->hide( TRUE );
-		TheShell->shutdownComplete( layout );
-		return;
-	}
-
-	TheTransitionHandler->reverse("ChallengeMenuFade");
-	isShuttingDown = TRUE;
+	const Bool popImmediate = userData && *(Bool *)userData;
 
 	delete TheChallengeGameInfo;
 	TheChallengeGameInfo = nullptr;
@@ -569,6 +572,14 @@ void ChallengeMenuShutdown( WindowLayout *layout, void *userData )
 	lastSelectionSound = 0;
 	lastPreviewSound = 0;
 	introAudioMagicNumber = 0;
+	bioTextPosition = bioTotalLength = 0;
+	if (popImmediate)
+	{
+		layout->hide(TRUE);
+		TheShell->shutdownComplete(layout);
+		return;
+	}
+	TheTransitionHandler->reverse("ChallengeMenuFade");
 }
 
 
@@ -630,8 +641,13 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 		case GWM_CREATE: break;
 
 		case GWM_DESTROY:
-			markerBindings.clear();
-			selectedPersonaId.clear();
+			if (window == parentMenu)
+			{
+				markerBindings.clear();
+				selectedPersonaId.clear();
+				parentMenu = nullptr;
+				isShuttingDown = TRUE;
+			}
 			break;
 
 		case GWM_INPUT_FOCUS:
@@ -684,9 +700,9 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 				lastPreviewSound = TheAudio->addAudioEvent(&event);
 				buttonPlay->winHide(FALSE);
 			}
-			else if( control == buttonPlay )
+			else if (control && control == buttonPlay)
  			{
-				if( TheChallengeGameInfo == nullptr )
+				if (!TheChallengeGameInfo || !TheChallengeGenerals)
 				{
 					// If this is null, then we must be on the way back out of this menu.
 					// Don't crash, just eat the button click message.
@@ -732,7 +748,7 @@ WindowMsgHandledType ChallengeMenuSystem( GameWindow *window, UnsignedInt msg, W
 
 				InitRandom(0);
 			}
-			else if( control == buttonBack )
+			else if (control && control == buttonBack)
 			{
 				TheShell->pop();
 			}
