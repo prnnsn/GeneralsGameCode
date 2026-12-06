@@ -7,6 +7,7 @@ set(COREI_GOOGLETEST_SRC
     GameEngine/Common/INITest.cpp
     GameEngine/GameClient/DisplayStringDummyTest.cpp
     GameEngine/GameClient/OverviewDepthPrecisionTest.cpp
+    GameEngine/GameNetwork/LANInterfacePolicyTest.cpp
     GameEngineDevice/StdDevice/Common/StdLocalFileSystemTest.cpp
     Libraries/Compression/CompressionManagerTest.cpp
     Libraries/WWVegas/WW3D2/RenderBufferTest.cpp
