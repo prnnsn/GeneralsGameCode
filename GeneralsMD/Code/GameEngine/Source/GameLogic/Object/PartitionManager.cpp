@@ -1585,6 +1585,55 @@ void PartitionData::friend_setShroudednessPrevious(Int playerIndex, ObjectShroud
 }
 
 //-----------------------------------------------------------------------------
+
+// This only rejects obvious unsafe partition phases. The caller must also be
+// on the simulation-owning thread, outside update/reset/load callbacks.
+Bool PartitionManager::isRadarVisibilityQueryReady() const
+{
+	return m_updatedSinceLastReset && TheContactList == nullptr;
+}
+
+Bool PartitionData::isVisibleThroughShroudForRadar(Int playerIndex) const
+{
+	if (playerIndex < 0 || playerIndex >= MAX_PLAYER_COUNT ||
+		!ThePlayerList || !ThePlayerList->getNthPlayer(playerIndex) ||
+		!ThePartitionManager || !ThePartitionManager->isRadarVisibilityQueryReady())
+		return false;
+
+	// A moved or newly registered object may still have coverage for its old
+	// position. Never authorize presentation from pending or absent coverage.
+	if (!m_object || m_object->isDestroyed() ||
+		m_object->friend_getConstPartitionData() != this ||
+		isInNeedOfUpdatingCells() || !m_coiArray ||
+		m_coiInUseCount <= 0 || m_coiInUseCount > m_coiArrayCount)
+		return false;
+
+	const ObjectShroudStatus cached = m_shroudedness[playerIndex];
+	if (cached != OBJECTSHROUD_CLEAR && cached != OBJECTSHROUD_PARTIAL_CLEAR &&
+		cached != OBJECTSHROUD_INVALID
+#ifndef DISABLE_INVALID_PREVENTION
+		&& cached != OBJECTSHROUD_INVALID_BUT_PREVIOUS_VALID
+#endif
+		)
+		return false;
+
+	// For invalid cache entries the legacy getter would allow the radar
+	// only if at least one covered cell is CLEAR. Also verify visible cache
+	// entries against coverage: a stale visible cache must not reveal a blip.
+	// No history, ghost snapshot or cache updates are made here.
+	Bool hasClearCell = false;
+	for (Int i = 0; i < m_coiInUseCount; ++i)
+	{
+		const CellAndObjectIntersection &coi = m_coiArray[i];
+		const PartitionCell *cell = coi.getCell();
+		if (!cell || coi.getModule() != this)
+			return false;
+		if (cell->getShroudStatusForPlayer(playerIndex) == CELLSHROUD_CLEAR)
+			hasClearCell = true;
+	}
+	return hasClearCell;
+}
+
 ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 {
 	// sanity

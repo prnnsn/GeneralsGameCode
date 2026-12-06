@@ -217,11 +217,13 @@ public:
 		return the Cell for this COI (null if the COI is not in use)
 	*/
 	PartitionCell *getCell() { return m_cell; }
+	const PartitionCell *getCell() const { return m_cell; }
 
 	/**
 		return the Module for this COI (null if the COI is not in use)
 	*/
 	PartitionData *getModule() { return m_module; }
+	const PartitionData *getModule() const { return m_module; }
 
 	/**
 		return the previous COI in the Cell's list of COIs.
@@ -517,6 +519,8 @@ public:
 	void invalidateShroudedStatusForAllPlayers();
 
 	ObjectShroudStatus getShroudedStatus(Int playerIndex);
+	/// Presentation-only CLEAR/PARTIAL_CLEAR gate; same-thread, completed update only.
+	Bool isVisibleThroughShroudForRadar(Int playerIndex) const;
 
 	Int wasSeenByAnyPlayers() const	///<check if a player in the game has seen the object but is now looking at fogged version.
 	{
@@ -1329,6 +1333,8 @@ public:
 	virtual void loadPostProcess() override;
 
 	Bool getUpdatedSinceLastReset() const { return m_updatedSinceLastReset; }
+	/// Rejects obvious unsafe phases; caller must be outside update/reset/load callbacks.
+	Bool isRadarVisibilityQueryReady() const;
 
 	void registerObject( Object *object );				///< add thing to system
 	void unRegisterObject( Object *object );			///< remove thing from system
