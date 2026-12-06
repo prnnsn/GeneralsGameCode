@@ -609,6 +609,8 @@ void W3DRadar::drawIcons( Int pixelX, Int pixelY, Int width, Int height )
 //-------------------------------------------------------------------------------------------------
 void W3DRadar::updateObjectTexture(TextureClass *texture)
 {
+	m_overlayBlips.clear();
+
 	Renderer::TextureMipWrite write;
 	if (!texture || !write.Try_Begin(*texture))
 		return;
@@ -617,8 +619,15 @@ void W3DRadar::updateObjectTexture(TextureClass *texture)
 	if (!RenderTextures::TryClearRows(view.layout, view.data, view.pitch, view.byte_count))
 		return;
 
-	renderObjectList( m_objectList, view );
-	renderObjectList( m_localObjectList, view );
+	// Resolving shroud can update visibility history and ghost snapshots.
+	// Keep these queries after a successful texture map and clear.
+	const Int width = static_cast<Int>(std::min(view.layout.width, unsigned(RADAR_CELL_WIDTH)));
+	const Int height = static_cast<Int>(std::min(view.layout.height, unsigned(RADAR_CELL_HEIGHT)));
+	collectOverlayBlips(m_objectList, width, height);
+	collectOverlayBlips(m_localObjectList, width, height);
+	renderOverlayBlips(view, width, height);
+
+	m_overlayBlips.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -670,17 +679,14 @@ Bool W3DRadar::canRenderObject( const RadarObject *rObj, const Player *localPlay
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Render an object list into the mapped radar overlay */
+/** Capture visible object values in the existing radar list order. */
 //-------------------------------------------------------------------------------------------------
-void W3DRadar::renderObjectList( const RadarObject *listHead, const RenderTextures::SurfaceWriteView &view )
+void W3DRadar::collectOverlayBlips( const RadarObject *listHead, Int width, Int height )
 {
 	if (!listHead)
 		return;
 
-	Player *player = rts::getObservedOrLocalPlayer();
-	const Int width = static_cast<Int>(std::min(view.layout.width, unsigned(RADAR_CELL_WIDTH)));
-	const Int height = static_cast<Int>(std::min(view.layout.height, unsigned(RADAR_CELL_HEIGHT)));
-
+	const Player *player = rts::getObservedOrLocalPlayer();
 	for( const RadarObject *rObj = listHead; rObj; rObj = rObj->friend_getNext() )
 	{
 		if (!canRenderObject(rObj, player))
@@ -720,7 +726,18 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, const RenderTextur
 
 		}
 
-		const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(view.format, argbColor);
+		m_overlayBlips.push_back({x, y, argbColor});
+	}
+}
+
+void W3DRadar::renderOverlayBlips( const RenderTextures::SurfaceWriteView &view, Int width, Int height ) const
+{
+	for (const OverlayBlip &blip : m_overlayBlips)
+	{
+		const Int x = blip.x;
+		const Int y = blip.y;
+
+		const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(view.format, blip.argb);
 		RenderTextures::TryFillPixelRect(view, std::max(0, x), std::max(0, y),
 			std::min(x + 1, width - 1), std::min(y + 1, height - 1), pixelColor);
 	}
