@@ -124,6 +124,13 @@ public:
 struct ChallengeMapMarker
 {
 	AsciiString personaId;
+	// MappedImage names are resolved when the menu opens, not during INI parsing.
+	AsciiString image;
+	AsciiString imageHilite;
+	AsciiString imageSelected;
+	AsciiString imageDisabled;
+	AsciiString imageHiliteSelected;
+	AsciiString imageDisabledSelected;
 	Real x;
 	Real y;
 	Real width;

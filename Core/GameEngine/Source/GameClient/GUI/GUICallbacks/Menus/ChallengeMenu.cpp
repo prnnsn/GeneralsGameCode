@@ -228,6 +228,57 @@ static void visitLegacyMarkers(GameWindow* parent, Bool useLegacyLayout)
 	}
 }
 
+// TheSuperHackers @feature Allow map layouts to override marker art independently of PlayerTemplate.
+struct ChallengeMarkerImages
+{
+	const Image* normal;
+	const Image* hilite;
+	const Image* selected;
+	const Image* disabled;
+	const Image* hiliteSelected;
+	const Image* disabledSelected;
+};
+
+static const Image* findMarkerImage(const AsciiString& name, const ChallengeMapMarker& marker, const char* field)
+{
+	const Image* image = name.isEmpty() ? nullptr : TheMappedImageCollection->findImageByName(name);
+	if (!image)
+		DEBUG_LOG(("Challenge: missing MappedImage '%s' (%s) for %s\n",
+			name.str(), field, marker.personaId.str()));
+	return image;
+}
+
+static const Image* resolveOptionalMarkerImage(const AsciiString& name, const Image* fallback,
+	const ChallengeMapMarker& marker, const char* field)
+{
+	return name.isEmpty() ? fallback : findMarkerImage(name, marker, field);
+}
+
+static Bool resolveMarkerImages(const ChallengeMapMarker& marker, const PlayerTemplate& playerTemplate,
+	ChallengeMarkerImages& images)
+{
+	const Bool customBase = !marker.image.isEmpty();
+	images.normal = findMarkerImage(customBase ? marker.image : playerTemplate.getMedallionNormal(),
+		marker, "Image");
+	if (!images.normal)
+		return FALSE;
+
+	// An explicit base image is a self-contained skin: omitted variants reuse it.
+	// Without a custom base, retain the original PlayerTemplate medallion defaults.
+	images.hilite = !marker.imageHilite.isEmpty() || customBase
+		? resolveOptionalMarkerImage(marker.imageHilite, images.normal, marker, "ImageHilite")
+		: findMarkerImage(playerTemplate.getMedallionHilite(), marker, "MedallionHilite");
+	images.selected = !marker.imageSelected.isEmpty() || customBase
+		? resolveOptionalMarkerImage(marker.imageSelected, images.normal, marker, "ImageSelected")
+		: findMarkerImage(playerTemplate.getMedallionSelected(), marker, "MedallionSelect");
+	images.disabled = resolveOptionalMarkerImage(marker.imageDisabled, images.normal, marker, "ImageDisabled");
+	images.hiliteSelected = resolveOptionalMarkerImage(marker.imageHiliteSelected, images.selected, marker, "ImageHiliteSelected");
+	images.disabledSelected = resolveOptionalMarkerImage(marker.imageDisabledSelected, images.selected, marker, "ImageDisabledSelected");
+
+	// Explicit invalid references never silently fall back to another persona's art.
+	return images.hilite && images.selected && images.disabled && images.hiliteSelected && images.disabledSelected;
+}
+
 static void createMarkers()
 {
 	if (!TheChallengeGenerals || !parentMenu || TheWindowManager->isDummy())
@@ -270,14 +321,9 @@ static void createMarkers()
 			DEBUG_LOG(("Challenge: missing template or campaign for %s\n", marker.personaId.str()));
 			continue;
 		}
-		const Image* normal = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionNormal());
-		const Image* selected = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionSelected());
-		const Image* hilite = TheMappedImageCollection->findImageByName(playerTemplate->getMedallionHilite());
-		if (!normal || !selected || !hilite)
-		{
-			DEBUG_LOG(("Challenge: missing medallion image for %s\n", marker.personaId.str()));
+		ChallengeMarkerImages images;
+		if (!resolveMarkerImages(marker, *playerTemplate, images))
 			continue;
-		}
 		// Ordered comparisons also reject NaN. X/Y are normalized marker centers.
 		if (!(marker.x >= 0.0f && marker.x <= 1.0f && marker.y >= 0.0f && marker.y <= 1.0f &&
 			marker.width > 0.0f && marker.width <= 1.0f))
@@ -307,12 +353,12 @@ static void createMarkers()
 			continue;
 		}
 		// The standard W3D image checkbox draws checked/unchecked slots, not the background.
-		GadgetCheckBoxSetEnabledUncheckedBoxImage(window, normal);
-		GadgetCheckBoxSetEnabledCheckedBoxImage(window, selected);
-		GadgetCheckBoxSetHiliteUncheckedBoxImage(window, hilite);
-		GadgetCheckBoxSetHiliteCheckedBoxImage(window, selected);
-		GadgetCheckBoxSetDisabledUncheckedBoxImage(window, normal);
-		GadgetCheckBoxSetDisabledCheckedBoxImage(window, selected);
+		GadgetCheckBoxSetEnabledUncheckedBoxImage(window, images.normal);
+		GadgetCheckBoxSetEnabledCheckedBoxImage(window, images.selected);
+		GadgetCheckBoxSetHiliteUncheckedBoxImage(window, images.hilite);
+		GadgetCheckBoxSetHiliteCheckedBoxImage(window, images.hiliteSelected);
+		GadgetCheckBoxSetDisabledUncheckedBoxImage(window, images.disabled);
+		GadgetCheckBoxSetDisabledCheckedBoxImage(window, images.disabledSelected);
 		bindMarker(window, *persona, TRUE);
 	}
 }

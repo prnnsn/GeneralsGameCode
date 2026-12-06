@@ -167,6 +167,12 @@ void ChallengeGenerals::parseMapMarker(INI* ini, void *instance, void *, const v
 		{ "X", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, x) },
 		{ "Y", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, y) },
 		{ "Width", INI::parseReal, nullptr, offsetof(ChallengeMapMarker, width) },
+		{ "Image", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, image) },
+		{ "ImageHilite", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, imageHilite) },
+		{ "ImageSelected", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, imageSelected) },
+		{ "ImageDisabled", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, imageDisabled) },
+		{ "ImageHiliteSelected", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, imageHiliteSelected) },
+		{ "ImageDisabledSelected", INI::parseAsciiString, nullptr, offsetof(ChallengeMapMarker, imageDisabledSelected) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	ChallengeMapMarker marker;
