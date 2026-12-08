@@ -257,6 +257,7 @@ public:
 	static void parseCredits( INI* ini );
 	static void parseWindowTransitions( INI* ini );
 	static void parseChallengeModeDefinition( INI* ini );
+	static void parseChallengeMapLayoutDefinition( INI* ini );
 
 	AsciiString getFilename() const { return m_filename; }
 	INILoadType getLoadType() const { return m_loadType; }

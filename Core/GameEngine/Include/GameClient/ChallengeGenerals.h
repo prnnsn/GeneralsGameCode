@@ -33,10 +33,8 @@
 #include "Common/GameType.h"
 #include "Common/INI.h"
 #include "Common/Overridable.h"
+#include <vector>
 
-// DEFINES ////////////////////////////////////////////////////////////////////////////////////////
-//static const Int NUM_GENERALS = 12;  // ChallengeMenu.wnd dependent
-#define NUM_GENERALS (12)
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Image;
@@ -47,6 +45,7 @@ class GeneralPersona
 	friend class ChallengeGenerals;
 
 private:
+	AsciiString m_id;
 	Bool m_bStartsEnabled;
 	AsciiString m_strBioName;
 	AsciiString m_strBioDOB;
@@ -77,12 +76,16 @@ private:
 
 public:
 	GeneralPersona() :
+		m_bStartsEnabled(FALSE),
 		m_imageBioPortraitSmall(nullptr),
-		m_imageBioPortraitLarge(nullptr)
+		m_imageBioPortraitLarge(nullptr),
+		m_imageDefeated(nullptr),
+		m_imageVictorious(nullptr)
 	{
 	}
 //	~GeneralPersona();
 
+	const AsciiString& getId() const { return m_id; }
 	Bool isStartingEnabled() const { return m_bStartsEnabled; }
 	const AsciiString& getBioName() const { return m_strBioName; }
 	const AsciiString& getBioDOB() const { return m_strBioDOB; }
@@ -117,11 +120,35 @@ public:
 };
 
 
+// TheSuperHackers @feature Challenge marker coordinates are independent of persona data.
+struct ChallengeMapMarker
+{
+	AsciiString personaId;
+	// MappedImage names are resolved when the menu opens, not during INI parsing.
+	AsciiString image;
+	AsciiString imageHilite;
+	AsciiString imageSelected;
+	AsciiString imageDisabled;
+	AsciiString imageHiliteSelected;
+	AsciiString imageDisabledSelected;
+	Real x;
+	Real y;
+	Real width;
+
+	ChallengeMapMarker() : x(-1.0f), y(-1.0f), width(0.06f) {}
+};
+
 class ChallengeGenerals
 {
 
 private:
-	/*const*/ GeneralPersona m_position[ NUM_GENERALS ];
+	std::vector<GeneralPersona> m_personas;
+	std::vector<ChallengeMapMarker> m_markers;
+	Bool m_hasMapLayout;
+	GeneralPersona& upsertPersona(const AsciiString& id);
+	static void parseNamedPersona(INI* ini, void *instance, void *store, const void *userData);
+	static void parseLegacyPersona(INI* ini, void *instance, void *store, const void *userData);
+	static void parseMapMarker(INI* ini, void *instance, void *store, const void *userData);
 	Int m_PlayerTemplateNum;		// the template number as ThePlayerTemplateStore has it
 	GameDifficulty m_currentDifficulty; // the last selected game difficulty for the challenge generals
 
@@ -132,7 +159,11 @@ public:
 	~ChallengeGenerals();
 
 	void init();
-	const GeneralPersona* getChallengeGenerals() const { return m_position; }
+	const std::vector<GeneralPersona>& getChallengeGenerals() const { return m_personas; }
+	const GeneralPersona* getGeneralById(const AsciiString& id) const;
+	const std::vector<ChallengeMapMarker>& getMapMarkers() const { return m_markers; }
+	Bool hasMapLayout() const { return m_hasMapLayout; }
+	void parseMapLayout(INI* ini);
 	const FieldParse* getFieldParse() const { return s_fieldParseTable; }	// for INI file parsing
 	const GeneralPersona* getPlayerGeneralByCampaignName( AsciiString name ) const;
 	const GeneralPersona* getGeneralByGeneralName( AsciiString name ) const;
